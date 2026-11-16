@@ -11841,12 +11841,24 @@ def handle_events(
                     settings_window.sync_window_dimensions(resized_width, resized_height)
 
         elif event.type == pygame.MOUSEWHEEL:
-            camera_rotation = apply_rotation(
-                camera_rotation,
-                0,
-                3,
-                event.y * SCROLL_ROTATION_SPEED,
-            )
+            # 0,2 -> up down
+            # 1,2 -> left, right
+            # 0,3 -> up, 4th
+            # 1,3 -> left, 4th
+            if pygame.mouse.get_pressed()[1]:
+                camera_rotation = apply_rotation(
+                    camera_rotation,
+                    0,
+                    3,
+                    event.y * SCROLL_ROTATION_SPEED,
+                )
+            else:
+                camera_rotation = apply_rotation(
+                    camera_rotation,
+                    1,
+                    3,
+                    event.y * SCROLL_ROTATION_SPEED,
+                )
 
         elif event.type == pygame.MOUSEBUTTONDOWN:
             if event.button == 1 and CAMERA_FOCUS_SELECT_REQUESTED:
@@ -11930,7 +11942,7 @@ def handle_events(
                 # giving equal-weight diagonals for all 15 non-empty subsets.
                 state.axis_keys_held.add(event.key)
                 axis_indices = sorted(AXIS_VIEW_KEYS[key] for key in state.axis_keys_held)
-                #print(axis_indices, state.axis_keys_held)
+                #print(axis_indices, state.axis_keys_held) # on my laptop holding F2 makes the other not register somehow.
                 set_axis_combination_view(camera, camera_rotation, axis_indices)
                 state.mouse_captured = False
                 pygame.event.set_grab(False)
