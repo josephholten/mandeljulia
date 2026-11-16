@@ -793,7 +793,7 @@ if getattr(sys, "frozen", False):
     APP_DIRECTORY = Path(sys.executable).resolve().parent
 else:
     APP_DIRECTORY = Path(__file__).resolve().parent
-SCREENSHOT_DIRECTORY = APP_DIRECTORY / "Output_Archive" / "MandelJulia" / "Screenshots"
+SCREENSHOT_DIRECTORY = APP_DIRECTORY / "Screenshots"
 SCREENSHOT_TILE_DIRECTORY = SCREENSHOT_DIRECTORY / "_temporary_tiles"
 SAVED_SETTINGS_DIRECTORY = APP_DIRECTORY / "Saved_Settings"
 BOOKMARK_FILE = SAVED_SETTINGS_DIRECTORY / "viewpoint_bookmarks.json"
