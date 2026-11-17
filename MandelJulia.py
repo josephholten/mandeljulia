@@ -28,6 +28,12 @@ from __future__ import annotations
 
 # __version__ = "3.6.14"
 
+
+"""TODO:
+For Ghost-rays make them more efficcient by say, option: rendering no shadow, no reflection etc. and reducing their interationcount or allowing greater distance hits.
+Make Screenshot variables, try to cap the maximal cost so that the program doesn't crash
+"""
+
 import colorsys
 import hashlib
 import json
