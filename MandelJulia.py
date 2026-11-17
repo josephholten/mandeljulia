@@ -1,4 +1,4 @@
-"""MandelJulia V3.6.10 4D axis-direction combination shortcuts.
+"""MandelJulia V3.6.11 complex function graph scene.
 
 Interactive 4D fractal and optical test-scene viewer with robust tiled PNG export and responsive settings.
 
@@ -7,7 +7,7 @@ Controls
 W/S, A/D, Space/C, E/Q : Move along the camera's local 4D axes.
 Arrow keys              : Rotate the camera.
 1-6 (Shift reverses)    : Rotate in one of the six 4D coordinate planes.
-F1-F4                   : Face +X, +Y, +Z, or +W from the opposite axis edge, simultaneous F-key chords select normalized.
+F1-F4                   : Face +X, +Y, +Z, or +W; simultaneous chords select 4D diagonals.
 Hold multiple F-keys together for every positive-axis diagonal combination.
 F11                     : Toggle fullscreen.
 Left mouse button       : Capture/release-look mode (Escape releases it).
@@ -27,12 +27,8 @@ quality settings.
 
 from __future__ import annotations
 
-# __version__ = "3.6.10"
+# __version__ = "3.6.11"
 
-#"""
-#TODO
-#add new scene which allows viewing complex functions
-#"""
 
 import colorsys
 import hashlib
@@ -328,7 +324,7 @@ DIVIDER_KEEP_POSITIVE = True  # False mirrors the kept half-space across the div
 # Test geometry mode makes it possible to tune materials/refraction without the
 # cost and irregularity of the 4D fractal. Geometry surfaces are thin shells
 # around an ideal 4D surface; thickness is the total shell width.
-OBJECT_MODE = "Fractal"  # Fractal, 4D Sphere, 4D Cube, Clifford Torus, Menger Sponge, Multi-Object Scene
+OBJECT_MODE = "Fractal"  # Fractal, primitives, Multi-Object Scene, Complex Function Graph
 # Fractal equation used when OBJECT_MODE == "Fractal". The original complex-pair
 # 4D MandelJulia representation remains the default for backwards compatibility.
 FRACTAL_TYPES = (
@@ -346,7 +342,7 @@ GEOMETRY_RADIUS = 1.0       # Sphere radius / cube half-width / Clifford radius 
 GEOMETRY_RADIUS_2 = 0.85    # Clifford major radius 2 (only relevant for Clifford Torus)
 GEOMETRY_THICKNESS = 0.12   # Total shell thickness used for visible and refractive boundaries
 MENGER_ITERATIONS = 4       # Finite resolution of the 4D generalized Menger sponge (1..7)
-OBJECT_MODE_IDS = {"Fractal": 0, "4D Sphere": 1, "4D Cube": 2, "Clifford Torus": 3, "Menger Sponge": 4, "Multi-Object Scene": 5}
+OBJECT_MODE_IDS = {"Fractal": 0, "4D Sphere": 1, "4D Cube": 2, "Clifford Torus": 3, "Menger Sponge": 4, "Multi-Object Scene": 5, "Complex Function Graph": 6}
 SCENE_OBJECT_TYPE_IDS = {"Sphere": 1, "Cube": 2, "Clifford Torus": 3}
 MAX_SCENE_OBJECTS = 8
 SCENE_MATERIAL_MODE_IDS = {"Global": -1, "Standard": 0, "Metallic": 1, "Dielectric": 2, "Glass": 3, "Mirror": 4}
@@ -410,6 +406,8 @@ DEFAULT_APPEARANCE = {
     "DISTANCE_ESTIMATION_ENABLED": DISTANCE_ESTIMATION_ENABLED,
     "DISTANCE_ESTIMATION_HIT_THRESHOLD": DISTANCE_ESTIMATION_HIT_THRESHOLD,
     "OBJECT_MODE": OBJECT_MODE,
+    "COMPLEX_FUNCTION_EXPRESSION": COMPLEX_FUNCTION_EXPRESSION,
+    "COMPLEX_GRAPH_COLORING_MODE": COMPLEX_GRAPH_COLORING_MODE,
     "GEOMETRY_RADIUS": GEOMETRY_RADIUS,
     "GEOMETRY_RADIUS_2": GEOMETRY_RADIUS_2,
     "GEOMETRY_THICKNESS": GEOMETRY_THICKNESS,
@@ -665,7 +663,7 @@ def clamp_geometry_parameters(mode: str, radius: float, radius2: float, thicknes
     radius = max(0.15, min(1.4, float(radius)))
     radius2 = max(0.15, min(1.4, float(radius2)))
     thickness = max(0.02, min(0.50, float(thickness)))
-    if mode not in ("Fractal", "Menger Sponge", "Multi-Object Scene"):
+    if mode not in ("Fractal", "Menger Sponge", "Multi-Object Scene", "Complex Function Graph"):
         limiting_radius = min(radius, radius2) if mode == "Clifford Torus" else radius
         # Leave a positive inner radius so the shell never fills its hollow core.
         thickness = min(thickness, max(0.02, 1.8 * limiting_radius))
@@ -820,6 +818,7 @@ BOOKMARK_SETTING_NAMES = tuple(dict.fromkeys(SETTING_NAMES + (
     "SMOOTH_ESCAPE_COLORING", "SMOOTH_COLOR_SCALE", "DISTANCE_ESTIMATION_ENABLED", "DISTANCE_ESTIMATION_HIT_THRESHOLD", "DETAIL_SCALE",
     "OBJECT_MODE", "GEOMETRY_RADIUS", "GEOMETRY_RADIUS_2", "GEOMETRY_THICKNESS",
     "MENGER_ITERATIONS", "SCENE_OBJECTS", "PREVIEW_TRAVERSAL_MODE",
+    "COMPLEX_FUNCTION_EXPRESSION", "COMPLEX_GRAPH_COLORING_MODE",
     "FLOOR_ENABLED", "FLOOR_HEIGHT", "FLOOR_COLOR", "FLOOR_MATERIAL_MODE", "FLOOR_ROUGHNESS", "FLOOR_REFLECTION_STRENGTH", "FLOOR_SHADOWS_ENABLED",
     "ESCAPE_RADIUS_SQUARED", "PARAMETER_OFFSET_X", "PARAMETER_OFFSET_Y",
     "FRACTAL_TYPE", "QUATERNION_Z0", "QUATERNION_C",
@@ -1295,16 +1294,61 @@ class SettingsWindow:
         ttk.Label(row, text="Object / scene", width=22).pack(side="left")
         self.object_mode_combo = ttk.Combobox(
             row, textvariable=self.object_mode_var,
-            values=("Fractal", "4D Sphere", "4D Cube", "Clifford Torus", "Menger Sponge", "Multi-Object Scene"),
+            values=("Fractal", "4D Sphere", "4D Cube", "Clifford Torus", "Menger Sponge", "Multi-Object Scene", "Complex Function Graph"),
             state="readonly", width=22,
         )
         self.object_mode_combo.pack(side="left", fill="x", expand=True)
         self.object_mode_combo.bind("<<ComboboxSelected>>", self._on_object_mode_change)
+        graph_frame = ttk.LabelFrame(frame, text="Complex function C → C", padding=6)
+        self._complex_graph_controls = graph_frame
+        expression_row = ttk.Frame(graph_frame); expression_row.pack(fill="x", pady=2)
+        ttk.Label(expression_row, text="f(z) =", width=7).pack(side="left")
+        self.complex_function_var = tk.StringVar(value=COMPLEX_FUNCTION_EXPRESSION)
+        self.complex_function_entry = ttk.Entry(expression_row, textvariable=self.complex_function_var)
+        self.complex_function_entry.pack(side="left", fill="x", expand=True)
+        ttk.Button(expression_row, text="Apply function", command=self._apply_complex_graph_function).pack(side="left", padx=(5, 0))
+        color_row = ttk.Frame(graph_frame); color_row.pack(fill="x", pady=2)
+        ttk.Label(color_row, text="Graph coloring", width=22).pack(side="left")
+        self.complex_graph_coloring_var = tk.StringVar(value=COMPLEX_GRAPH_COLORING_MODE)
+        graph_color_combo = ttk.Combobox(color_row, textvariable=self.complex_graph_coloring_var,
+                                         values=COMPLEX_GRAPH_COLORING_MODES, state="readonly", width=18)
+        graph_color_combo.pack(side="left", fill="x", expand=True)
+        graph_color_combo.bind("<<ComboboxSelected>>", self._on_complex_graph_coloring_change)
+        ttk.Label(graph_frame,
+            text="Variables: z = x + i·y, with x and y also available separately. Supports +, −, *, /, ^ and exp, log, arg, sin, cos, tan, sqrt. Adjacent terms imply multiplication. The graph is shown as a thin 4D tubular surface around its exact function graph.",
+            wraplength=460).pack(anchor="w", pady=(3, 0))
         ttk.Label(
             frame,
             text="Only settings relevant to this render target and the selected material are shown below.",
             wraplength=470,
         ).pack(anchor="w", pady=(3, 0))
+
+    def _apply_complex_graph_function(self):
+        global COMPLEX_FUNCTION_EXPRESSION, COMPLEX_GRAPH_GLSL_BODY, OBJECT_MODE
+        expression = self.complex_function_var.get().strip()
+        try:
+            generated_body = compile_complex_graph_expression(expression)
+        except (ValueError, OverflowError) as error:
+            messagebox.showerror("Invalid complex function", str(error), parent=self.window)
+            return
+        COMPLEX_FUNCTION_EXPRESSION = expression
+        COMPLEX_GRAPH_GLSL_BODY = generated_body
+        OBJECT_MODE = "Complex Function Graph"
+        self.object_mode_var.set(OBJECT_MODE)
+        self._publish_live_geometry()
+        self._update_contextual_controls()
+        self.settings_changed = True
+        self.status.set("Complex function validated. Compiling the new graph shader on the next render update.")
+
+    def _on_complex_graph_coloring_change(self, _event=None):
+        global COMPLEX_GRAPH_COLORING_MODE
+        selected = self.complex_graph_coloring_var.get()
+        if selected not in COMPLEX_GRAPH_COLORING_MODE_IDS:
+            selected = "Complex"
+            self.complex_graph_coloring_var.set(selected)
+        COMPLEX_GRAPH_COLORING_MODE = selected
+        self.settings_changed = True
+        self.status.set(f"Complex graph coloring: {selected}.")
 
     def _build_preview_quality_controls(self, parent):
         group = self._create_collapsible_section(parent, "Quick preview traversal", expanded=True)
@@ -2137,8 +2181,13 @@ class SettingsWindow:
         if radius2_row is not None:
             if mode == "Clifford Torus": radius2_row.pack(fill="x", pady=2)
             else: radius2_row.pack_forget()
+        radius_row = self._geometry_parameter_rows.get("GEOMETRY_RADIUS")
+        if radius_row is not None:
+            if mode == "Complex Function Graph": radius_row.pack_forget()
+            elif mode not in ("Fractal", "Multi-Object Scene") and not radius_row.winfo_manager():
+                radius_row.pack(fill="x", pady=2)
         if thickness_row is not None:
-            if mode == "Menger Sponge" or mode == "Fractal": thickness_row.pack_forget()
+            if mode in ("Menger Sponge", "Fractal"): thickness_row.pack_forget()
             else: thickness_row.pack(fill="x", pady=2)
         if hasattr(self, "_menger_controls_row"):
             if mode == "Menger Sponge": self._menger_controls_row.pack(fill="x", pady=(4, 0))
@@ -2580,6 +2629,13 @@ class SettingsWindow:
         mode = OBJECT_MODE
         material = MATERIAL_MODE
         is_fractal = mode == "Fractal"
+        is_complex_graph = mode == "Complex Function Graph"
+        if hasattr(self, "_complex_graph_controls"):
+            if is_complex_graph:
+                if not self._complex_graph_controls.winfo_manager():
+                    self._complex_graph_controls.pack(fill="x", pady=(5, 0))
+            elif self._complex_graph_controls.winfo_manager():
+                self._complex_graph_controls.pack_forget()
         is_menger = mode == "Menger Sponge"
         is_multi = mode == "Multi-Object Scene"
         reflective = material in ("Metallic", "Dielectric", "Glass", "Mirror")
@@ -3243,6 +3299,8 @@ class SettingsWindow:
         self.material_ior_var.set(MATERIAL_IOR)
         self.material_transmission_var.set(MATERIAL_TRANSMISSION)
         self.object_mode_var.set(OBJECT_MODE)
+        self.complex_function_var.set(COMPLEX_FUNCTION_EXPRESSION)
+        self.complex_graph_coloring_var.set(COMPLEX_GRAPH_COLORING_MODE)
         self.fractal_type_var.set(FRACTAL_TYPE)
         for variable, value in zip(self.quaternion_z0_vars, QUATERNION_Z0): variable.set(float(value))
         for variable, value in zip(self.quaternion_c_vars, QUATERNION_C): variable.set(float(value))
@@ -3363,6 +3421,12 @@ class SettingsWindow:
         self.material_ior_var.set(DEFAULT_APPEARANCE["MATERIAL_IOR"])
         self.material_transmission_var.set(DEFAULT_APPEARANCE["MATERIAL_TRANSMISSION"])
         self.object_mode_var.set(DEFAULT_APPEARANCE["OBJECT_MODE"])
+        global COMPLEX_FUNCTION_EXPRESSION, COMPLEX_GRAPH_GLSL_BODY, COMPLEX_GRAPH_COLORING_MODE
+        COMPLEX_FUNCTION_EXPRESSION = DEFAULT_APPEARANCE["COMPLEX_FUNCTION_EXPRESSION"]
+        COMPLEX_GRAPH_GLSL_BODY = compile_complex_graph_expression(COMPLEX_FUNCTION_EXPRESSION)
+        COMPLEX_GRAPH_COLORING_MODE = DEFAULT_APPEARANCE["COMPLEX_GRAPH_COLORING_MODE"]
+        self.complex_function_var.set(COMPLEX_FUNCTION_EXPRESSION)
+        self.complex_graph_coloring_var.set(COMPLEX_GRAPH_COLORING_MODE)
         globals()["FRACTAL_TYPE"] = DEFAULT_APPEARANCE["FRACTAL_TYPE"]
         globals()["QUATERNION_Z0"] = tuple(DEFAULT_APPEARANCE["QUATERNION_Z0"])
         globals()["QUATERNION_C"] = tuple(DEFAULT_APPEARANCE["QUATERNION_C"])
@@ -3574,7 +3638,7 @@ class SettingsWindow:
         special_sections = {
             "World floor": ("floor", "ground", "plane", "material", "mirror", "metallic", "color", "roughness", "height"),
             "Quick preview traversal": ("preview", "quick", "step", "length", "ray", "speed", "quality"),
-            "Test geometry preview": ("geometry", "object", "scene", "multiple", "sphere", "cube", "torus", "clifford", "menger", "sponge", "radius", "radii", "thickness", "shell", "hollow", "4d", "position", "move"),
+            "Test geometry preview": ("geometry", "object", "scene", "multiple", "sphere", "cube", "torus", "clifford", "menger", "sponge", "radius", "radii", "thickness", "shell", "hollow", "4d", "position", "move", "complex", "function", "graph"),
             "Live material editor": ("material", "metal", "metallic", "mirror", "glass", "dielectric", "rough", "reflection", "ior", "transmission", "color", "tint", "smooth", "escape", "distance", "orbit", "anti-aliasing", "fractal", "quaternion", "mandelbrot", "julia", "z0", "initial quaternion", "parameter c"),
             "Camera & lens": ("camera", "lens", "depth of field", "dof", "focus", "aperture", "bokeh", "exposure", "vignette", "chromatic", "aberration", "distortion", "tone mapping", "contrast", "saturation"),
             "Live 4D light position": ("light", "position", "illumination", "shadow"),
@@ -3688,7 +3752,10 @@ class SettingsWindow:
             data.update(camera_lens_settings_snapshot())
             data["PROJECTION_MODE"] = PROJECTION_MODE
             data["PROJECTION_MORPH"] = PROJECTION_MORPH
-            data.update({"OBJECT_MODE": OBJECT_MODE, "GEOMETRY_RADIUS": GEOMETRY_RADIUS,
+            data.update({"OBJECT_MODE": OBJECT_MODE,
+                         "COMPLEX_FUNCTION_EXPRESSION": COMPLEX_FUNCTION_EXPRESSION,
+                         "COMPLEX_GRAPH_COLORING_MODE": COMPLEX_GRAPH_COLORING_MODE,
+                         "GEOMETRY_RADIUS": GEOMETRY_RADIUS,
                          "GEOMETRY_RADIUS_2": GEOMETRY_RADIUS_2, "GEOMETRY_THICKNESS": GEOMETRY_THICKNESS,
                          "MENGER_ITERATIONS": MENGER_ITERATIONS, "SCENE_OBJECTS": deepcopy(SCENE_OBJECTS),
                          "MULTI_BOUNCE_ENABLED": MULTI_BOUNCE_ENABLED, "MAX_OPTICAL_BOUNCES": MAX_OPTICAL_BOUNCES})
@@ -3782,6 +3849,13 @@ class SettingsWindow:
                 globals()["PROJECTION_MODE"] = projection_mode
                 globals()["PROJECTION_MORPH"] = max(0.0, min(2.0, float(data.get("PROJECTION_MORPH", PROJECTION_MORPH))))
                 globals()["OBJECT_MODE"] = object_mode
+                graph_expression = str(data.get("COMPLEX_FUNCTION_EXPRESSION", COMPLEX_FUNCTION_EXPRESSION))
+                globals()["COMPLEX_FUNCTION_EXPRESSION"] = graph_expression
+                globals()["COMPLEX_GRAPH_GLSL_BODY"] = compile_complex_graph_expression(graph_expression)
+                graph_coloring = data.get("COMPLEX_GRAPH_COLORING_MODE", COMPLEX_GRAPH_COLORING_MODE)
+                if graph_coloring not in COMPLEX_GRAPH_COLORING_MODE_IDS:
+                    raise ValueError("Unknown complex graph coloring mode in rendering profile.")
+                globals()["COMPLEX_GRAPH_COLORING_MODE"] = graph_coloring
                 fractal_type = data.get("FRACTAL_TYPE", FRACTAL_TYPE)
                 if fractal_type not in FRACTAL_TYPE_IDS:
                     raise ValueError("Unknown fractal equation in rendering profile.")
@@ -3868,6 +3942,8 @@ class SettingsWindow:
             "CUSTOM_COLOR": list(CUSTOM_COLOR),
             "ESCAPE_THRESHOLD_MODE": ESCAPE_THRESHOLD_MODE,
             "FRACTAL_TYPE": FRACTAL_TYPE,
+            "COMPLEX_FUNCTION_EXPRESSION": COMPLEX_FUNCTION_EXPRESSION,
+            "COMPLEX_GRAPH_COLORING_MODE": COMPLEX_GRAPH_COLORING_MODE,
             "QUATERNION_Z0": list(QUATERNION_Z0), "QUATERNION_C": list(QUATERNION_C),
             "PALETTE_STYLE": PALETTE_STYLE, "GHOST_PALETTE_STYLE": GHOST_PALETTE_STYLE,
             "WORLD_UP_LOCK": WORLD_UP_LOCK,
@@ -3958,6 +4034,13 @@ class SettingsWindow:
             if object_mode not in OBJECT_MODE_IDS:
                 raise ValueError("Export preset contains an unknown test object mode.")
             globals()["OBJECT_MODE"] = object_mode
+            graph_expression = str(data.get("COMPLEX_FUNCTION_EXPRESSION", COMPLEX_FUNCTION_EXPRESSION))
+            globals()["COMPLEX_FUNCTION_EXPRESSION"] = graph_expression
+            globals()["COMPLEX_GRAPH_GLSL_BODY"] = compile_complex_graph_expression(graph_expression)
+            graph_coloring = data.get("COMPLEX_GRAPH_COLORING_MODE", COMPLEX_GRAPH_COLORING_MODE)
+            if graph_coloring not in COMPLEX_GRAPH_COLORING_MODE_IDS:
+                raise ValueError("Export preset contains an unknown complex graph coloring mode.")
+            globals()["COMPLEX_GRAPH_COLORING_MODE"] = graph_coloring
             fractal_type = data.get("FRACTAL_TYPE", FRACTAL_TYPE)
             if fractal_type not in FRACTAL_TYPE_IDS:
                 raise ValueError("Export preset contains an unknown fractal equation.")
@@ -4148,6 +4231,7 @@ class SettingsWindow:
         return next((item for item in self._bookmarks if item.get("name") == name), None)
 
     def _apply_bookmark_settings(self, bookmark: dict):
+        global COMPLEX_FUNCTION_EXPRESSION, COMPLEX_GRAPH_GLSL_BODY, COMPLEX_GRAPH_COLORING_MODE
         global COLOR_MODE, CUSTOM_COLOR, ANTI_ALIASING, METALLIC_ENABLED
         global OBJECT_MODE, GEOMETRY_RADIUS, GEOMETRY_RADIUS_2, GEOMETRY_THICKNESS, MENGER_ITERATIONS, SCENE_OBJECTS
         global METALLIC_REFLECTION_STRENGTH, METALLIC_GLOSSINESS
@@ -4173,7 +4257,7 @@ class SettingsWindow:
             "ESCAPE_THRESHOLD_MODE", "PALETTE_STYLE", "GHOST_PALETTE_STYLE", "WORLD_UP_LOCK",
             "USER_SPHERE_ENABLED", "USER_SPHERE_COLOR", "USER_SPHERE_RADIUS", "USER_SPHERE_DISTANCE",
             "DIVIDER_ENABLED", "DIVIDER_POINT", "DIVIDER_NORMAL", "DIVIDER_KEEP_POSITIVE",
-            "SCREENSHOT_RELATIVE_RESOLUTION_ENABLED",
+            "SCREENSHOT_RELATIVE_RESOLUTION_ENABLED", "COMPLEX_FUNCTION_EXPRESSION", "COMPLEX_GRAPH_COLORING_MODE",
         }
         updates = {}
         for name in numeric_names:
@@ -4195,6 +4279,11 @@ class SettingsWindow:
             raise ValueError("Bookmark contains an unknown camera projection.")
         if settings.get("OBJECT_MODE", OBJECT_MODE) not in OBJECT_MODE_IDS:
             raise ValueError("Bookmark contains an unknown test geometry mode.")
+        graph_expression = str(settings.get("COMPLEX_FUNCTION_EXPRESSION", COMPLEX_FUNCTION_EXPRESSION))
+        graph_expression_body = compile_complex_graph_expression(graph_expression)
+        graph_coloring = settings.get("COMPLEX_GRAPH_COLORING_MODE", COMPLEX_GRAPH_COLORING_MODE)
+        if graph_coloring not in COMPLEX_GRAPH_COLORING_MODE_IDS:
+            raise ValueError("Bookmark contains an unknown complex graph coloring mode.")
         if settings.get("FRACTAL_TYPE", FRACTAL_TYPE) not in FRACTAL_TYPE_IDS:
             raise ValueError("Bookmark contains an unknown fractal equation.")
         q_vectors = {}
@@ -4271,6 +4360,11 @@ class SettingsWindow:
         PROJECTION_MODE = settings.get("PROJECTION_MODE", PROJECTION_MODE)
         PROJECTION_MORPH = max(0.0, min(2.0, float(settings.get("PROJECTION_MORPH", PROJECTION_MORPH))))
         OBJECT_MODE = settings.get("OBJECT_MODE", OBJECT_MODE)
+        COMPLEX_FUNCTION_EXPRESSION = graph_expression
+        COMPLEX_GRAPH_GLSL_BODY = graph_expression_body
+        COMPLEX_GRAPH_COLORING_MODE = graph_coloring
+        self.complex_function_var.set(COMPLEX_FUNCTION_EXPRESSION)
+        self.complex_graph_coloring_var.set(COMPLEX_GRAPH_COLORING_MODE)
         globals()["FRACTAL_TYPE"] = settings.get("FRACTAL_TYPE", FRACTAL_TYPE)
         globals()["QUATERNION_Z0"] = q_vectors["QUATERNION_Z0"]
         globals()["QUATERNION_C"] = q_vectors["QUATERNION_C"]
@@ -4501,7 +4595,8 @@ uniform float uMaxDistance;
 uniform float uStepSize;
 uniform float uBoundRadius;
 uniform float uSceneClipRadius;
-uniform int uObjectMode; // 0 fractal, 1 sphere shell, 2 cube shell, 3 torus shell, 4 Menger, 5 multi-object scene
+uniform int uObjectMode; // 0 fractal, 1 sphere shell, 2 cube shell, 3 torus shell, 4 Menger, 5 multi-object scene, 6 complex function graph
+uniform int uComplexGraphColorMode; // 0 complex phase/magnitude, 1 absolute value
 uniform float uGeometryRadius;
 uniform float uGeometryRadius2;
 uniform float uGeometryThickness;
@@ -5175,9 +5270,142 @@ float primitiveShellBoundRadius(int objectType, float radius, float radius2, flo
     return length(vec2(max(radius, 0.05), max(radius2, 0.05))) + h;
 }
 
+
+// Complex dual numbers carry the function value and its two real partial
+// derivatives. This supports holomorphic and non-holomorphic expressions alike.
+struct ComplexDual { vec2 value; vec2 dx; vec2 dy; };
+int gComplexGraphCacheValid = 0;
+vec4 gComplexGraphCachePoint = vec4(1e20);
+vec4 gComplexGraphCacheNormal = vec4(0.0,1.0,0.0,0.0);
+float gComplexGraphCacheDistance = 1e20;
+ComplexDual gComplexGraphCacheFunction;
+ComplexDual cd_const(float a) { return ComplexDual(vec2(a, 0.0), vec2(0.0), vec2(0.0)); }
+ComplexDual cd_make(vec2 v, vec2 dx, vec2 dy) { return ComplexDual(v, dx, dy); }
+vec2 cdiv2(vec2 a, vec2 b)
+{
+    float d = max(dot(b, b), 1e-20);
+    return vec2(a.x*b.x + a.y*b.y, a.y*b.x - a.x*b.y) / d;
+}
+ComplexDual cd_add(ComplexDual a, ComplexDual b) { return cd_make(a.value+b.value, a.dx+b.dx, a.dy+b.dy); }
+ComplexDual cd_sub(ComplexDual a, ComplexDual b) { return cd_make(a.value-b.value, a.dx-b.dx, a.dy-b.dy); }
+ComplexDual cd_neg(ComplexDual a) { return cd_make(-a.value, -a.dx, -a.dy); }
+ComplexDual cd_mul(ComplexDual a, ComplexDual b)
+{
+    return cd_make(cmul(a.value,b.value), cmul(a.dx,b.value)+cmul(a.value,b.dx), cmul(a.dy,b.value)+cmul(a.value,b.dy));
+}
+ComplexDual cd_div(ComplexDual a, ComplexDual b)
+{
+    vec2 den = cmul(b.value,b.value);
+    return cd_make(cdiv2(a.value,b.value), cdiv2(a.dx*b.value-a.value*b.dx,den), cdiv2(a.dy*b.value-a.value*b.dy,den));
+}
+ComplexDual cd_exp(ComplexDual a)
+{
+    vec2 v = exp(a.value.x) * vec2(cos(a.value.y), sin(a.value.y));
+    return cd_make(v, cmul(v,a.dx), cmul(v,a.dy));
+}
+ComplexDual cd_log(ComplexDual a)
+{
+    vec2 v = vec2(log(max(length(a.value),1e-12)), atan(a.value.y,a.value.x));
+    return cd_make(v, cdiv2(a.dx,a.value), cdiv2(a.dy,a.value));
+}
+ComplexDual cd_sin(ComplexDual a)
+{
+    vec2 v = vec2(sin(a.value.x)*cosh(a.value.y), cos(a.value.x)*sinh(a.value.y));
+    vec2 derivative = vec2(cos(a.value.x)*cosh(a.value.y), -sin(a.value.x)*sinh(a.value.y));
+    return cd_make(v, cmul(derivative,a.dx), cmul(derivative,a.dy));
+}
+ComplexDual cd_cos(ComplexDual a)
+{
+    vec2 v = vec2(cos(a.value.x)*cosh(a.value.y), -sin(a.value.x)*sinh(a.value.y));
+    vec2 derivative = -vec2(sin(a.value.x)*cosh(a.value.y), cos(a.value.x)*sinh(a.value.y));
+    return cd_make(v, cmul(derivative,a.dx), cmul(derivative,a.dy));
+}
+ComplexDual cd_tan(ComplexDual a) { return cd_div(cd_sin(a),cd_cos(a)); }
+ComplexDual cd_sqrt(ComplexDual a)
+{
+    float magnitude = sqrt(max(length(a.value),0.0));
+    float angle = 0.5 * atan(a.value.y,a.value.x);
+    vec2 v = magnitude * vec2(cos(angle),sin(angle));
+    vec2 denominator = 2.0 * v;
+    return cd_make(v,cdiv2(a.dx,denominator),cdiv2(a.dy,denominator));
+}
+ComplexDual cd_arg(ComplexDual a)
+{
+    float d = max(dot(a.value,a.value),1e-20);
+    float dx = (a.value.x*a.dx.y-a.value.y*a.dx.x)/d;
+    float dy = (a.value.x*a.dy.y-a.value.y*a.dy.x)/d;
+    return cd_make(vec2(atan(a.value.y,a.value.x),0.0),vec2(dx,0.0),vec2(dy,0.0));
+}
+ComplexDual cd_pow(ComplexDual a, ComplexDual b) { return cd_exp(cd_mul(b,cd_log(a))); }
+
+ComplexDual complexGraphFunction(vec2 z)
+{
+    ComplexDual zv = cd_make(z, vec2(1.0,0.0), vec2(0.0,1.0));
+    ComplexDual xv = cd_make(vec2(z.x,0.0), vec2(1.0,0.0), vec2(0.0));
+    ComplexDual yv = cd_make(vec2(z.y,0.0), vec2(0.0), vec2(1.0,0.0));
+    return __COMPLEX_GRAPH_EXPRESSION_BODY__;
+}
+
+// The graph is a codimension-two surface in R4. Its local normal-plane
+// distance is ||J^T (J J^T)^-1 residual||, where J is the 2x4 Jacobian of
+// (output - f(input)). Subtracting a small tube radius makes a renderable
+// three-dimensional tubular boundary in the existing 4D ray-marching scene.
+float complexGraphDistance(vec4 p, out vec4 outwardNormal)
+{
+    if (gComplexGraphCacheValid != 0
+        && dot(p-gComplexGraphCachePoint,p-gComplexGraphCachePoint) < 1e-10)
+    {
+        outwardNormal = gComplexGraphCacheNormal;
+        return gComplexGraphCacheDistance;
+    }
+    ComplexDual f = complexGraphFunction(p.xy);
+    vec2 residual = vec2(p.z-f.value.x, p.w-f.value.y);
+    vec4 g0 = vec4(-f.dx.x,-f.dy.x,1.0,0.0);
+    vec4 g1 = vec4(-f.dx.y,-f.dy.y,0.0,1.0);
+    float a = dot(g0,g0), b = dot(g0,g1), c = dot(g1,g1);
+    float determinant = max(a*c-b*b,1e-12);
+    float alpha = (c*residual.x-b*residual.y)/determinant;
+    float beta = (a*residual.y-b*residual.x)/determinant;
+    vec4 correction = g0*alpha + g1*beta;
+    float distanceToGraph = length(correction);
+    outwardNormal = distanceToGraph > 1e-9 ? correction/distanceToGraph : normalize(g0+g1);
+    float fieldDistance = distanceToGraph - 0.5*max(uGeometryThickness,0.002);
+    gComplexGraphCacheValid = 1;
+    gComplexGraphCachePoint = p;
+    gComplexGraphCacheNormal = outwardNormal;
+    gComplexGraphCacheDistance = fieldDistance;
+    gComplexGraphCacheFunction = f;
+    return fieldDistance;
+}
+
+vec3 scalarDistancePalette(float distanceValue);
+
+vec3 complexGraphPalette(vec4 p)
+{
+    ComplexDual f;
+    if (gComplexGraphCacheValid != 0
+        && dot(p-gComplexGraphCachePoint,p-gComplexGraphCachePoint) < 1e-10)
+        f = gComplexGraphCacheFunction;
+    else
+        f = complexGraphFunction(p.xy);
+    float magnitude = length(f.value);
+    if (uComplexGraphColorMode == 1)
+        return scalarDistancePalette(magnitude);
+    float phase = atan(f.value.y,f.value.x);
+    vec3 hue = 0.5 + 0.5*cos(phase + vec3(0.0,2.0943951,4.1887902));
+    float brightness = 0.48 + 0.52*(1.0-exp(-0.55*magnitude));
+    float bands = 0.88 + 0.12*cos(5.0*log(1.0+magnitude));
+    return hue*brightness*bands;
+}
+
 float geometrySignedDistance(vec4 p)
 {
     if (!pointIsKept(p)) return 1e6;
+    if (uObjectMode == 6)
+    {
+        vec4 graphNormal;
+        return complexGraphDistance(p, graphNormal);
+    }
     if (uObjectMode == 1 || uObjectMode == 2 || uObjectMode == 3)
         return primitiveShellDistance(p, uObjectMode, uGeometryRadius, uGeometryRadius2, uGeometryThickness);
     if (uObjectMode == 5)
@@ -5572,7 +5800,7 @@ vec4 estimateNormal(vec4 p)
 {
     float e = uNormalEpsilon;
 
-    if (uObjectMode == 1 || uObjectMode == 2 || uObjectMode == 3 || uObjectMode == 5)
+    if (uObjectMode == 1 || uObjectMode == 2 || uObjectMode == 3 || uObjectMode == 5 || uObjectMode == 6)
         return -geometrySurfaceNormalOutward(p); // preserve the inward-normal convention
 
     if (uObjectMode == 4)
@@ -5860,6 +6088,12 @@ vec4 primitiveShellNormalOutward(vec4 p, int objectType, float radius, float rad
 
 vec4 geometrySurfaceNormalOutward(vec4 p)
 {
+    if (uObjectMode == 6)
+    {
+        vec4 graphNormal;
+        complexGraphDistance(p, graphNormal);
+        return graphNormal;
+    }
     if (uObjectMode >= 1 && uObjectMode <= 3)
         return primitiveShellNormalOutward(p, uObjectMode, uGeometryRadius, uGeometryRadius2);
     if (uObjectMode == 5)
@@ -6571,8 +6805,10 @@ vec3 tracePrimitiveReflectionPath(vec4 rayOrigin, vec4 rayDirection,
         if (uEnableShadows != 0 && diffuse > 0.0)
             visibility = shadowVisibility(geometryPoint, normal);
         float pattern = 0.5 + 0.5 * sin(dot(geometryPoint, vec4(6.0, 4.5, 3.5, 5.2)));
-        vec3 objectColor = mix(uMonoColor * 0.45 + vec3(0.10, 0.13, 0.18),
-                               uMonoColor, 0.30 + 0.45 * pattern);
+        vec3 objectColor = (uObjectMode == 6)
+            ? complexGraphPalette(geometryPoint)
+            : mix(uMonoColor * 0.45 + vec3(0.10, 0.13, 0.18),
+                  uMonoColor, 0.30 + 0.45 * pattern);
         float attenuation = 1.0 / (1.0 + 0.04 * lightDistance * lightDistance);
         vec3 localColor = objectColor * (0.18 + 0.82 * diffuse * visibility) * attenuation;
 
@@ -7321,6 +7557,7 @@ vec3 shadeLightSphere(vec4 spherePoint)
 // ------------------------------------------------------------
 vec4 renderScene(vec2 fragmentCoord, vec2 lensSample)
 {
+    gComplexGraphCacheValid = 0;
     gFractalOrbitCacheValid = 0;
     gFractalOrbitCacheHasNormal = 0;
     gFractalOrbitCacheHasSmooth = 0;
@@ -7579,7 +7816,10 @@ vec4 renderScene(vec2 fragmentCoord, vec2 lensSample)
             }
             // SDF stepping skips most of empty space; the conservative multiplier
             // and maximum step avoid tunnelling through thin boundary shells.
-            t += clamp(abs(field) * 0.82, 0.0015, 0.18);
+            if (uObjectMode == 6)
+                t += clamp(abs(field) * 0.62, 0.0008, 0.075);
+            else
+                t += clamp(abs(field) * 0.82, 0.0015, 0.18);
         }
     }
     else
@@ -7849,16 +8089,27 @@ vec4 renderScene(vec2 fragmentCoord, vec2 lensSample)
     }
     else
     {
-        // Cheap object-identification stripes: no fractal orbit, polar atan, or
-        // multiple vector lengths are needed merely to test material appearance.
+        // Function graphs are colored by the actual complex output f(z), not by
+        // a generic geometry stripe. Complex mode encodes phase and magnitude;
+        // absolute-value mode maps |f(z)| through the scalar distance palette.
+        if (uObjectMode == 6)
+        {
+            color = complexGraphPalette(hitPoint);
+            radialDetail = 1.0;
+        }
+        // Cheap object-identification stripes for ordinary primitive scenes.
         float geometryPattern = 0.5 + 0.5 * sin(dot(hitPoint, vec4(6.0, 4.5, 3.5, 5.2)));
-        if (uObjectMode == 5 && hitSceneObjectIndex >= 0)
+        if (uObjectMode == 6)
+        {
+            // Preserve the complex-function palette selected above.
+        }
+        else if (uObjectMode == 5 && hitSceneObjectIndex >= 0)
             color = sceneObjectTint(hitSceneObjectIndex) * (0.72 + 0.28 * geometryPattern);
         else
             color = mix(uMonoColor * 0.45 + vec3(0.10, 0.13, 0.18),
                         uMonoColor, 0.30 + 0.45 * geometryPattern);
-        radialDetail = 0.96 + 0.04 * geometryPattern;
-        if (uColorMode == 1 && !(uObjectMode == 5 && hitSceneObjectIndex >= 0))
+        if (uObjectMode != 6) radialDetail = 0.96 + 0.04 * geometryPattern;
+        if (uColorMode == 1 && uObjectMode != 6 && !(uObjectMode == 5 && hitSceneObjectIndex >= 0))
             color = uMonoColor * (0.92 + 0.08 * geometryPattern);
     }
 
@@ -7980,7 +8231,7 @@ vec4 renderScene(vec2 fragmentCoord, vec2 lensSample)
                     reflectedDirection, uMaxDistance, fractalReflection))
                 environment = fractalReflection;
         }
-        if ((uObjectMode == 1 || uObjectMode == 2 || uObjectMode == 3)
+        if ((uObjectMode == 1 || uObjectMode == 2 || uObjectMode == 3 || uObjectMode == 6)
             && surfaceMaterialMode != 0 && surfaceMaterialMode != 3)
         {
             environment = tracePrimitiveReflectionPath(
@@ -8828,6 +9079,170 @@ def create_light_position():
 
 
 # =============================================================================
+# Complex-function graph expression compiler
+# =============================================================================
+
+COMPLEX_GRAPH_DEFAULT_EXPRESSION = "log(z)+z^2-x-2y"
+_COMPLEX_GRAPH_FUNCTIONS = {"exp", "log", "arg", "sin", "cos", "tan", "sqrt"}
+_COMPLEX_GRAPH_ATOMS = ("sqrt", "exp", "log", "arg", "sin", "cos", "tan", "pi", "e", "x", "y", "z")
+
+
+def _complex_graph_tokens(expression: str):
+    """Tokenize expressions, splitting adjacent known names for implicit products."""
+    if not isinstance(expression, str) or not expression.strip():
+        raise ValueError("Enter a complex function, for example log(z)+z^2-x-2y.")
+    raw = []
+    i = 0
+    text = expression.strip()
+    if len(text) > 512:
+        raise ValueError("Function is too long (maximum 512 characters).")
+    while i < len(text):
+        if text[i].isspace():
+            i += 1; continue
+        number = re.match(r"(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?", text[i:])
+        if number:
+            raw.append(("number", number.group(0)))
+            i += len(number.group(0)); continue
+        if text[i].isalpha() or text[i] == "_":
+            j = i
+            while j < len(text) and (text[j].isalpha() or text[j] == "_"):
+                j += 1
+            word = text[i:j].lower()
+            # Greedy longest-match splitting supports xlog(y), 2z, and xyz.
+            k = 0
+            while k < len(word):
+                atom = next((a for a in _COMPLEX_GRAPH_ATOMS if word.startswith(a, k)), None)
+                if atom is None:
+                    raise ValueError(f"Unknown name '{word[k:]}' in function. Use only z, x, y and the supported functions.")
+                raw.append(("name", atom))
+                k += len(atom)
+            i = j; continue
+        if text[i] in "+-*/^()":
+            raw.append((text[i], text[i])); i += 1; continue
+        raise ValueError(f"Unsupported character {text[i]!r} in function.")
+
+    # Insert multiplication where adjacent values imply a product. A function
+    # name followed by '(' remains a call; a preceding value followed by a
+    # function name becomes multiplication (e.g. xlog(y)).
+    typed = []
+    for kind, value in raw:
+        if kind == "name":
+            if value in ("x", "y", "z"):
+                typed.append(("variable", value))
+            elif value in ("pi", "e"):
+                typed.append(("constant", value))
+            else:
+                typed.append(("function", value))
+        else:
+            typed.append((kind, value))
+    result = []
+    end_value = {"number", "variable", "constant", ")"}
+    start_value = {"number", "variable", "constant", "function", "("}
+    for token in typed:
+        if result:
+            prev_kind = result[-1][0]
+            kind = token[0]
+            if prev_kind in end_value and kind in start_value:
+                result.append(("*", "*"))
+        result.append(token)
+    if len(result) > 256:
+        raise ValueError("Function is too complex (maximum 256 tokens).")
+    return result
+
+
+class _ComplexGraphParser:
+    def __init__(self, expression):
+        self.tokens = _complex_graph_tokens(expression)
+        self.index = 0
+
+    def peek(self):
+        return self.tokens[self.index] if self.index < len(self.tokens) else ("eof", "")
+
+    def take(self, kind=None):
+        token = self.peek()
+        if kind is not None and token[0] != kind:
+            raise ValueError(f"Expected '{kind}' but found '{token[1] or 'end of expression'}'.")
+        self.index += 1
+        return token
+
+    def parse(self):
+        node = self.expression(0)
+        if self.peek()[0] != "eof":
+            raise ValueError(f"Unexpected token '{self.peek()[1]}'.")
+        return node
+
+    def expression(self, minimum_precedence):
+        kind, value = self.take()
+        if kind == "number":
+            left = ("number", float(value))
+        elif kind == "variable":
+            left = ("variable", value)
+        elif kind == "constant":
+            left = ("constant", value)
+        elif kind == "+":
+            left = self.expression(30)
+        elif kind == "-":
+            left = ("neg", self.expression(30))
+        elif kind == "(":
+            left = self.expression(0)
+            self.take(")")
+        elif kind == "function":
+            self.take("(")
+            argument = self.expression(0)
+            self.take(")")
+            left = ("call", value, argument)
+        else:
+            raise ValueError(f"Expected a number, z, x, y, function, or '('. Found '{value or 'end of expression'}'.")
+
+        precedence = {"+": 10, "-": 10, "*": 20, "/": 20, "^": 40}
+        while True:
+            op = self.peek()[0]
+            level = precedence.get(op, -1)
+            if level < minimum_precedence:
+                break
+            self.take()
+            # Power is right-associative; the other binary operators are left-associative.
+            right = self.expression(level if op == "^" else level + 1)
+            left = ("binary", op, left, right)
+        return left
+
+
+def _complex_graph_glsl(node):
+    kind = node[0]
+    if kind == "number":
+        value = float(node[1])
+        if not math.isfinite(value): raise ValueError("Function contains a non-finite number.")
+        literal = format(value, ".9g")
+        if "." not in literal and "e" not in literal.lower(): literal += ".0"
+        return f"cd_const({literal})"
+    if kind == "constant":
+        return "cd_const(3.141592653589793)" if node[1] == "pi" else "cd_const(2.718281828459045)"
+    if kind == "variable":
+        return {"z": "zv", "x": "xv", "y": "yv"}[node[1]]
+    if kind == "neg": return f"cd_neg({_complex_graph_glsl(node[1])})"
+    if kind == "call": return f"cd_{node[1]}({_complex_graph_glsl(node[2])})"
+    if kind == "binary":
+        a, b = _complex_graph_glsl(node[2]), _complex_graph_glsl(node[3])
+        fn = {"+": "add", "-": "sub", "*": "mul", "/": "div", "^": "pow"}[node[1]]
+        return f"cd_{fn}({a}, {b})"
+    raise ValueError("Unsupported expression node.")
+
+
+def compile_complex_graph_expression(expression: str) -> str:
+    """Parse user syntax and return a GLSL expression using complex dual values."""
+    tree = _ComplexGraphParser(expression).parse()
+    return _complex_graph_glsl(tree)
+
+
+COMPLEX_FUNCTION_EXPRESSION = COMPLEX_GRAPH_DEFAULT_EXPRESSION
+COMPLEX_GRAPH_GLSL_BODY = compile_complex_graph_expression(COMPLEX_FUNCTION_EXPRESSION)
+COMPLEX_GRAPH_COLORING_MODES = ("Complex", "Absolute value")
+COMPLEX_GRAPH_COLORING_MODE = "Complex"
+COMPLEX_GRAPH_COLORING_MODE_IDS = {name: index for index, name in enumerate(COMPLEX_GRAPH_COLORING_MODES)}
+
+
+
+# =============================================================================
 # 7. OpenGL setup and uniform helpers
 # =============================================================================
 
@@ -9463,10 +9878,22 @@ SHADER_FAMILY_DEPENDENCIES = {
                "lighting", "optional_optics"),
     "multi": ("common_4d_math", "camera_rays", "primitive_intersections",
               "scene_object_materials", "lighting", "optional_optics"),
+    "complex_graph": ("complex_arithmetic", "complex_dual_jacobian", "graph_distance", "graph_normals", "lighting"),
 }
 
 
+def _base_shader_variant(variant: str) -> str:
+    return "scene_complex_graph" if variant.startswith("scene_complex_graph_") else variant
+
+
+def _inject_complex_graph_expression(source: str) -> str:
+    return source.replace("__COMPLEX_GRAPH_EXPRESSION_BODY__", COMPLEX_GRAPH_GLSL_BODY)
+
+
 def shader_family_for_variant(variant: str) -> str:
+    variant = _base_shader_variant(variant)
+    if variant == "scene_complex_graph":
+        return "complex_graph"
     if variant in ("default", "fractal_floor_reflect"):
         return "fractal"
     if variant in ("scene_sphere", "scene_cube", "scene_torus"):
@@ -9491,16 +9918,17 @@ def fragment_shader_for_variant(variant: str, disabled_components=(), pass_kind:
     case, the requested component functions are intentionally stubbed before the
     dependency pass; normal rendering never uses this path.
     """
+    variant = _base_shader_variant(variant)
     allowed = {
         "default", "scene_sphere", "scene_cube", "scene_torus", "scene_menger", "scene_multi",
-        "fractal_floor_reflect", "multi_reflect", "menger_reflect", "multi_glass", "menger_glass", "multi_scene_optics",
+        "scene_complex_graph", "fractal_floor_reflect", "multi_reflect", "menger_reflect", "multi_glass", "menger_glass", "multi_scene_optics",
     }
     if variant not in allowed:
         raise ValueError(f"Unknown shader variant: {variant}")
     if pass_kind not in ("forward", "gbuffer"):
         raise ValueError(f"Unknown scene pass kind: {pass_kind}")
 
-    shader = FRAGMENT_SHADER
+    shader = _inject_complex_graph_expression(FRAGMENT_SHADER)
     family = shader_family_for_variant(variant)
     unknown_components = set(disabled_components) - set(SHADER_ABLATION_GROUPS)
     if unknown_components:
@@ -9512,7 +9940,7 @@ def fragment_shader_for_variant(variant: str, disabled_components=(), pass_kind:
 
     family_modes = {
         "default": 0, "fractal_floor_reflect": 0,
-        "scene_sphere": 1, "scene_cube": 2, "scene_torus": 3,
+        "scene_sphere": 1, "scene_cube": 2, "scene_torus": 3, "scene_complex_graph": 6,
         "scene_menger": 4, "menger_reflect": 4, "menger_glass": 4,
         "scene_multi": 5, "multi_reflect": 5, "multi_glass": 5, "multi_scene_optics": 5,
     }
@@ -9538,7 +9966,7 @@ def fragment_shader_for_variant(variant: str, disabled_components=(), pass_kind:
     if variant != "menger_reflect":
         shader = remove_marked_region(shader, "// FLOOR_MENGER_REFLECTION_DISPATCH_BEGIN", "// FLOOR_MENGER_REFLECTION_DISPATCH_END")
         shader = remove_marked_region(shader, "// MENGER_REFLECTION_HELPER_BEGIN", "// MENGER_REFLECTION_HELPER_END")
-    if variant not in ("scene_sphere", "scene_cube", "scene_torus"):
+    if variant not in ("scene_sphere", "scene_cube", "scene_torus", "scene_complex_graph"):
         shader = remove_marked_region(shader, "// PRIMITIVE_REFLECTION_DISPATCH_BEGIN", "// PRIMITIVE_REFLECTION_DISPATCH_END")
 
     if variant not in ("multi_glass", "multi_scene_optics"):
@@ -9606,9 +10034,10 @@ def fragment_shader_for_variant(variant: str, disabled_components=(), pass_kind:
 # -----------------------------------------------------------------------------
 
 def _variant_object_mode(variant: str) -> int:
+    variant = _base_shader_variant(variant)
     return {
         "default": 0, "fractal_floor_reflect": 0,
-        "scene_sphere": 1, "scene_cube": 2, "scene_torus": 3,
+        "scene_sphere": 1, "scene_cube": 2, "scene_torus": 3, "scene_complex_graph": 6,
         "scene_menger": 4, "menger_reflect": 4, "menger_glass": 4,
         "scene_multi": 5, "multi_reflect": 5, "multi_glass": 5, "multi_scene_optics": 5,
     }[variant]
@@ -9624,7 +10053,7 @@ def _replace_fragment_main(source: str, main_source: str) -> str:
 
 def shadow_pass_fragment_shader(variant: str) -> str:
     """Build a dedicated shadow-ray program that reads primary G-buffer hits."""
-    source = FRAGMENT_SHADER
+    source = _inject_complex_graph_expression(FRAGMENT_SHADER)
     source = source.replace(
         "layout(location = 0) out vec4 FragColor;",
         "layout(location = 0) out vec4 FragColor;\nuniform sampler2D uShadowPosition;\nuniform sampler2D uShadowNormal;\nuniform sampler2D uShadowMaterial;",
@@ -9638,7 +10067,7 @@ def shadow_pass_fragment_shader(variant: str) -> str:
     ):
         source = source.replace(declaration, "", 1)
     mode = _variant_object_mode(variant)
-    source = source.replace("uniform int uObjectMode; // 0 fractal, 1 sphere shell, 2 cube shell, 3 torus shell, 4 Menger, 5 multi-object scene",
+    source = source.replace("uniform int uObjectMode; // 0 fractal, 1 sphere shell, 2 cube shell, 3 torus shell, 4 Menger, 5 multi-object scene, 6 complex function graph",
                             f"const int uObjectMode = {mode};", 1)
     custom_main = r"""
 void main()
@@ -10117,6 +10546,9 @@ def select_shader_variant(object_mode: str, material_mode: str, multi_bounce: bo
     objects are both present. This avoids building the largest variant for an
     all-Standard scene merely because multi-bounce is enabled by default.
     """
+    if object_mode == "Complex Function Graph":
+        digest = hashlib.sha256(COMPLEX_FUNCTION_EXPRESSION.encode("utf-8")).hexdigest()[:12]
+        return f"scene_complex_graph_{digest}"
     floor_reflection_active = (
         FLOOR_ENABLED
         and FLOOR_MATERIAL_MODE in ("Metallic", "Mirror")
@@ -10937,6 +11369,7 @@ def set_fixed_uniforms(locations):
 def upload_appearance_uniforms(locations):
     """Upload color style, tint, and optional supersampling state."""
     glUniform1i(locations["uColorMode"], COLOR_MODE_IDS[COLOR_MODE])
+    glUniform1i(locations["uComplexGraphColorMode"], COMPLEX_GRAPH_COLORING_MODE_IDS[COMPLEX_GRAPH_COLORING_MODE])
     glUniform1i(locations["uEscapeThresholdMode"], ESCAPE_THRESHOLD_MODE_IDS[ESCAPE_THRESHOLD_MODE])
     glUniform1i(locations["uFractalType"], FRACTAL_TYPE_IDS.get(FRACTAL_TYPE, 0))
     glUniform4fv(locations["uQuaternionZ0"], 1, np.asarray(QUATERNION_Z0, dtype=np.float32))
@@ -12063,6 +12496,8 @@ def get_settings_snapshot() -> dict[str, object]:
         "DISTANCE_ESTIMATION_ENABLED": DISTANCE_ESTIMATION_ENABLED,
         "DISTANCE_ESTIMATION_HIT_THRESHOLD": DISTANCE_ESTIMATION_HIT_THRESHOLD,
         "OBJECT_MODE": OBJECT_MODE,
+        "COMPLEX_FUNCTION_EXPRESSION": COMPLEX_FUNCTION_EXPRESSION,
+        "COMPLEX_GRAPH_COLORING_MODE": COMPLEX_GRAPH_COLORING_MODE,
         "GEOMETRY_RADIUS": GEOMETRY_RADIUS,
         "GEOMETRY_RADIUS_2": GEOMETRY_RADIUS_2,
         "GEOMETRY_THICKNESS": GEOMETRY_THICKNESS,
@@ -12111,6 +12546,8 @@ def apply_changed_settings(locations, previous_settings):
     upload_camera_shader_uniforms(locations, changed_camera_settings)
     if current["COLOR_MODE"] != previous_settings["COLOR_MODE"]:
         glUniform1i(locations["uColorMode"], COLOR_MODE_IDS[COLOR_MODE])
+    if current["COMPLEX_GRAPH_COLORING_MODE"] != previous_settings["COMPLEX_GRAPH_COLORING_MODE"]:
+        glUniform1i(locations["uComplexGraphColorMode"], COMPLEX_GRAPH_COLORING_MODE_IDS[COMPLEX_GRAPH_COLORING_MODE])
     if current["ESCAPE_THRESHOLD_MODE"] != previous_settings["ESCAPE_THRESHOLD_MODE"]:
         glUniform1i(locations["uEscapeThresholdMode"], ESCAPE_THRESHOLD_MODE_IDS[ESCAPE_THRESHOLD_MODE])
     if current["FRACTAL_TYPE"] != previous_settings["FRACTAL_TYPE"]:
@@ -13923,7 +14360,7 @@ def main():
             "uMaterialMode", "uMaterialRoughness", "uMaterialIor", "uMaterialTransmission",
             "uGlassPathSteps", "uGlassIterationCap", "uMultiBounceEnabled", "uMaxOpticalBounces",
             "uSmoothEscapeColoring", "uSmoothColorScale", "uDistanceEstimationEnabled", "uParameterOffset",
-            "uObjectMode", "uEnableShadows", "uEnableNormalEstimation",
+            "uObjectMode", "uComplexGraphColorMode", "uEnableShadows", "uEnableNormalEstimation",
             "uSceneObjectCount", "uSceneObjectPositions[0]", "uSceneObjectMeta[0]", "uSceneObjectMaterial[0]", "uSceneObjectTintStrength[0]", "uSceneClipRadius",
             "uFloorEnabled", "uFloorHeight", "uFloorColor", "uFloorMaterialMode", "uFloorRoughness", "uFloorReflectionStrength", "uFloorShadowsEnabled",
             "uPreviewStepScale", "uPreviewLengthScale",
@@ -14154,12 +14591,13 @@ def main():
                             # binding a shader specialized for a different geometry.
                             active_mode = {
                                 "default": "Fractal", "fractal_floor_reflect": "Fractal",
+                                "scene_complex_graph": "Complex Function Graph",
                                 "scene_sphere": "4D Sphere", "scene_cube": "4D Cube",
                                 "scene_torus": "Clifford Torus", "scene_menger": "Menger Sponge",
                                 "menger_reflect": "Menger Sponge", "menger_glass": "Menger Sponge",
                                 "scene_multi": "Multi-Object Scene", "multi_reflect": "Multi-Object Scene",
                                 "multi_glass": "Multi-Object Scene", "multi_scene_optics": "Multi-Object Scene",
-                            }.get(active_shader_variant, "Fractal")
+                            }.get(_base_shader_variant(active_shader_variant), "Fractal")
                             OBJECT_MODE = active_mode
                             settings.object_mode_var.set(active_mode)
                             settings._publish_live_geometry()
