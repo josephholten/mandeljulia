@@ -1,4 +1,4 @@
-"""
+"""MandelJulia V3.6.14 
 Interactive 4D fractal and optical test-scene viewer with robust tiled PNG export and responsive settings.
 
 Controls
@@ -26,12 +26,7 @@ quality settings.
 
 from __future__ import annotations
 
-# __version__ = "3.6.13"
-
-#"""
-#TODO
-#add new scene
-#"""
+# __version__ = "3.6.14"
 
 import colorsys
 import hashlib
@@ -223,6 +218,8 @@ COMPLEX_GRAPH_INPUT_LINES = False
 COMPLEX_GRAPH_LINE_DETAIL = 6.0  # grid lines per world-space unit
 GHOST_OVERLAY_ENABLED = False
 GHOST_OVERLAY_STRENGTH = 0.50
+GHOST_OVERLAY_ANGLE = 5.75  # degrees; matches the previous 0.72 lateral tilt
+GHOST_OVERLAY_RAY_COUNT = 1  # samples per sign of the missing 4D direction
 SURFACE_GLOW = 0.18  # unlit base contribution retained in every scene
 
 
@@ -538,6 +535,8 @@ DEFAULT_APPEARANCE = {
     "PALETTE_STYLE": PALETTE_STYLE,
     "GHOST_OVERLAY_ENABLED": GHOST_OVERLAY_ENABLED,
     "GHOST_OVERLAY_STRENGTH": GHOST_OVERLAY_STRENGTH,
+    "GHOST_OVERLAY_ANGLE": GHOST_OVERLAY_ANGLE,
+    "GHOST_OVERLAY_RAY_COUNT": GHOST_OVERLAY_RAY_COUNT,
     "SURFACE_GLOW": SURFACE_GLOW,
     "PALETTE_POINT": PALETTE_POINT,
     "GHOST_PALETTE_STYLE": GHOST_PALETTE_STYLE,
@@ -592,6 +591,8 @@ DEFAULT_APPEARANCE = {
     "SCENE_AXIS_DISPLAY": "Off",
     "GHOST_OVERLAY_ENABLED": False,
     "GHOST_OVERLAY_STRENGTH": 0.30,
+    "GHOST_OVERLAY_ANGLE": 5.0,
+    "GHOST_OVERLAY_RAY_COUNT": 1,
     "SURFACE_GLOW": 0.18,
     "COMPLEX_GRAPH_INPUT_LINES": False,
     "COMPLEX_GRAPH_LINE_DETAIL": 6.0,
@@ -706,7 +707,6 @@ POSITIVE_SETTINGS = frozenset(
         "MAX_STEPS",
         "ESCAPE_RADIUS_SQUARED",
         "STEP_SIZE",
-        "DISTANCE_ESTIMATION_HIT_THRESHOLD",
         "MAX_DISTANCE",
         "FOV",
         "BOUND_RADIUS",
@@ -991,7 +991,7 @@ EXPORT_PRESET_FILE = SAVED_SETTINGS_DIRECTORY / "export_presets.json"
 # Bookmarks capture settings that affect the view, material, and lighting.
 BOOKMARK_SETTING_NAMES = tuple(dict.fromkeys(SETTING_NAMES + (
     "COLOR_MODE", "CUSTOM_COLOR", "PALETTE_STYLE", "GHOST_PALETTE_STYLE", "ESCAPE_THRESHOLD_MODE",
-    "GHOST_OVERLAY_ENABLED", "GHOST_OVERLAY_STRENGTH", "SURFACE_GLOW",
+    "GHOST_OVERLAY_ENABLED", "GHOST_OVERLAY_STRENGTH", "GHOST_OVERLAY_ANGLE", "GHOST_OVERLAY_RAY_COUNT", "SURFACE_GLOW",
     "PALETTE_POINT_X", "PALETTE_POINT_Y", "PALETTE_POINT_Z", "PALETTE_POINT_W",
     "WORLD_UP_LOCK", "USER_SPHERE_ENABLED", "USER_SPHERE_COLOR", "USER_SPHERE_RADIUS", "USER_SPHERE_DISTANCE",
     "DIVIDER_ENABLED", "DIVIDER_POINT", "DIVIDER_NORMAL", "DIVIDER_KEEP_POSITIVE",
@@ -1503,6 +1503,27 @@ class SettingsWindow:
         self.ghost_overlay_strength_scale.pack(fill="x")
         if not GHOST_OVERLAY_ENABLED:
             self.ghost_overlay_strength_scale.pack_forget()
+        self.ghost_overlay_angle_var = tk.DoubleVar(value=GHOST_OVERLAY_ANGLE)
+        self.ghost_overlay_angle_row = ttk.Frame(display_group)
+        self.ghost_overlay_angle_row.pack(fill="x", pady=(3, 1))
+        ttk.Label(self.ghost_overlay_angle_row, text="Ghost angle (degrees)", width=22).pack(side="left")
+        self.ghost_overlay_angle_label = ttk.Label(self.ghost_overlay_angle_row, text=f"{GHOST_OVERLAY_ANGLE:.1f}°")
+        self.ghost_overlay_angle_label.pack(side="right")
+        self.ghost_overlay_angle_scale = ttk.Scale(self.ghost_overlay_angle_row, from_=0.0, to=90.0,
+            variable=self.ghost_overlay_angle_var, command=self._on_ghost_overlay_angle_change)
+        self.ghost_overlay_angle_scale.pack(side="left", fill="x", expand=True)
+        self.ghost_overlay_ray_count_var = tk.IntVar(value=GHOST_OVERLAY_RAY_COUNT)
+        self.ghost_overlay_ray_count_row = ttk.Frame(display_group)
+        self.ghost_overlay_ray_count_row.pack(fill="x", pady=(1, 2))
+        ttk.Label(self.ghost_overlay_ray_count_row, text="Rays per direction", width=22).pack(side="left")
+        self.ghost_overlay_ray_count_label = ttk.Label(self.ghost_overlay_ray_count_row, text=str(GHOST_OVERLAY_RAY_COUNT))
+        self.ghost_overlay_ray_count_label.pack(side="right")
+        self.ghost_overlay_ray_count_scale = ttk.Scale(self.ghost_overlay_ray_count_row, from_=1, to=32,
+            variable=self.ghost_overlay_ray_count_var, command=self._on_ghost_overlay_ray_count_change)
+        self.ghost_overlay_ray_count_scale.pack(side="left", fill="x", expand=True)
+        if not GHOST_OVERLAY_ENABLED:
+            self.ghost_overlay_angle_row.pack_forget()
+            self.ghost_overlay_ray_count_row.pack_forget()
         graph_frame = ttk.LabelFrame(frame, text="Complex function C → C", padding=6)
         self._complex_graph_controls = graph_frame
         expression_row = ttk.Frame(graph_frame); expression_row.pack(fill="x", pady=2)
@@ -1587,10 +1608,14 @@ class SettingsWindow:
     def _on_ghost_overlay_change(self):
         global GHOST_OVERLAY_ENABLED
         GHOST_OVERLAY_ENABLED = bool(self.ghost_overlay_var.get())
+        controls = (self.ghost_overlay_strength_scale, self.ghost_overlay_angle_row, self.ghost_overlay_ray_count_row)
         if GHOST_OVERLAY_ENABLED:
             self.ghost_overlay_strength_scale.pack(fill="x")
+            self.ghost_overlay_angle_row.pack(fill="x", pady=(3, 1))
+            self.ghost_overlay_ray_count_row.pack(fill="x", pady=(1, 2))
         else:
-            self.ghost_overlay_strength_scale.pack_forget()
+            for control in controls:
+                control.pack_forget()
         self.settings_changed = True
         self.status.set("4D missing-direction ghost overlay " + ("enabled." if GHOST_OVERLAY_ENABLED else "disabled."))
 
@@ -1603,13 +1628,37 @@ class SettingsWindow:
         GHOST_OVERLAY_STRENGTH = min(1.0, max(0.0, GHOST_OVERLAY_STRENGTH))
         self.settings_changed = True
 
+    def _on_ghost_overlay_angle_change(self, value=None):
+        global GHOST_OVERLAY_ANGLE
+        try:
+            GHOST_OVERLAY_ANGLE = float(value if value is not None else self.ghost_overlay_angle_var.get())
+        except (TypeError, ValueError):
+            return
+        GHOST_OVERLAY_ANGLE = min(90.0, max(1.0, GHOST_OVERLAY_ANGLE))
+        if hasattr(self, "ghost_overlay_angle_label"):
+            self.ghost_overlay_angle_label.configure(text=f"{GHOST_OVERLAY_ANGLE:.1f}°")
+        self.settings_changed = True
+
+    def _on_ghost_overlay_ray_count_change(self, value=None):
+        global GHOST_OVERLAY_RAY_COUNT
+        try:
+            GHOST_OVERLAY_RAY_COUNT = int(round(float(value if value is not None else self.ghost_overlay_ray_count_var.get())))
+        except (TypeError, ValueError):
+            return
+        GHOST_OVERLAY_RAY_COUNT = min(32, max(1, GHOST_OVERLAY_RAY_COUNT))
+        if hasattr(self, "ghost_overlay_ray_count_var"):
+            self.ghost_overlay_ray_count_var.set(GHOST_OVERLAY_RAY_COUNT)
+        if hasattr(self, "ghost_overlay_ray_count_label"):
+            self.ghost_overlay_ray_count_label.configure(text=str(GHOST_OVERLAY_RAY_COUNT))
+        self.settings_changed = True
+
     def _on_surface_glow_change(self, value=None):
         global SURFACE_GLOW
         try:
             SURFACE_GLOW = float(value if value is not None else self.surface_glow_var.get())
         except (TypeError, ValueError):
             return
-        SURFACE_GLOW = min(0.8, max(0.0, SURFACE_GLOW))
+        SURFACE_GLOW = min(1.0, max(0.0, SURFACE_GLOW))
         self.settings_changed = True
 
     def _build_preview_quality_controls(self, parent):
@@ -3616,6 +3665,10 @@ class SettingsWindow:
         if hasattr(self, "ghost_overlay_var"):
             self.ghost_overlay_var.set(GHOST_OVERLAY_ENABLED)
             self.ghost_overlay_strength_var.set(GHOST_OVERLAY_STRENGTH)
+            self.ghost_overlay_angle_var.set(GHOST_OVERLAY_ANGLE)
+            self.ghost_overlay_ray_count_var.set(GHOST_OVERLAY_RAY_COUNT)
+            self.ghost_overlay_angle_label.configure(text=f"{GHOST_OVERLAY_ANGLE:.1f}°")
+            self.ghost_overlay_ray_count_label.configure(text=str(GHOST_OVERLAY_RAY_COUNT))
         if hasattr(self, "surface_glow_var"):
             self.surface_glow_var.set(SURFACE_GLOW)
         self.complex_graph_input_lines_var.set(COMPLEX_GRAPH_INPUT_LINES)
@@ -3757,6 +3810,10 @@ class SettingsWindow:
         if hasattr(self, "ghost_overlay_var"):
             self.ghost_overlay_var.set(GHOST_OVERLAY_ENABLED)
             self.ghost_overlay_strength_var.set(GHOST_OVERLAY_STRENGTH)
+            self.ghost_overlay_angle_var.set(GHOST_OVERLAY_ANGLE)
+            self.ghost_overlay_ray_count_var.set(GHOST_OVERLAY_RAY_COUNT)
+            self.ghost_overlay_angle_label.configure(text=f"{GHOST_OVERLAY_ANGLE:.1f}°")
+            self.ghost_overlay_ray_count_label.configure(text=str(GHOST_OVERLAY_RAY_COUNT))
         if hasattr(self, "surface_glow_var"):
             self.surface_glow_var.set(SURFACE_GLOW)
         self.complex_graph_input_lines_var.set(COMPLEX_GRAPH_INPUT_LINES)
@@ -4096,6 +4153,8 @@ class SettingsWindow:
                          "COMPLEX_GRAPH_LINE_DETAIL": COMPLEX_GRAPH_LINE_DETAIL,
                          "GHOST_OVERLAY_ENABLED": GHOST_OVERLAY_ENABLED,
                          "GHOST_OVERLAY_STRENGTH": GHOST_OVERLAY_STRENGTH,
+                         "GHOST_OVERLAY_ANGLE": GHOST_OVERLAY_ANGLE,
+                         "GHOST_OVERLAY_RAY_COUNT": GHOST_OVERLAY_RAY_COUNT,
                          "SURFACE_GLOW": SURFACE_GLOW,
                          "GEOMETRY_RADIUS": GEOMETRY_RADIUS,
                          "GEOMETRY_RADIUS_2": GEOMETRY_RADIUS_2, "GEOMETRY_THICKNESS": GEOMETRY_THICKNESS,
@@ -4204,7 +4263,9 @@ class SettingsWindow:
                 globals()["COMPLEX_GRAPH_LINE_DETAIL"] = max(1.0, min(30.0, float(data.get("COMPLEX_GRAPH_LINE_DETAIL", COMPLEX_GRAPH_LINE_DETAIL))))
                 globals()["GHOST_OVERLAY_ENABLED"] = bool(data.get("GHOST_OVERLAY_ENABLED", GHOST_OVERLAY_ENABLED))
                 globals()["GHOST_OVERLAY_STRENGTH"] = max(0.0, min(1.0, float(data.get("GHOST_OVERLAY_STRENGTH", GHOST_OVERLAY_STRENGTH))))
-                globals()["SURFACE_GLOW"] = max(0.0, min(0.9, float(data.get("SURFACE_GLOW", SURFACE_GLOW))))
+                globals()["GHOST_OVERLAY_ANGLE"] = max(0.0, min(90.0, float(data.get("GHOST_OVERLAY_ANGLE", GHOST_OVERLAY_ANGLE))))
+                globals()["GHOST_OVERLAY_RAY_COUNT"] = max(1, min(32, int(data.get("GHOST_OVERLAY_RAY_COUNT", GHOST_OVERLAY_RAY_COUNT))))
+                globals()["SURFACE_GLOW"] = max(0.0, min(1.0, float(data.get("SURFACE_GLOW", SURFACE_GLOW))))
                 fractal_type = data.get("FRACTAL_TYPE", FRACTAL_TYPE)
                 if fractal_type not in FRACTAL_TYPE_IDS:
                     raise ValueError("Unknown fractal equation in rendering profile.")
@@ -4395,8 +4456,10 @@ class SettingsWindow:
             globals()["COMPLEX_GRAPH_INPUT_LINES"] = bool(data.get("COMPLEX_GRAPH_INPUT_LINES", COMPLEX_GRAPH_INPUT_LINES))
             globals()["COMPLEX_GRAPH_LINE_DETAIL"] = max(1.0, min(30.0, float(data.get("COMPLEX_GRAPH_LINE_DETAIL", COMPLEX_GRAPH_LINE_DETAIL))))
             globals()["GHOST_OVERLAY_ENABLED"] = bool(data.get("GHOST_OVERLAY_ENABLED", GHOST_OVERLAY_ENABLED))
-            globals()["GHOST_OVERLAY_STRENGTH"] = max(0.0, min(1.0, float(data.get("GHOST_OVERLAY_STRENGTH", GHOST_OVERLAY_STRENGTH))))
-            globals()["SURFACE_GLOW"] = max(0.0, min(0.9, float(data.get("SURFACE_GLOW", SURFACE_GLOW))))
+            globals()["GHOST_OVERLAY_STRENGTH"] = max(0.05, min(0.8, float(data.get("GHOST_OVERLAY_STRENGTH", GHOST_OVERLAY_STRENGTH))))
+            globals()["GHOST_OVERLAY_ANGLE"] = max(1.0, min(80.0, float(data.get("GHOST_OVERLAY_ANGLE", GHOST_OVERLAY_ANGLE))))
+            globals()["GHOST_OVERLAY_RAY_COUNT"] = max(1, min(8, int(data.get("GHOST_OVERLAY_RAY_COUNT", GHOST_OVERLAY_RAY_COUNT))))
+            globals()["SURFACE_GLOW"] = max(0.0, min(0.8, float(data.get("SURFACE_GLOW", SURFACE_GLOW))))
             fractal_type = data.get("FRACTAL_TYPE", FRACTAL_TYPE)
             if fractal_type not in FRACTAL_TYPE_IDS:
                 raise ValueError("Export preset contains an unknown fractal equation.")
@@ -4733,6 +4796,10 @@ class SettingsWindow:
         if hasattr(self, "ghost_overlay_var"):
             self.ghost_overlay_var.set(GHOST_OVERLAY_ENABLED)
             self.ghost_overlay_strength_var.set(GHOST_OVERLAY_STRENGTH)
+            self.ghost_overlay_angle_var.set(GHOST_OVERLAY_ANGLE)
+            self.ghost_overlay_ray_count_var.set(GHOST_OVERLAY_RAY_COUNT)
+            self.ghost_overlay_angle_label.configure(text=f"{GHOST_OVERLAY_ANGLE:.1f}°")
+            self.ghost_overlay_ray_count_label.configure(text=str(GHOST_OVERLAY_RAY_COUNT))
         if hasattr(self, "surface_glow_var"):
             self.surface_glow_var.set(SURFACE_GLOW)
         self.complex_graph_input_lines_var.set(COMPLEX_GRAPH_INPUT_LINES)
@@ -4976,6 +5043,8 @@ uniform int uComplexGraphInputLines;
 uniform float uComplexGraphLineDetail;
 uniform int uGhostOverlayEnabled;
 uniform float uGhostOverlayStrength;
+uniform float uGhostOverlayAngle;
+uniform int uGhostOverlayRayCount;
 uniform float uSurfaceGlow;
 uniform float uGeometryRadius;
 uniform float uGeometryRadius2;
@@ -5654,7 +5723,8 @@ float primitiveShellBoundRadius(int objectType, float radius, float radius2, flo
 // Complex dual numbers carry the function value and its two real partial
 // derivatives. This supports holomorphic and non-holomorphic expressions alike.
 struct ComplexDual { vec2 value; vec2 dx; vec2 dy; };
-int gGhostRayPass = 0; // -1 / +1: additional rays along the missing camera-space 4D axis
+int gGhostRayPass = 0; // -1 / +1: sign of missing camera-space 4D axis
+float gGhostRayAngleFraction = 1.0; // sample fraction of the requested ghost angle
 int gComplexGraphCacheValid = 0;
 vec4 gComplexGraphCachePoint = vec4(1e20);
 vec4 gComplexGraphCacheNormal = vec4(0.0,1.0,0.0,0.0);
@@ -8172,7 +8242,9 @@ vec4 renderScene(vec2 fragmentCoord, vec2 lensSample)
         // The current view spans three camera-space axes. These extra rays
         // tilt toward either sign of its orthogonal fourth direction.
         vec4 missingDirection = normalize(uRotation * vec4(0.0,0.0,0.0,1.0));
-        rayDirection = normalize(rayDirection + float(gGhostRayPass) * 0.72 * missingDirection);
+        float ghostAngle = radians(uGhostOverlayAngle * gGhostRayAngleFraction);
+        rayDirection = normalize(cos(ghostAngle) * rayDirection
+            + float(gGhostRayPass) * sin(ghostAngle) * missingDirection);
     }
 
     // Calculate the light glow.
@@ -8899,26 +8971,36 @@ vec3 blendMissingDirectionGhosts(vec2 pixel, vec3 primaryColor, float primaryDep
     float savedDepth = gPrimaryDepth;
     vec3 ghostColorSum = vec3(0.0);
     float alphaSum = 0.0;
+    int rayCount = clamp(uGhostOverlayRayCount, 1, 32);
     for (int signIndex=0; signIndex<2; ++signIndex)
     {
         gGhostRayPass = (signIndex == 0) ? 1 : -1;
-        vec3 ghostColor = renderScene(pixel, vec2(0.0)).rgb;
-        vec4 ghostPosition = gBufferPosition;
-        vec4 ghostMaterial = gBufferMaterial;
-        bool ghostHit = (ghostMaterial.x == -2.0 || ghostMaterial.x >= 0.0);
-        if (ghostHit)
+        for (int rayIndex=1; rayIndex<=8; ++rayIndex)
         {
-            float separation = length(ghostPosition-savedPosition);
-            bool primaryHit = (primaryMaterial.x == -2.0 || primaryMaterial.x >= 0.0);
-            float alpha = !primaryHit
-                ? 0.22*uGhostOverlayStrength
-                : uGhostOverlayStrength*exp(-0.72*separation);
-            alpha = clamp(alpha,0.0,0.38);
-            ghostColorSum += ghostColor*alpha;
-            alphaSum += alpha;
+            if (rayIndex > rayCount) break;
+            // For N rays, sample N evenly spaced angles: 1/N, 2/N, ..., N/N.
+            gGhostRayAngleFraction = float(rayIndex) / float(rayCount);
+            vec3 ghostColor = renderScene(pixel, vec2(0.0)).rgb;
+            vec4 ghostPosition = gBufferPosition;
+            vec4 ghostMaterial = gBufferMaterial;
+            bool ghostHit = (ghostMaterial.x == -2.0 || ghostMaterial.x >= 0.0);
+            if (ghostHit)
+            {
+                float separation = length(ghostPosition-savedPosition);
+                bool primaryHit = (primaryMaterial.x == -2.0 || primaryMaterial.x >= 0.0);
+                float alpha = !primaryHit
+                    ? 0.22*uGhostOverlayStrength
+                    : uGhostOverlayStrength*exp(-0.72*separation);
+                // Normalize by the number of samples so increasing ray count
+                // adds coverage without simply multiplying total opacity.
+                alpha = clamp(alpha / float(rayCount),0.0,0.38);
+                ghostColorSum += ghostColor*alpha;
+                alphaSum += alpha;
+            }
         }
     }
     gGhostRayPass = 0;
+    gGhostRayAngleFraction = 1.0;
     gBufferPosition = savedPosition;
     gBufferNormal = savedNormal;
     gBufferMaterial = savedMaterial;
@@ -11771,6 +11853,8 @@ def upload_appearance_uniforms(locations):
     glUniform1f(locations["uComplexGraphLineDetail"], float(COMPLEX_GRAPH_LINE_DETAIL))
     glUniform1i(locations["uGhostOverlayEnabled"], int(GHOST_OVERLAY_ENABLED))
     glUniform1f(locations["uGhostOverlayStrength"], float(GHOST_OVERLAY_STRENGTH))
+    glUniform1f(locations["uGhostOverlayAngle"], float(GHOST_OVERLAY_ANGLE))
+    glUniform1i(locations["uGhostOverlayRayCount"], int(GHOST_OVERLAY_RAY_COUNT))
     glUniform1f(locations["uSurfaceGlow"], float(SURFACE_GLOW))
     glUniform1i(locations["uEscapeThresholdMode"], ESCAPE_THRESHOLD_MODE_IDS[ESCAPE_THRESHOLD_MODE])
     glUniform1i(locations["uFractalType"], FRACTAL_TYPE_IDS.get(FRACTAL_TYPE, 0))
@@ -12907,6 +12991,8 @@ def get_settings_snapshot() -> dict[str, object]:
         "COMPLEX_GRAPH_LINE_DETAIL": COMPLEX_GRAPH_LINE_DETAIL,
         "GHOST_OVERLAY_ENABLED": GHOST_OVERLAY_ENABLED,
         "GHOST_OVERLAY_STRENGTH": GHOST_OVERLAY_STRENGTH,
+        "GHOST_OVERLAY_ANGLE": GHOST_OVERLAY_ANGLE,
+        "GHOST_OVERLAY_RAY_COUNT": GHOST_OVERLAY_RAY_COUNT,
         "SURFACE_GLOW": SURFACE_GLOW,
         "GEOMETRY_RADIUS": GEOMETRY_RADIUS,
         "GEOMETRY_RADIUS_2": GEOMETRY_RADIUS_2,
@@ -12978,6 +13064,10 @@ def apply_changed_settings(locations, previous_settings):
         glUniform1i(locations["uGhostOverlayEnabled"], int(GHOST_OVERLAY_ENABLED))
     if current.get("GHOST_OVERLAY_STRENGTH") != previous_settings.get("GHOST_OVERLAY_STRENGTH"):
         glUniform1f(locations["uGhostOverlayStrength"], float(GHOST_OVERLAY_STRENGTH))
+    if current.get("GHOST_OVERLAY_ANGLE") != previous_settings.get("GHOST_OVERLAY_ANGLE"):
+        glUniform1f(locations["uGhostOverlayAngle"], float(GHOST_OVERLAY_ANGLE))
+    if current.get("GHOST_OVERLAY_RAY_COUNT") != previous_settings.get("GHOST_OVERLAY_RAY_COUNT"):
+        glUniform1i(locations["uGhostOverlayRayCount"], int(GHOST_OVERLAY_RAY_COUNT))
     if current.get("SURFACE_GLOW") != previous_settings.get("SURFACE_GLOW"):
         glUniform1f(locations["uSurfaceGlow"], float(SURFACE_GLOW))
     if current["PALETTE_POINT"] != previous_settings["PALETTE_POINT"]:
@@ -14782,7 +14872,7 @@ def main():
             "uMaterialMode", "uMaterialRoughness", "uMaterialIor", "uMaterialTransmission",
             "uGlassPathSteps", "uGlassIterationCap", "uMultiBounceEnabled", "uMaxOpticalBounces",
             "uSmoothEscapeColoring", "uSmoothColorScale", "uDistanceEstimationEnabled", "uParameterOffset",
-            "uObjectMode", "uComplexGraphColorMode", "uSceneAxisDisplay", "uComplexGraphInputLines", "uComplexGraphLineDetail", "uGhostOverlayEnabled", "uGhostOverlayStrength", "uSurfaceGlow", "uEnableShadows", "uEnableNormalEstimation",
+            "uObjectMode", "uComplexGraphColorMode", "uSceneAxisDisplay", "uComplexGraphInputLines", "uComplexGraphLineDetail", "uGhostOverlayEnabled", "uGhostOverlayStrength", "uGhostOverlayAngle", "uGhostOverlayRayCount", "uSurfaceGlow", "uEnableShadows", "uEnableNormalEstimation",
             "uSceneObjectCount", "uSceneObjectPositions[0]", "uSceneObjectMeta[0]", "uSceneObjectMaterial[0]", "uSceneObjectTintStrength[0]", "uSceneClipRadius",
             "uFloorEnabled", "uFloorHeight", "uFloorColor", "uFloorMaterialMode", "uFloorRoughness", "uFloorReflectionStrength", "uFloorShadowsEnabled",
             "uPreviewStepScale", "uPreviewLengthScale",
