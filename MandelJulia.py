@@ -27,7 +27,12 @@ quality settings.
 
 from __future__ import annotations
 
-__version__ = "3.6.10"
+# __version__ = "3.6.10"
+
+#"""
+#TODO
+#add new scene which allows viewing complex functions
+#"""
 
 import colorsys
 import hashlib
@@ -771,9 +776,6 @@ def compute_scene_clip_radius(raw_objects) -> float:
 # 2. High-resolution screenshot configuration
 # =============================================================================
 
-# A 15,000 x 15,000 export with 20,000 maximum ray steps can take an extreme
-# amount of GPU time (225 million pixels before any optional supersampling).
-# Start at a still-high-quality 4K target; all values remain editable in Settings.
 SCREENSHOT_WIDTH = 8000
 SCREENSHOT_HEIGHT = 6000
 SCREENSHOT_ITERATIONS = 5000
