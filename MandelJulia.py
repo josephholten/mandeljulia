@@ -1,4 +1,4 @@
-"""MandelJulia V3.6.11 complex function graph scene.
+"""MandelJulia V3.6.12 complex function graph scene.
 
 Interactive 4D fractal and optical test-scene viewer with robust tiled PNG export and responsive settings.
 
@@ -27,8 +27,7 @@ quality settings.
 
 from __future__ import annotations
 
-# __version__ = "3.6.11"
-
+# __version__ = "3.6.12"
 
 import colorsys
 import hashlib
@@ -48,6 +47,177 @@ from datetime import datetime
 from pathlib import Path
 from typing import Callable
 import re
+
+
+# =============================================================================
+# Complex-function graph expression compiler
+# =============================================================================
+
+COMPLEX_GRAPH_DEFAULT_EXPRESSION = "log(z)+z^2-x-2y"
+_COMPLEX_GRAPH_FUNCTIONS = {"exp", "log", "arg", "sin", "cos", "tan", "sqrt"}
+_COMPLEX_GRAPH_ATOMS = ("sqrt", "exp", "log", "arg", "sin", "cos", "tan", "pi", "e", "x", "y", "z")
+
+
+def _complex_graph_tokens(expression: str):
+    """Tokenize expressions, splitting adjacent known names for implicit products."""
+    if not isinstance(expression, str) or not expression.strip():
+        raise ValueError("Enter a complex function, for example log(z)+z^2-x-2y.")
+    raw = []
+    i = 0
+    text = expression.strip()
+    if len(text) > 512:
+        raise ValueError("Function is too long (maximum 512 characters).")
+    while i < len(text):
+        if text[i].isspace():
+            i += 1; continue
+        number = re.match(r"(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?", text[i:])
+        if number:
+            raw.append(("number", number.group(0)))
+            i += len(number.group(0)); continue
+        if text[i].isalpha() or text[i] == "_":
+            j = i
+            while j < len(text) and (text[j].isalpha() or text[j] == "_"):
+                j += 1
+            word = text[i:j].lower()
+            # Greedy longest-match splitting supports xlog(y), 2z, and xyz.
+            k = 0
+            while k < len(word):
+                atom = next((a for a in _COMPLEX_GRAPH_ATOMS if word.startswith(a, k)), None)
+                if atom is None:
+                    raise ValueError(f"Unknown name '{word[k:]}' in function. Use only z, x, y and the supported functions.")
+                raw.append(("name", atom))
+                k += len(atom)
+            i = j; continue
+        if text[i] in "+-*/^()":
+            raw.append((text[i], text[i])); i += 1; continue
+        raise ValueError(f"Unsupported character {text[i]!r} in function.")
+
+    # Insert multiplication where adjacent values imply a product. A function
+    # name followed by '(' remains a call; a preceding value followed by a
+    # function name becomes multiplication (e.g. xlog(y)).
+    typed = []
+    for kind, value in raw:
+        if kind == "name":
+            if value in ("x", "y", "z"):
+                typed.append(("variable", value))
+            elif value in ("pi", "e"):
+                typed.append(("constant", value))
+            else:
+                typed.append(("function", value))
+        else:
+            typed.append((kind, value))
+    result = []
+    end_value = {"number", "variable", "constant", ")"}
+    start_value = {"number", "variable", "constant", "function", "("}
+    for token in typed:
+        if result:
+            prev_kind = result[-1][0]
+            kind = token[0]
+            if prev_kind in end_value and kind in start_value:
+                result.append(("*", "*"))
+        result.append(token)
+    if len(result) > 256:
+        raise ValueError("Function is too complex (maximum 256 tokens).")
+    return result
+
+
+class _ComplexGraphParser:
+    def __init__(self, expression):
+        self.tokens = _complex_graph_tokens(expression)
+        self.index = 0
+
+    def peek(self):
+        return self.tokens[self.index] if self.index < len(self.tokens) else ("eof", "")
+
+    def take(self, kind=None):
+        token = self.peek()
+        if kind is not None and token[0] != kind:
+            raise ValueError(f"Expected '{kind}' but found '{token[1] or 'end of expression'}'.")
+        self.index += 1
+        return token
+
+    def parse(self):
+        node = self.expression(0)
+        if self.peek()[0] != "eof":
+            raise ValueError(f"Unexpected token '{self.peek()[1]}'.")
+        return node
+
+    def expression(self, minimum_precedence):
+        kind, value = self.take()
+        if kind == "number":
+            left = ("number", float(value))
+        elif kind == "variable":
+            left = ("variable", value)
+        elif kind == "constant":
+            left = ("constant", value)
+        elif kind == "+":
+            left = self.expression(30)
+        elif kind == "-":
+            left = ("neg", self.expression(30))
+        elif kind == "(":
+            left = self.expression(0)
+            self.take(")")
+        elif kind == "function":
+            self.take("(")
+            argument = self.expression(0)
+            self.take(")")
+            left = ("call", value, argument)
+        else:
+            raise ValueError(f"Expected a number, z, x, y, function, or '('. Found '{value or 'end of expression'}'.")
+
+        precedence = {"+": 10, "-": 10, "*": 20, "/": 20, "^": 40}
+        while True:
+            op = self.peek()[0]
+            level = precedence.get(op, -1)
+            if level < minimum_precedence:
+                break
+            self.take()
+            # Power is right-associative; the other binary operators are left-associative.
+            right = self.expression(level if op == "^" else level + 1)
+            left = ("binary", op, left, right)
+        return left
+
+
+def _complex_graph_glsl(node):
+    kind = node[0]
+    if kind == "number":
+        value = float(node[1])
+        if not math.isfinite(value): raise ValueError("Function contains a non-finite number.")
+        literal = format(value, ".9g")
+        if "." not in literal and "e" not in literal.lower(): literal += ".0"
+        return f"cd_const({literal})"
+    if kind == "constant":
+        return "cd_const(3.141592653589793)" if node[1] == "pi" else "cd_const(2.718281828459045)"
+    if kind == "variable":
+        return {"z": "zv", "x": "xv", "y": "yv"}[node[1]]
+    if kind == "neg": return f"cd_neg({_complex_graph_glsl(node[1])})"
+    if kind == "call": return f"cd_{node[1]}({_complex_graph_glsl(node[2])})"
+    if kind == "binary":
+        a, b = _complex_graph_glsl(node[2]), _complex_graph_glsl(node[3])
+        fn = {"+": "add", "-": "sub", "*": "mul", "/": "div", "^": "pow"}[node[1]]
+        return f"cd_{fn}({a}, {b})"
+    raise ValueError("Unsupported expression node.")
+
+
+def compile_complex_graph_expression(expression: str) -> str:
+    """Parse user syntax and return a GLSL expression using complex dual values."""
+    tree = _ComplexGraphParser(expression).parse()
+    return _complex_graph_glsl(tree)
+
+
+COMPLEX_FUNCTION_EXPRESSION = COMPLEX_GRAPH_DEFAULT_EXPRESSION
+COMPLEX_GRAPH_GLSL_BODY = compile_complex_graph_expression(COMPLEX_FUNCTION_EXPRESSION)
+COMPLEX_GRAPH_COLORING_MODES = ("Complex", "Absolute value")
+COMPLEX_GRAPH_COLORING_MODE = "Complex"
+COMPLEX_GRAPH_COLORING_MODE_IDS = {name: index for index, name in enumerate(COMPLEX_GRAPH_COLORING_MODES)}
+# Coordinate reference overlays. 0=off, 1=4D axis vectors, 2=translucent
+# coordinate hyperplanes. Input-coordinate grid lines are specific to the graph.
+SCENE_AXIS_DISPLAY = "Off"
+SCENE_AXIS_DISPLAY_MODES = ("Off", "Axis vectors", "See-through planes")
+SCENE_AXIS_DISPLAY_IDS = {name: index for index, name in enumerate(SCENE_AXIS_DISPLAY_MODES)}
+COMPLEX_GRAPH_INPUT_LINES = False
+COMPLEX_GRAPH_LINE_DETAIL = 6.0  # grid lines per world-space unit
+
 
 import numpy as np
 import pygame
@@ -408,6 +578,9 @@ DEFAULT_APPEARANCE = {
     "OBJECT_MODE": OBJECT_MODE,
     "COMPLEX_FUNCTION_EXPRESSION": COMPLEX_FUNCTION_EXPRESSION,
     "COMPLEX_GRAPH_COLORING_MODE": COMPLEX_GRAPH_COLORING_MODE,
+    "SCENE_AXIS_DISPLAY": "Off",
+    "COMPLEX_GRAPH_INPUT_LINES": False,
+    "COMPLEX_GRAPH_LINE_DETAIL": 6.0,
     "GEOMETRY_RADIUS": GEOMETRY_RADIUS,
     "GEOMETRY_RADIUS_2": GEOMETRY_RADIUS_2,
     "GEOMETRY_THICKNESS": GEOMETRY_THICKNESS,
@@ -819,6 +992,7 @@ BOOKMARK_SETTING_NAMES = tuple(dict.fromkeys(SETTING_NAMES + (
     "OBJECT_MODE", "GEOMETRY_RADIUS", "GEOMETRY_RADIUS_2", "GEOMETRY_THICKNESS",
     "MENGER_ITERATIONS", "SCENE_OBJECTS", "PREVIEW_TRAVERSAL_MODE",
     "COMPLEX_FUNCTION_EXPRESSION", "COMPLEX_GRAPH_COLORING_MODE",
+    "SCENE_AXIS_DISPLAY", "COMPLEX_GRAPH_INPUT_LINES", "COMPLEX_GRAPH_LINE_DETAIL",
     "FLOOR_ENABLED", "FLOOR_HEIGHT", "FLOOR_COLOR", "FLOOR_MATERIAL_MODE", "FLOOR_ROUGHNESS", "FLOOR_REFLECTION_STRENGTH", "FLOOR_SHADOWS_ENABLED",
     "ESCAPE_RADIUS_SQUARED", "PARAMETER_OFFSET_X", "PARAMETER_OFFSET_Y",
     "FRACTAL_TYPE", "QUATERNION_Z0", "QUATERNION_C",
@@ -1004,6 +1178,9 @@ class SettingsWindow:
         self.material_ior_var = tk.DoubleVar(value=MATERIAL_IOR)
         self.material_transmission_var = tk.DoubleVar(value=MATERIAL_TRANSMISSION)
         self.object_mode_var = tk.StringVar(value=OBJECT_MODE)
+        self.scene_axis_display_var = tk.StringVar(value=SCENE_AXIS_DISPLAY)
+        self.complex_graph_input_lines_var = tk.BooleanVar(value=COMPLEX_GRAPH_INPUT_LINES)
+        self.complex_graph_line_detail_var = tk.DoubleVar(value=COMPLEX_GRAPH_LINE_DETAIL)
         self.fractal_type_var = tk.StringVar(value=FRACTAL_TYPE)
         self.quaternion_z0_vars = [tk.DoubleVar(value=v) for v in QUATERNION_Z0]
         self.quaternion_c_vars = [tk.DoubleVar(value=v) for v in QUATERNION_C]
@@ -1299,6 +1476,12 @@ class SettingsWindow:
         )
         self.object_mode_combo.pack(side="left", fill="x", expand=True)
         self.object_mode_combo.bind("<<ComboboxSelected>>", self._on_object_mode_change)
+        axis_row = ttk.Frame(frame); axis_row.pack(fill="x", pady=(4, 1))
+        ttk.Label(axis_row, text="Coordinate axes", width=22).pack(side="left")
+        axis_combo = ttk.Combobox(axis_row, textvariable=self.scene_axis_display_var,
+                                  values=SCENE_AXIS_DISPLAY_MODES, state="readonly", width=22)
+        axis_combo.pack(side="left", fill="x", expand=True)
+        axis_combo.bind("<<ComboboxSelected>>", self._on_scene_axis_display_change)
         graph_frame = ttk.LabelFrame(frame, text="Complex function C → C", padding=6)
         self._complex_graph_controls = graph_frame
         expression_row = ttk.Frame(graph_frame); expression_row.pack(fill="x", pady=2)
@@ -1314,8 +1497,20 @@ class SettingsWindow:
                                          values=COMPLEX_GRAPH_COLORING_MODES, state="readonly", width=18)
         graph_color_combo.pack(side="left", fill="x", expand=True)
         graph_color_combo.bind("<<ComboboxSelected>>", self._on_complex_graph_coloring_change)
+        lines_row = ttk.Frame(graph_frame); lines_row.pack(fill="x", pady=(4, 1))
+        ttk.Checkbutton(lines_row, text="Show input C grid lines on graph surface",
+                        variable=self.complex_graph_input_lines_var,
+                        command=self._on_complex_graph_lines_change).pack(side="left")
+        detail_row = ttk.Frame(graph_frame); detail_row.pack(fill="x", pady=1)
+        ttk.Label(detail_row, text="Line detail", width=22).pack(side="left")
+        self.complex_graph_line_detail_label = ttk.Label(detail_row, text=f"{COMPLEX_GRAPH_LINE_DETAIL:.1f}")
+        self.complex_graph_line_detail_label.pack(side="right")
+        self.complex_graph_line_detail_scale = ttk.Scale(
+            detail_row, from_=1.0, to=30.0, variable=self.complex_graph_line_detail_var,
+            command=self._on_complex_graph_line_detail_change)
+        self.complex_graph_line_detail_scale.pack(side="left", fill="x", expand=True)
         ttk.Label(graph_frame,
-            text="Variables: z = x + i·y, with x and y also available separately. Supports +, −, *, /, ^ and exp, log, arg, sin, cos, tan, sqrt. Adjacent terms imply multiplication. The graph is shown as a thin 4D tubular surface around its exact function graph.",
+            text="Variables: z = x + i·y, with x and y also available separately. Constants: e and pi. Supports +, −, *, /, ^ and exp, log, arg, sin, cos, tan, sqrt. Adjacent terms imply multiplication. Grid lines follow constant real/imaginary input coordinates across the function surface.",
             wraplength=460).pack(anchor="w", pady=(3, 0))
         ttk.Label(
             frame,
@@ -1339,6 +1534,33 @@ class SettingsWindow:
         self._update_contextual_controls()
         self.settings_changed = True
         self.status.set("Complex function validated. Compiling the new graph shader on the next render update.")
+
+    def _on_scene_axis_display_change(self, _event=None):
+        global SCENE_AXIS_DISPLAY
+        selected = self.scene_axis_display_var.get()
+        if selected not in SCENE_AXIS_DISPLAY_IDS:
+            selected = "Off"
+            self.scene_axis_display_var.set(selected)
+        SCENE_AXIS_DISPLAY = selected
+        self.settings_changed = True
+        self.status.set(f"Coordinate reference display: {selected}.")
+
+    def _on_complex_graph_lines_change(self):
+        global COMPLEX_GRAPH_INPUT_LINES
+        COMPLEX_GRAPH_INPUT_LINES = bool(self.complex_graph_input_lines_var.get())
+        self.settings_changed = True
+        self.status.set("Complex graph input-coordinate lines updated.")
+
+    def _on_complex_graph_line_detail_change(self, value=None):
+        global COMPLEX_GRAPH_LINE_DETAIL
+        try:
+            COMPLEX_GRAPH_LINE_DETAIL = float(value if value is not None else self.complex_graph_line_detail_var.get())
+        except (TypeError, ValueError):
+            return
+        COMPLEX_GRAPH_LINE_DETAIL = min(30.0, max(1.0, COMPLEX_GRAPH_LINE_DETAIL))
+        if hasattr(self, "complex_graph_line_detail_label"):
+            self.complex_graph_line_detail_label.configure(text=f"{COMPLEX_GRAPH_LINE_DETAIL:.1f}")
+        self.settings_changed = True
 
     def _on_complex_graph_coloring_change(self, _event=None):
         global COMPLEX_GRAPH_COLORING_MODE
@@ -3301,6 +3523,11 @@ class SettingsWindow:
         self.object_mode_var.set(OBJECT_MODE)
         self.complex_function_var.set(COMPLEX_FUNCTION_EXPRESSION)
         self.complex_graph_coloring_var.set(COMPLEX_GRAPH_COLORING_MODE)
+        self.scene_axis_display_var.set(SCENE_AXIS_DISPLAY)
+        self.complex_graph_input_lines_var.set(COMPLEX_GRAPH_INPUT_LINES)
+        self.complex_graph_line_detail_var.set(COMPLEX_GRAPH_LINE_DETAIL)
+        if hasattr(self, "complex_graph_line_detail_label"):
+            self.complex_graph_line_detail_label.configure(text=f"{COMPLEX_GRAPH_LINE_DETAIL:.1f}")
         self.fractal_type_var.set(FRACTAL_TYPE)
         for variable, value in zip(self.quaternion_z0_vars, QUATERNION_Z0): variable.set(float(value))
         for variable, value in zip(self.quaternion_c_vars, QUATERNION_C): variable.set(float(value))
@@ -3422,11 +3649,20 @@ class SettingsWindow:
         self.material_transmission_var.set(DEFAULT_APPEARANCE["MATERIAL_TRANSMISSION"])
         self.object_mode_var.set(DEFAULT_APPEARANCE["OBJECT_MODE"])
         global COMPLEX_FUNCTION_EXPRESSION, COMPLEX_GRAPH_GLSL_BODY, COMPLEX_GRAPH_COLORING_MODE
+        global SCENE_AXIS_DISPLAY, COMPLEX_GRAPH_INPUT_LINES, COMPLEX_GRAPH_LINE_DETAIL
+        SCENE_AXIS_DISPLAY = DEFAULT_APPEARANCE["SCENE_AXIS_DISPLAY"]
+        COMPLEX_GRAPH_INPUT_LINES = DEFAULT_APPEARANCE["COMPLEX_GRAPH_INPUT_LINES"]
+        COMPLEX_GRAPH_LINE_DETAIL = DEFAULT_APPEARANCE["COMPLEX_GRAPH_LINE_DETAIL"]
         COMPLEX_FUNCTION_EXPRESSION = DEFAULT_APPEARANCE["COMPLEX_FUNCTION_EXPRESSION"]
         COMPLEX_GRAPH_GLSL_BODY = compile_complex_graph_expression(COMPLEX_FUNCTION_EXPRESSION)
         COMPLEX_GRAPH_COLORING_MODE = DEFAULT_APPEARANCE["COMPLEX_GRAPH_COLORING_MODE"]
         self.complex_function_var.set(COMPLEX_FUNCTION_EXPRESSION)
         self.complex_graph_coloring_var.set(COMPLEX_GRAPH_COLORING_MODE)
+        self.scene_axis_display_var.set(SCENE_AXIS_DISPLAY)
+        self.complex_graph_input_lines_var.set(COMPLEX_GRAPH_INPUT_LINES)
+        self.complex_graph_line_detail_var.set(COMPLEX_GRAPH_LINE_DETAIL)
+        if hasattr(self, "complex_graph_line_detail_label"):
+            self.complex_graph_line_detail_label.configure(text=f"{COMPLEX_GRAPH_LINE_DETAIL:.1f}")
         globals()["FRACTAL_TYPE"] = DEFAULT_APPEARANCE["FRACTAL_TYPE"]
         globals()["QUATERNION_Z0"] = tuple(DEFAULT_APPEARANCE["QUATERNION_Z0"])
         globals()["QUATERNION_C"] = tuple(DEFAULT_APPEARANCE["QUATERNION_C"])
@@ -3755,6 +3991,9 @@ class SettingsWindow:
             data.update({"OBJECT_MODE": OBJECT_MODE,
                          "COMPLEX_FUNCTION_EXPRESSION": COMPLEX_FUNCTION_EXPRESSION,
                          "COMPLEX_GRAPH_COLORING_MODE": COMPLEX_GRAPH_COLORING_MODE,
+                         "SCENE_AXIS_DISPLAY": SCENE_AXIS_DISPLAY,
+                         "COMPLEX_GRAPH_INPUT_LINES": COMPLEX_GRAPH_INPUT_LINES,
+                         "COMPLEX_GRAPH_LINE_DETAIL": COMPLEX_GRAPH_LINE_DETAIL,
                          "GEOMETRY_RADIUS": GEOMETRY_RADIUS,
                          "GEOMETRY_RADIUS_2": GEOMETRY_RADIUS_2, "GEOMETRY_THICKNESS": GEOMETRY_THICKNESS,
                          "MENGER_ITERATIONS": MENGER_ITERATIONS, "SCENE_OBJECTS": deepcopy(SCENE_OBJECTS),
@@ -3856,6 +4095,10 @@ class SettingsWindow:
                 if graph_coloring not in COMPLEX_GRAPH_COLORING_MODE_IDS:
                     raise ValueError("Unknown complex graph coloring mode in rendering profile.")
                 globals()["COMPLEX_GRAPH_COLORING_MODE"] = graph_coloring
+                axis_display = data.get("SCENE_AXIS_DISPLAY", SCENE_AXIS_DISPLAY)
+                globals()["SCENE_AXIS_DISPLAY"] = axis_display if axis_display in SCENE_AXIS_DISPLAY_IDS else "Off"
+                globals()["COMPLEX_GRAPH_INPUT_LINES"] = bool(data.get("COMPLEX_GRAPH_INPUT_LINES", COMPLEX_GRAPH_INPUT_LINES))
+                globals()["COMPLEX_GRAPH_LINE_DETAIL"] = max(1.0, min(30.0, float(data.get("COMPLEX_GRAPH_LINE_DETAIL", COMPLEX_GRAPH_LINE_DETAIL))))
                 fractal_type = data.get("FRACTAL_TYPE", FRACTAL_TYPE)
                 if fractal_type not in FRACTAL_TYPE_IDS:
                     raise ValueError("Unknown fractal equation in rendering profile.")
@@ -4041,6 +4284,10 @@ class SettingsWindow:
             if graph_coloring not in COMPLEX_GRAPH_COLORING_MODE_IDS:
                 raise ValueError("Export preset contains an unknown complex graph coloring mode.")
             globals()["COMPLEX_GRAPH_COLORING_MODE"] = graph_coloring
+            axis_display = data.get("SCENE_AXIS_DISPLAY", SCENE_AXIS_DISPLAY)
+            globals()["SCENE_AXIS_DISPLAY"] = axis_display if axis_display in SCENE_AXIS_DISPLAY_IDS else "Off"
+            globals()["COMPLEX_GRAPH_INPUT_LINES"] = bool(data.get("COMPLEX_GRAPH_INPUT_LINES", COMPLEX_GRAPH_INPUT_LINES))
+            globals()["COMPLEX_GRAPH_LINE_DETAIL"] = max(1.0, min(30.0, float(data.get("COMPLEX_GRAPH_LINE_DETAIL", COMPLEX_GRAPH_LINE_DETAIL))))
             fractal_type = data.get("FRACTAL_TYPE", FRACTAL_TYPE)
             if fractal_type not in FRACTAL_TYPE_IDS:
                 raise ValueError("Export preset contains an unknown fractal equation.")
@@ -4258,6 +4505,7 @@ class SettingsWindow:
             "USER_SPHERE_ENABLED", "USER_SPHERE_COLOR", "USER_SPHERE_RADIUS", "USER_SPHERE_DISTANCE",
             "DIVIDER_ENABLED", "DIVIDER_POINT", "DIVIDER_NORMAL", "DIVIDER_KEEP_POSITIVE",
             "SCREENSHOT_RELATIVE_RESOLUTION_ENABLED", "COMPLEX_FUNCTION_EXPRESSION", "COMPLEX_GRAPH_COLORING_MODE",
+            "SCENE_AXIS_DISPLAY", "COMPLEX_GRAPH_INPUT_LINES", "COMPLEX_GRAPH_LINE_DETAIL",
         }
         updates = {}
         for name in numeric_names:
@@ -4284,6 +4532,8 @@ class SettingsWindow:
         graph_coloring = settings.get("COMPLEX_GRAPH_COLORING_MODE", COMPLEX_GRAPH_COLORING_MODE)
         if graph_coloring not in COMPLEX_GRAPH_COLORING_MODE_IDS:
             raise ValueError("Bookmark contains an unknown complex graph coloring mode.")
+        if settings.get("SCENE_AXIS_DISPLAY", SCENE_AXIS_DISPLAY) not in SCENE_AXIS_DISPLAY_IDS:
+            raise ValueError("Bookmark contains an unknown coordinate-axis display mode.")
         if settings.get("FRACTAL_TYPE", FRACTAL_TYPE) not in FRACTAL_TYPE_IDS:
             raise ValueError("Bookmark contains an unknown fractal equation.")
         q_vectors = {}
@@ -4363,8 +4613,17 @@ class SettingsWindow:
         COMPLEX_FUNCTION_EXPRESSION = graph_expression
         COMPLEX_GRAPH_GLSL_BODY = graph_expression_body
         COMPLEX_GRAPH_COLORING_MODE = graph_coloring
+        axis_display = settings.get("SCENE_AXIS_DISPLAY", SCENE_AXIS_DISPLAY)
+        SCENE_AXIS_DISPLAY = axis_display if axis_display in SCENE_AXIS_DISPLAY_IDS else "Off"
+        COMPLEX_GRAPH_INPUT_LINES = bool(settings.get("COMPLEX_GRAPH_INPUT_LINES", COMPLEX_GRAPH_INPUT_LINES))
+        COMPLEX_GRAPH_LINE_DETAIL = max(1.0, min(30.0, float(settings.get("COMPLEX_GRAPH_LINE_DETAIL", COMPLEX_GRAPH_LINE_DETAIL))))
         self.complex_function_var.set(COMPLEX_FUNCTION_EXPRESSION)
         self.complex_graph_coloring_var.set(COMPLEX_GRAPH_COLORING_MODE)
+        self.scene_axis_display_var.set(SCENE_AXIS_DISPLAY)
+        self.complex_graph_input_lines_var.set(COMPLEX_GRAPH_INPUT_LINES)
+        self.complex_graph_line_detail_var.set(COMPLEX_GRAPH_LINE_DETAIL)
+        if hasattr(self, "complex_graph_line_detail_label"):
+            self.complex_graph_line_detail_label.configure(text=f"{COMPLEX_GRAPH_LINE_DETAIL:.1f}")
         globals()["FRACTAL_TYPE"] = settings.get("FRACTAL_TYPE", FRACTAL_TYPE)
         globals()["QUATERNION_Z0"] = q_vectors["QUATERNION_Z0"]
         globals()["QUATERNION_C"] = q_vectors["QUATERNION_C"]
@@ -4597,6 +4856,9 @@ uniform float uBoundRadius;
 uniform float uSceneClipRadius;
 uniform int uObjectMode; // 0 fractal, 1 sphere shell, 2 cube shell, 3 torus shell, 4 Menger, 5 multi-object scene, 6 complex function graph
 uniform int uComplexGraphColorMode; // 0 complex phase/magnitude, 1 absolute value
+uniform int uSceneAxisDisplay; // 0 off, 1 4D axis vectors, 2 translucent coordinate hyperplanes
+uniform int uComplexGraphInputLines;
+uniform float uComplexGraphLineDetail;
 uniform float uGeometryRadius;
 uniform float uGeometryRadius2;
 uniform float uGeometryThickness;
@@ -5389,13 +5651,65 @@ vec3 complexGraphPalette(vec4 p)
     else
         f = complexGraphFunction(p.xy);
     float magnitude = length(f.value);
+    vec3 color;
     if (uComplexGraphColorMode == 1)
-        return scalarDistancePalette(magnitude);
-    float phase = atan(f.value.y,f.value.x);
-    vec3 hue = 0.5 + 0.5*cos(phase + vec3(0.0,2.0943951,4.1887902));
-    float brightness = 0.48 + 0.52*(1.0-exp(-0.55*magnitude));
-    float bands = 0.88 + 0.12*cos(5.0*log(1.0+magnitude));
-    return hue*brightness*bands;
+        color = scalarDistancePalette(magnitude);
+    else
+    {
+        float phase = atan(f.value.y,f.value.x);
+        vec3 hue = 0.5 + 0.5*cos(phase + vec3(0.0,2.0943951,4.1887902));
+        float brightness = 0.48 + 0.52*(1.0-exp(-0.55*magnitude));
+        float bands = 0.88 + 0.12*cos(5.0*log(1.0+magnitude));
+        color = hue*brightness*bands;
+    }
+    if (uComplexGraphInputLines != 0)
+    {
+        float gridScale = clamp(uComplexGraphLineDetail, 1.0, 30.0);
+        vec2 cell = abs(fract(p.xy*gridScale + 0.5)-0.5)/gridScale;
+        float lineDistance = min(cell.x, cell.y);
+        float lineWidth = 0.012/gridScale;
+        float aa = max(fwidth(lineDistance), 0.00035);
+        float lineMask = 1.0-smoothstep(lineWidth, lineWidth+aa, lineDistance);
+        // A subdued high-contrast line keeps the function's phase/magnitude
+        // palette legible while exposing the underlying input C coordinates.
+        color = mix(color, vec3(0.035,0.045,0.060), 0.78*lineMask);
+    }
+    return color;
+}
+
+vec3 applySceneAxisOverlay(vec4 p, vec3 baseColor)
+{
+    if (uSceneAxisDisplay == 0) return baseColor;
+    vec3 axisColors[4] = vec3[4](vec3(1.0,0.24,0.22), vec3(0.28,1.0,0.34),
+                                  vec3(0.28,0.58,1.0), vec3(1.0,0.78,0.22));
+    float strength = 0.0;
+    vec3 overlay = vec3(0.0);
+    if (uSceneAxisDisplay == 1)
+    {
+        float width = 0.012;
+        for (int axis=0; axis<4; ++axis)
+        {
+            vec4 q = p;
+            q[axis] = 0.0;
+            float d = length(q);
+            float mask = 1.0-smoothstep(width, width*2.2, d);
+            float contribution = mask*(1.0-strength);
+            overlay += axisColors[axis]*contribution;
+            strength = max(strength, mask);
+        }
+        return mix(baseColor, overlay, clamp(strength,0.0,0.96));
+    }
+    // Each coordinate hyperplane is a 3D slice through the 4D scene. Their
+    // low-opacity tint makes them readable without hiding the surface.
+    for (int axis=0; axis<4; ++axis)
+    {
+        float d = abs(p[axis]);
+        float mask = 1.0-smoothstep(0.006, 0.035, d);
+        overlay += axisColors[axis]*mask;
+        strength = max(strength, mask);
+    }
+    float alpha = min(0.24, 0.075*strength);
+    return mix(baseColor, overlay/max(strength,1e-4), alpha);
 }
 
 float geometrySignedDistance(vec4 p)
@@ -6809,6 +7123,7 @@ vec3 tracePrimitiveReflectionPath(vec4 rayOrigin, vec4 rayDirection,
             ? complexGraphPalette(geometryPoint)
             : mix(uMonoColor * 0.45 + vec3(0.10, 0.13, 0.18),
                   uMonoColor, 0.30 + 0.45 * pattern);
+        objectColor = applySceneAxisOverlay(geometryPoint, objectColor);
         float attenuation = 1.0 / (1.0 + 0.04 * lightDistance * lightDistance);
         vec3 localColor = objectColor * (0.18 + 0.82 * diffuse * visibility) * attenuation;
 
@@ -8113,6 +8428,9 @@ vec4 renderScene(vec2 fragmentCoord, vec2 lensSample)
             color = uMonoColor * (0.92 + 0.08 * geometryPattern);
     }
 
+    // Draw the 4D coordinate reference on top of the primary visible surface,
+    // independent of whether the hit belongs to the fractal or a geometry scene.
+    color = applySceneAxisOverlay(hitPoint, color);
     if (!(uObjectMode == 0 && uPaletteStyle >= 7))
         color *= exp(-0.10 * t);
     color *= radialDetail;
@@ -9076,170 +9394,6 @@ def create_light_position():
         [0.0, 0.0, -1.5, 0.0],
         dtype=np.float32,
     )
-
-
-# =============================================================================
-# Complex-function graph expression compiler
-# =============================================================================
-
-COMPLEX_GRAPH_DEFAULT_EXPRESSION = "log(z)+z^2-x-2y"
-_COMPLEX_GRAPH_FUNCTIONS = {"exp", "log", "arg", "sin", "cos", "tan", "sqrt"}
-_COMPLEX_GRAPH_ATOMS = ("sqrt", "exp", "log", "arg", "sin", "cos", "tan", "pi", "e", "x", "y", "z")
-
-
-def _complex_graph_tokens(expression: str):
-    """Tokenize expressions, splitting adjacent known names for implicit products."""
-    if not isinstance(expression, str) or not expression.strip():
-        raise ValueError("Enter a complex function, for example log(z)+z^2-x-2y.")
-    raw = []
-    i = 0
-    text = expression.strip()
-    if len(text) > 512:
-        raise ValueError("Function is too long (maximum 512 characters).")
-    while i < len(text):
-        if text[i].isspace():
-            i += 1; continue
-        number = re.match(r"(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?", text[i:])
-        if number:
-            raw.append(("number", number.group(0)))
-            i += len(number.group(0)); continue
-        if text[i].isalpha() or text[i] == "_":
-            j = i
-            while j < len(text) and (text[j].isalpha() or text[j] == "_"):
-                j += 1
-            word = text[i:j].lower()
-            # Greedy longest-match splitting supports xlog(y), 2z, and xyz.
-            k = 0
-            while k < len(word):
-                atom = next((a for a in _COMPLEX_GRAPH_ATOMS if word.startswith(a, k)), None)
-                if atom is None:
-                    raise ValueError(f"Unknown name '{word[k:]}' in function. Use only z, x, y and the supported functions.")
-                raw.append(("name", atom))
-                k += len(atom)
-            i = j; continue
-        if text[i] in "+-*/^()":
-            raw.append((text[i], text[i])); i += 1; continue
-        raise ValueError(f"Unsupported character {text[i]!r} in function.")
-
-    # Insert multiplication where adjacent values imply a product. A function
-    # name followed by '(' remains a call; a preceding value followed by a
-    # function name becomes multiplication (e.g. xlog(y)).
-    typed = []
-    for kind, value in raw:
-        if kind == "name":
-            if value in ("x", "y", "z"):
-                typed.append(("variable", value))
-            elif value in ("pi", "e"):
-                typed.append(("constant", value))
-            else:
-                typed.append(("function", value))
-        else:
-            typed.append((kind, value))
-    result = []
-    end_value = {"number", "variable", "constant", ")"}
-    start_value = {"number", "variable", "constant", "function", "("}
-    for token in typed:
-        if result:
-            prev_kind = result[-1][0]
-            kind = token[0]
-            if prev_kind in end_value and kind in start_value:
-                result.append(("*", "*"))
-        result.append(token)
-    if len(result) > 256:
-        raise ValueError("Function is too complex (maximum 256 tokens).")
-    return result
-
-
-class _ComplexGraphParser:
-    def __init__(self, expression):
-        self.tokens = _complex_graph_tokens(expression)
-        self.index = 0
-
-    def peek(self):
-        return self.tokens[self.index] if self.index < len(self.tokens) else ("eof", "")
-
-    def take(self, kind=None):
-        token = self.peek()
-        if kind is not None and token[0] != kind:
-            raise ValueError(f"Expected '{kind}' but found '{token[1] or 'end of expression'}'.")
-        self.index += 1
-        return token
-
-    def parse(self):
-        node = self.expression(0)
-        if self.peek()[0] != "eof":
-            raise ValueError(f"Unexpected token '{self.peek()[1]}'.")
-        return node
-
-    def expression(self, minimum_precedence):
-        kind, value = self.take()
-        if kind == "number":
-            left = ("number", float(value))
-        elif kind == "variable":
-            left = ("variable", value)
-        elif kind == "constant":
-            left = ("constant", value)
-        elif kind == "+":
-            left = self.expression(30)
-        elif kind == "-":
-            left = ("neg", self.expression(30))
-        elif kind == "(":
-            left = self.expression(0)
-            self.take(")")
-        elif kind == "function":
-            self.take("(")
-            argument = self.expression(0)
-            self.take(")")
-            left = ("call", value, argument)
-        else:
-            raise ValueError(f"Expected a number, z, x, y, function, or '('. Found '{value or 'end of expression'}'.")
-
-        precedence = {"+": 10, "-": 10, "*": 20, "/": 20, "^": 40}
-        while True:
-            op = self.peek()[0]
-            level = precedence.get(op, -1)
-            if level < minimum_precedence:
-                break
-            self.take()
-            # Power is right-associative; the other binary operators are left-associative.
-            right = self.expression(level if op == "^" else level + 1)
-            left = ("binary", op, left, right)
-        return left
-
-
-def _complex_graph_glsl(node):
-    kind = node[0]
-    if kind == "number":
-        value = float(node[1])
-        if not math.isfinite(value): raise ValueError("Function contains a non-finite number.")
-        literal = format(value, ".9g")
-        if "." not in literal and "e" not in literal.lower(): literal += ".0"
-        return f"cd_const({literal})"
-    if kind == "constant":
-        return "cd_const(3.141592653589793)" if node[1] == "pi" else "cd_const(2.718281828459045)"
-    if kind == "variable":
-        return {"z": "zv", "x": "xv", "y": "yv"}[node[1]]
-    if kind == "neg": return f"cd_neg({_complex_graph_glsl(node[1])})"
-    if kind == "call": return f"cd_{node[1]}({_complex_graph_glsl(node[2])})"
-    if kind == "binary":
-        a, b = _complex_graph_glsl(node[2]), _complex_graph_glsl(node[3])
-        fn = {"+": "add", "-": "sub", "*": "mul", "/": "div", "^": "pow"}[node[1]]
-        return f"cd_{fn}({a}, {b})"
-    raise ValueError("Unsupported expression node.")
-
-
-def compile_complex_graph_expression(expression: str) -> str:
-    """Parse user syntax and return a GLSL expression using complex dual values."""
-    tree = _ComplexGraphParser(expression).parse()
-    return _complex_graph_glsl(tree)
-
-
-COMPLEX_FUNCTION_EXPRESSION = COMPLEX_GRAPH_DEFAULT_EXPRESSION
-COMPLEX_GRAPH_GLSL_BODY = compile_complex_graph_expression(COMPLEX_FUNCTION_EXPRESSION)
-COMPLEX_GRAPH_COLORING_MODES = ("Complex", "Absolute value")
-COMPLEX_GRAPH_COLORING_MODE = "Complex"
-COMPLEX_GRAPH_COLORING_MODE_IDS = {name: index for index, name in enumerate(COMPLEX_GRAPH_COLORING_MODES)}
-
 
 
 # =============================================================================
@@ -11370,6 +11524,9 @@ def upload_appearance_uniforms(locations):
     """Upload color style, tint, and optional supersampling state."""
     glUniform1i(locations["uColorMode"], COLOR_MODE_IDS[COLOR_MODE])
     glUniform1i(locations["uComplexGraphColorMode"], COMPLEX_GRAPH_COLORING_MODE_IDS[COMPLEX_GRAPH_COLORING_MODE])
+    glUniform1i(locations["uSceneAxisDisplay"], SCENE_AXIS_DISPLAY_IDS.get(SCENE_AXIS_DISPLAY, 0))
+    glUniform1i(locations["uComplexGraphInputLines"], int(COMPLEX_GRAPH_INPUT_LINES))
+    glUniform1f(locations["uComplexGraphLineDetail"], float(COMPLEX_GRAPH_LINE_DETAIL))
     glUniform1i(locations["uEscapeThresholdMode"], ESCAPE_THRESHOLD_MODE_IDS[ESCAPE_THRESHOLD_MODE])
     glUniform1i(locations["uFractalType"], FRACTAL_TYPE_IDS.get(FRACTAL_TYPE, 0))
     glUniform4fv(locations["uQuaternionZ0"], 1, np.asarray(QUATERNION_Z0, dtype=np.float32))
@@ -12498,6 +12655,9 @@ def get_settings_snapshot() -> dict[str, object]:
         "OBJECT_MODE": OBJECT_MODE,
         "COMPLEX_FUNCTION_EXPRESSION": COMPLEX_FUNCTION_EXPRESSION,
         "COMPLEX_GRAPH_COLORING_MODE": COMPLEX_GRAPH_COLORING_MODE,
+        "SCENE_AXIS_DISPLAY": SCENE_AXIS_DISPLAY,
+        "COMPLEX_GRAPH_INPUT_LINES": COMPLEX_GRAPH_INPUT_LINES,
+        "COMPLEX_GRAPH_LINE_DETAIL": COMPLEX_GRAPH_LINE_DETAIL,
         "GEOMETRY_RADIUS": GEOMETRY_RADIUS,
         "GEOMETRY_RADIUS_2": GEOMETRY_RADIUS_2,
         "GEOMETRY_THICKNESS": GEOMETRY_THICKNESS,
@@ -12548,6 +12708,12 @@ def apply_changed_settings(locations, previous_settings):
         glUniform1i(locations["uColorMode"], COLOR_MODE_IDS[COLOR_MODE])
     if current["COMPLEX_GRAPH_COLORING_MODE"] != previous_settings["COMPLEX_GRAPH_COLORING_MODE"]:
         glUniform1i(locations["uComplexGraphColorMode"], COMPLEX_GRAPH_COLORING_MODE_IDS[COMPLEX_GRAPH_COLORING_MODE])
+    if current["SCENE_AXIS_DISPLAY"] != previous_settings["SCENE_AXIS_DISPLAY"]:
+        glUniform1i(locations["uSceneAxisDisplay"], SCENE_AXIS_DISPLAY_IDS.get(SCENE_AXIS_DISPLAY, 0))
+    if current["COMPLEX_GRAPH_INPUT_LINES"] != previous_settings["COMPLEX_GRAPH_INPUT_LINES"]:
+        glUniform1i(locations["uComplexGraphInputLines"], int(COMPLEX_GRAPH_INPUT_LINES))
+    if current["COMPLEX_GRAPH_LINE_DETAIL"] != previous_settings["COMPLEX_GRAPH_LINE_DETAIL"]:
+        glUniform1f(locations["uComplexGraphLineDetail"], float(COMPLEX_GRAPH_LINE_DETAIL))
     if current["ESCAPE_THRESHOLD_MODE"] != previous_settings["ESCAPE_THRESHOLD_MODE"]:
         glUniform1i(locations["uEscapeThresholdMode"], ESCAPE_THRESHOLD_MODE_IDS[ESCAPE_THRESHOLD_MODE])
     if current["FRACTAL_TYPE"] != previous_settings["FRACTAL_TYPE"]:
@@ -14360,7 +14526,7 @@ def main():
             "uMaterialMode", "uMaterialRoughness", "uMaterialIor", "uMaterialTransmission",
             "uGlassPathSteps", "uGlassIterationCap", "uMultiBounceEnabled", "uMaxOpticalBounces",
             "uSmoothEscapeColoring", "uSmoothColorScale", "uDistanceEstimationEnabled", "uParameterOffset",
-            "uObjectMode", "uComplexGraphColorMode", "uEnableShadows", "uEnableNormalEstimation",
+            "uObjectMode", "uComplexGraphColorMode", "uSceneAxisDisplay", "uComplexGraphInputLines", "uComplexGraphLineDetail", "uEnableShadows", "uEnableNormalEstimation",
             "uSceneObjectCount", "uSceneObjectPositions[0]", "uSceneObjectMeta[0]", "uSceneObjectMaterial[0]", "uSceneObjectTintStrength[0]", "uSceneClipRadius",
             "uFloorEnabled", "uFloorHeight", "uFloorColor", "uFloorMaterialMode", "uFloorRoughness", "uFloorReflectionStrength", "uFloorShadowsEnabled",
             "uPreviewStepScale", "uPreviewLengthScale",
