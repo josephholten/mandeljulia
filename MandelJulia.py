@@ -1,5 +1,4 @@
-"""MandelJulia V3.6.12 complex function graph scene.
-
+"""
 Interactive 4D fractal and optical test-scene viewer with robust tiled PNG export and responsive settings.
 
 Controls
@@ -27,7 +26,12 @@ quality settings.
 
 from __future__ import annotations
 
-# __version__ = "3.6.12"
+# __version__ = "3.6.13"
+
+#"""
+#TODO
+#add new scene
+#"""
 
 import colorsys
 import hashlib
@@ -217,6 +221,9 @@ SCENE_AXIS_DISPLAY_MODES = ("Off", "Axis vectors", "See-through planes")
 SCENE_AXIS_DISPLAY_IDS = {name: index for index, name in enumerate(SCENE_AXIS_DISPLAY_MODES)}
 COMPLEX_GRAPH_INPUT_LINES = False
 COMPLEX_GRAPH_LINE_DETAIL = 6.0  # grid lines per world-space unit
+GHOST_OVERLAY_ENABLED = False
+GHOST_OVERLAY_STRENGTH = 0.50
+SURFACE_GLOW = 0.18  # unlit base contribution retained in every scene
 
 
 import numpy as np
@@ -317,7 +324,7 @@ from tkinter import colorchooser, filedialog, messagebox, ttk
 # =============================================================================
 
 WIDTH, HEIGHT = 1000, 800
-WINDOW_TITLE = "MandelJulia V3.6.10"
+WINDOW_TITLE = "MandelJulia V3.6.13"
 
 # Build an optional standalone Windows executable by setting this to True and
 # running this file once. Requires: python -m pip install pyinstaller
@@ -430,7 +437,8 @@ DOUBLE_CLICK_MS = 350
 # samples per output pixel, so it is opt-in for interactive performance.
 COLOR_MODE = "Palette"  # Palette, Monochrome, or Fractal-only Ghost; material effects are independent.
 CUSTOM_COLOR = (0.30, 0.68, 1.00)  # RGB floats, selected with the color wheel
-PALETTE_STYLES = ("Classic", "Electric", "Fire", "Ocean", "Prismatic", "Ice", "Icebox Crystal", "4D Normal", "Distance from movable point", "Camera travel distance")
+PALETTE_STYLES = ("Classic", "Electric", "Fire", "Ocean", "Prismatic", "Ice", "Icebox Crystal", "4D Normal", "Distance from movable point", "Camera travel distance", "Complex function", "Absolute value")
+FRACTAL_PALETTE_STYLES = tuple(style for style in PALETTE_STYLES if style not in ("Complex function", "Absolute value"))
 PALETTE_STYLE = "Classic"
 PALETTE_POINT = (0.0, 0.0, 0.0, 0.0)  # 4D anchor for distance-based coloring.
 PALETTE_POINT_X = 0.0
@@ -528,6 +536,9 @@ DEFAULT_APPEARANCE = {
     "COLOR_MODE": COLOR_MODE,
     "CUSTOM_COLOR": CUSTOM_COLOR,
     "PALETTE_STYLE": PALETTE_STYLE,
+    "GHOST_OVERLAY_ENABLED": GHOST_OVERLAY_ENABLED,
+    "GHOST_OVERLAY_STRENGTH": GHOST_OVERLAY_STRENGTH,
+    "SURFACE_GLOW": SURFACE_GLOW,
     "PALETTE_POINT": PALETTE_POINT,
     "GHOST_PALETTE_STYLE": GHOST_PALETTE_STYLE,
     "ESCAPE_THRESHOLD_MODE": ESCAPE_THRESHOLD_MODE,
@@ -579,6 +590,9 @@ DEFAULT_APPEARANCE = {
     "COMPLEX_FUNCTION_EXPRESSION": COMPLEX_FUNCTION_EXPRESSION,
     "COMPLEX_GRAPH_COLORING_MODE": COMPLEX_GRAPH_COLORING_MODE,
     "SCENE_AXIS_DISPLAY": "Off",
+    "GHOST_OVERLAY_ENABLED": False,
+    "GHOST_OVERLAY_STRENGTH": 0.30,
+    "SURFACE_GLOW": 0.18,
     "COMPLEX_GRAPH_INPUT_LINES": False,
     "COMPLEX_GRAPH_LINE_DETAIL": 6.0,
     "GEOMETRY_RADIUS": GEOMETRY_RADIUS,
@@ -977,6 +991,7 @@ EXPORT_PRESET_FILE = SAVED_SETTINGS_DIRECTORY / "export_presets.json"
 # Bookmarks capture settings that affect the view, material, and lighting.
 BOOKMARK_SETTING_NAMES = tuple(dict.fromkeys(SETTING_NAMES + (
     "COLOR_MODE", "CUSTOM_COLOR", "PALETTE_STYLE", "GHOST_PALETTE_STYLE", "ESCAPE_THRESHOLD_MODE",
+    "GHOST_OVERLAY_ENABLED", "GHOST_OVERLAY_STRENGTH", "SURFACE_GLOW",
     "PALETTE_POINT_X", "PALETTE_POINT_Y", "PALETTE_POINT_Z", "PALETTE_POINT_W",
     "WORLD_UP_LOCK", "USER_SPHERE_ENABLED", "USER_SPHERE_COLOR", "USER_SPHERE_RADIUS", "USER_SPHERE_DISTANCE",
     "DIVIDER_ENABLED", "DIVIDER_POINT", "DIVIDER_NORMAL", "DIVIDER_KEEP_POSITIVE",
@@ -1307,9 +1322,11 @@ class SettingsWindow:
         outer = ttk.Frame(self.window, padding=12)
         outer.pack(fill="both", expand=True)
         ttk.Label(outer, text="Renderer Settings", font=("Arial", 16, "bold")).pack(anchor="w")
-        # The render target is the first control, so users choose the geometry
-        # before seeing its contextual settings.
-        self._build_render_target_selector(outer)
+        # Render-target and scene-visualization controls live in a compact,
+        # collapsible section so they do not increase the panel's initial height.
+        target_section = self._create_collapsible_section(
+            outer, "Render target & scene display", expanded=False)
+        self._build_render_target_selector(target_section)
         ttk.Label(
             outer,
             text=(
@@ -1348,14 +1365,7 @@ class SettingsWindow:
         self._scroll_canvas.pack(side="left", fill="both", expand=True)
         scrollbar.pack(side="right", fill="y")
 
-        collapsed_on_open = {"Window",
-                             "Fractal mathematics and coloring",
-                             "Interactive rendering",
-                             "Scene bounds",
-                             "Image quality and performance",
-                             "Movement and rotation", 
-                             "Lighting",
-                             "High-resolution screenshots"}
+        collapsed_on_open = set(SETTING_SECTIONS)
         for section, names in SETTING_SECTIONS.items():
             section_body = self._create_collapsible_section(
                 self._scroll_frame,
@@ -1476,12 +1486,23 @@ class SettingsWindow:
         )
         self.object_mode_combo.pack(side="left", fill="x", expand=True)
         self.object_mode_combo.bind("<<ComboboxSelected>>", self._on_object_mode_change)
-        axis_row = ttk.Frame(frame); axis_row.pack(fill="x", pady=(4, 1))
+        display_group = self._create_collapsible_section(frame, "Coordinate reference overlay", expanded=False)
+        axis_row = ttk.Frame(display_group); axis_row.pack(fill="x", pady=(2, 1))
         ttk.Label(axis_row, text="Coordinate axes", width=22).pack(side="left")
         axis_combo = ttk.Combobox(axis_row, textvariable=self.scene_axis_display_var,
                                   values=SCENE_AXIS_DISPLAY_MODES, state="readonly", width=22)
         axis_combo.pack(side="left", fill="x", expand=True)
         axis_combo.bind("<<ComboboxSelected>>", self._on_scene_axis_display_change)
+        self.ghost_overlay_var = tk.BooleanVar(value=GHOST_OVERLAY_ENABLED)
+        ttk.Checkbutton(display_group, text="Render ghost rays along the missing 4D direction",
+                        variable=self.ghost_overlay_var, command=self._on_ghost_overlay_change).pack(anchor="w", pady=(4, 1))
+        ttk.Label(display_group, text="Ghost opacity / falloff strength").pack(anchor="w")
+        self.ghost_overlay_strength_var = tk.DoubleVar(value=GHOST_OVERLAY_STRENGTH)
+        self.ghost_overlay_strength_scale = ttk.Scale(display_group, from_=0.0, to=1.0,
+            variable=self.ghost_overlay_strength_var, command=self._on_ghost_overlay_strength_change)
+        self.ghost_overlay_strength_scale.pack(fill="x")
+        if not GHOST_OVERLAY_ENABLED:
+            self.ghost_overlay_strength_scale.pack_forget()
         graph_frame = ttk.LabelFrame(frame, text="Complex function C → C", padding=6)
         self._complex_graph_controls = graph_frame
         expression_row = ttk.Frame(graph_frame); expression_row.pack(fill="x", pady=2)
@@ -1490,18 +1511,12 @@ class SettingsWindow:
         self.complex_function_entry = ttk.Entry(expression_row, textvariable=self.complex_function_var)
         self.complex_function_entry.pack(side="left", fill="x", expand=True)
         ttk.Button(expression_row, text="Apply function", command=self._apply_complex_graph_function).pack(side="left", padx=(5, 0))
-        color_row = ttk.Frame(graph_frame); color_row.pack(fill="x", pady=2)
-        ttk.Label(color_row, text="Graph coloring", width=22).pack(side="left")
-        self.complex_graph_coloring_var = tk.StringVar(value=COMPLEX_GRAPH_COLORING_MODE)
-        graph_color_combo = ttk.Combobox(color_row, textvariable=self.complex_graph_coloring_var,
-                                         values=COMPLEX_GRAPH_COLORING_MODES, state="readonly", width=18)
-        graph_color_combo.pack(side="left", fill="x", expand=True)
-        graph_color_combo.bind("<<ComboboxSelected>>", self._on_complex_graph_coloring_change)
         lines_row = ttk.Frame(graph_frame); lines_row.pack(fill="x", pady=(4, 1))
         ttk.Checkbutton(lines_row, text="Show input C grid lines on graph surface",
                         variable=self.complex_graph_input_lines_var,
                         command=self._on_complex_graph_lines_change).pack(side="left")
         detail_row = ttk.Frame(graph_frame); detail_row.pack(fill="x", pady=1)
+        self.complex_graph_line_detail_row = detail_row
         ttk.Label(detail_row, text="Line detail", width=22).pack(side="left")
         self.complex_graph_line_detail_label = ttk.Label(detail_row, text=f"{COMPLEX_GRAPH_LINE_DETAIL:.1f}")
         self.complex_graph_line_detail_label.pack(side="right")
@@ -1509,8 +1524,10 @@ class SettingsWindow:
             detail_row, from_=1.0, to=30.0, variable=self.complex_graph_line_detail_var,
             command=self._on_complex_graph_line_detail_change)
         self.complex_graph_line_detail_scale.pack(side="left", fill="x", expand=True)
+        if not COMPLEX_GRAPH_INPUT_LINES:
+            detail_row.pack_forget()
         ttk.Label(graph_frame,
-            text="Variables: z = x + i·y, with x and y also available separately. Constants: e and pi. Supports +, −, *, /, ^ and exp, log, arg, sin, cos, tan, sqrt. Adjacent terms imply multiplication. Grid lines follow constant real/imaginary input coordinates across the function surface.",
+            text="Variables: z = x + i·y, with x and y also available separately. Constants: e and pi. Supports +, −, *, /, ^ and exp, log, arg, sin, cos, tan, sqrt. Adjacent terms imply multiplication. The graph has no scene bounding sphere; the camera's maximum ray distance still limits traversal. Grid lines follow constant real/imaginary input coordinates across the function surface.",
             wraplength=460).pack(anchor="w", pady=(3, 0))
         ttk.Label(
             frame,
@@ -1548,6 +1565,11 @@ class SettingsWindow:
     def _on_complex_graph_lines_change(self):
         global COMPLEX_GRAPH_INPUT_LINES
         COMPLEX_GRAPH_INPUT_LINES = bool(self.complex_graph_input_lines_var.get())
+        if hasattr(self, "complex_graph_line_detail_row"):
+            if COMPLEX_GRAPH_INPUT_LINES:
+                self.complex_graph_line_detail_row.pack(fill="x", pady=1)
+            else:
+                self.complex_graph_line_detail_row.pack_forget()
         self.settings_changed = True
         self.status.set("Complex graph input-coordinate lines updated.")
 
@@ -1562,18 +1584,36 @@ class SettingsWindow:
             self.complex_graph_line_detail_label.configure(text=f"{COMPLEX_GRAPH_LINE_DETAIL:.1f}")
         self.settings_changed = True
 
-    def _on_complex_graph_coloring_change(self, _event=None):
-        global COMPLEX_GRAPH_COLORING_MODE
-        selected = self.complex_graph_coloring_var.get()
-        if selected not in COMPLEX_GRAPH_COLORING_MODE_IDS:
-            selected = "Complex"
-            self.complex_graph_coloring_var.set(selected)
-        COMPLEX_GRAPH_COLORING_MODE = selected
+    def _on_ghost_overlay_change(self):
+        global GHOST_OVERLAY_ENABLED
+        GHOST_OVERLAY_ENABLED = bool(self.ghost_overlay_var.get())
+        if GHOST_OVERLAY_ENABLED:
+            self.ghost_overlay_strength_scale.pack(fill="x")
+        else:
+            self.ghost_overlay_strength_scale.pack_forget()
         self.settings_changed = True
-        self.status.set(f"Complex graph coloring: {selected}.")
+        self.status.set("4D missing-direction ghost overlay " + ("enabled." if GHOST_OVERLAY_ENABLED else "disabled."))
+
+    def _on_ghost_overlay_strength_change(self, value=None):
+        global GHOST_OVERLAY_STRENGTH
+        try:
+            GHOST_OVERLAY_STRENGTH = float(value if value is not None else self.ghost_overlay_strength_var.get())
+        except (TypeError, ValueError):
+            return
+        GHOST_OVERLAY_STRENGTH = min(1.0, max(0.0, GHOST_OVERLAY_STRENGTH))
+        self.settings_changed = True
+
+    def _on_surface_glow_change(self, value=None):
+        global SURFACE_GLOW
+        try:
+            SURFACE_GLOW = float(value if value is not None else self.surface_glow_var.get())
+        except (TypeError, ValueError):
+            return
+        SURFACE_GLOW = min(0.8, max(0.0, SURFACE_GLOW))
+        self.settings_changed = True
 
     def _build_preview_quality_controls(self, parent):
-        group = self._create_collapsible_section(parent, "Quick preview traversal", expanded=True)
+        group = self._create_collapsible_section(parent, "Quick preview traversal", expanded=False)
         row = ttk.Frame(group); row.pack(fill="x", pady=2)
         ttk.Label(row, text="Preview trade-off", width=22).pack(side="left")
         combo = ttk.Combobox(row, textvariable=self.preview_traversal_var,
@@ -1700,7 +1740,7 @@ class SettingsWindow:
 
     def _build_projection_controls(self, parent):
         """Select the primary-ray projection used for the current view."""
-        group = self._create_collapsible_section(parent, "Camera projection", expanded=True)
+        group = self._create_collapsible_section(parent, "Camera projection", expanded=False)
         ttk.Label(
             group,
             text=(
@@ -2113,7 +2153,7 @@ class SettingsWindow:
 
     def _build_geometry_controls(self, parent):
         """Choose a fast analytic/numerical test surface and tune its shell."""
-        group = self._create_collapsible_section(parent, "Test geometry preview", expanded=True)
+        group = self._create_collapsible_section(parent, "Test geometry preview", expanded=False)
         ttk.Label(
             group,
             text=(
@@ -2426,9 +2466,20 @@ class SettingsWindow:
             if label is not None: label.configure(text=f"{variable.get():.3f}")
 
     def _on_object_mode_change(self, _event=None):
+        global PALETTE_STYLE
+        previous_mode = OBJECT_MODE
         self._publish_live_geometry()
-        self._update_contextual_controls()
         mode = self.object_mode_var.get()
+        if mode == "Complex Function Graph" and previous_mode != mode:
+            # Preserve the previous complex-function default behavior when
+            # entering the graph scene from an ordinary fractal palette.
+            if PALETTE_STYLE in FRACTAL_PALETTE_STYLES:
+                PALETTE_STYLE = "Complex function"
+                self.palette_style_var.set(PALETTE_STYLE)
+        elif mode == "Fractal" and PALETTE_STYLE not in FRACTAL_PALETTE_STYLES:
+            PALETTE_STYLE = "Classic"
+            self.palette_style_var.set(PALETTE_STYLE)
+        self._update_contextual_controls()
         self.status.set(f"Displaying {mode}; irrelevant settings are hidden.")
 
     def _on_live_geometry_change(self, _value=None):
@@ -2453,10 +2504,24 @@ class SettingsWindow:
 
     def _build_appearance_controls(self, parent):
         """Build a material UI whose controls appear only when applicable."""
-        group = self._create_collapsible_section(parent, "Live material editor", expanded=True)
+        group = self._create_collapsible_section(parent, "Live material editor", expanded=False)
         self._material_core_frame = ttk.Frame(group)
         self._material_core_frame.pack(fill="x")
         core = self._material_core_frame
+        palette_row = ttk.Frame(core); palette_row.pack(fill="x", pady=2)
+        self._palette_style_row = palette_row
+        ttk.Label(palette_row, text="Color palette", width=22).pack(side="left")
+        palette_combo = ttk.Combobox(palette_row, textvariable=self.palette_style_var,
+                                     values=FRACTAL_PALETTE_STYLES, state="readonly", width=18)
+        self.palette_style_combo = palette_combo
+        palette_combo.pack(side="right", fill="x", expand=True)
+        palette_combo.bind("<<ComboboxSelected>>", self._on_live_material_change)
+        glow_row = ttk.Frame(core); glow_row.pack(fill="x", pady=(3, 5))
+        ttk.Label(glow_row, text="Unlit surface glow", width=22).pack(side="left")
+        self.surface_glow_var = tk.DoubleVar(value=SURFACE_GLOW)
+        self.surface_glow_scale = ttk.Scale(glow_row, from_=0.0, to=0.8, variable=self.surface_glow_var,
+                                            command=self._on_surface_glow_change)
+        self.surface_glow_scale.pack(side="left", fill="x", expand=True)
 
         mode_row = ttk.Frame(core); mode_row.pack(fill="x", pady=2)
         self._global_material_mode_row = mode_row
@@ -2587,15 +2652,6 @@ class SettingsWindow:
         )
         threshold_combo.pack(side="right", fill="x", expand=True)
         threshold_combo.bind("<<ComboboxSelected>>", self._on_live_material_change)
-        palette_row = ttk.Frame(self._fractal_material_frame); palette_row.pack(fill="x", pady=2)
-        self._palette_style_row = palette_row
-        ttk.Label(palette_row, text="Artistic palette", width=22).pack(side="left")
-        palette_combo = ttk.Combobox(
-            palette_row, textvariable=self.palette_style_var,
-            values=PALETTE_STYLES, state="readonly", width=18,
-        )
-        palette_combo.pack(side="right", fill="x", expand=True)
-        palette_combo.bind("<<ComboboxSelected>>", self._on_live_material_change)
         ttk.Label(self._fractal_material_frame, text="Distance palettes use the 4D anchor coordinates in Fractal mathematics and coloring.").pack(anchor="w", pady=(1, 2))
         ghost_palette_row = ttk.Frame(self._fractal_material_frame); ghost_palette_row.pack(fill="x", pady=2)
         self._ghost_palette_style_row = ghost_palette_row
@@ -2852,12 +2908,36 @@ class SettingsWindow:
         material = MATERIAL_MODE
         is_fractal = mode == "Fractal"
         is_complex_graph = mode == "Complex Function Graph"
+        if "BOUND_RADIUS" in self._setting_rows:
+            bound_row = self._setting_rows["BOUND_RADIUS"]
+            if is_complex_graph:
+                bound_row.pack_forget()
+                section_info = self._collapsible_sections.get("Scene bounds")
+                if section_info:
+                    section_info["container"].pack_forget()
+            else:
+                section_info = self._collapsible_sections.get("Scene bounds")
+                if section_info and not section_info["container"].winfo_manager():
+                    section_info["container"].pack(fill="x", expand=True, pady=4)
+                if not bound_row.winfo_manager():
+                    bound_row.pack(fill="x", pady=3)
         if hasattr(self, "_complex_graph_controls"):
             if is_complex_graph:
                 if not self._complex_graph_controls.winfo_manager():
                     self._complex_graph_controls.pack(fill="x", pady=(5, 0))
             elif self._complex_graph_controls.winfo_manager():
                 self._complex_graph_controls.pack_forget()
+        if hasattr(self, "complex_graph_line_detail_row"):
+            if is_complex_graph and bool(self.complex_graph_input_lines_var.get()):
+                self.complex_graph_line_detail_row.pack(fill="x", pady=1)
+            else:
+                self.complex_graph_line_detail_row.pack_forget()
+        if hasattr(self, "ghost_overlay_strength_scale"):
+            if GHOST_OVERLAY_ENABLED:
+                if not self.ghost_overlay_strength_scale.winfo_manager():
+                    self.ghost_overlay_strength_scale.pack(fill="x")
+            else:
+                self.ghost_overlay_strength_scale.pack_forget()
         is_menger = mode == "Menger Sponge"
         is_multi = mode == "Multi-Object Scene"
         reflective = material in ("Metallic", "Dielectric", "Glass", "Mirror")
@@ -2893,11 +2973,19 @@ class SettingsWindow:
                     else:
                         self._smooth_scale_row.pack_forget()
             if hasattr(self, "_palette_style_row"):
-                palette_mode = self.color_mode_var.get() == "Palette"
+                palette_mode = ((self.color_mode_var.get() == "Palette") and (is_fractal or is_complex_graph))
                 ghost_palette_mode = ghost_mode
                 if palette_mode:
                     if not self._palette_style_row.winfo_manager():
-                        self._palette_style_row.pack(before=self._smooth_escape_check, fill="x", pady=2)
+                        self._palette_style_row.pack(fill="x", pady=2)
+                    if is_complex_graph:
+                        graph_palettes = ("Classic", "Electric", "Fire", "Ocean", "Prismatic", "Ice", "Icebox Crystal", "Complex function", "Absolute value")
+                        self.palette_style_combo.configure(values=graph_palettes)
+                        if self.palette_style_var.get() not in graph_palettes:
+                            self.palette_style_var.set("Complex function")
+                            globals()["PALETTE_STYLE"] = "Complex function"
+                    else:
+                        self.palette_style_combo.configure(values=FRACTAL_PALETTE_STYLES)
                 else:
                     self._palette_style_row.pack_forget()
                 if ghost_palette_mode:
@@ -3240,7 +3328,7 @@ class SettingsWindow:
         self.settings_changed = True
 
     def _build_light_controls(self, parent):
-        group = self._create_collapsible_section(parent, "Live 4D light position", expanded=True)
+        group = self._create_collapsible_section(parent, "Live 4D light position", expanded=False)
         ttk.Label(
             group,
             text="Move the light in x, y, z, and w. Right-click light dragging in the viewport still works.",
@@ -3522,8 +3610,14 @@ class SettingsWindow:
         self.material_transmission_var.set(MATERIAL_TRANSMISSION)
         self.object_mode_var.set(OBJECT_MODE)
         self.complex_function_var.set(COMPLEX_FUNCTION_EXPRESSION)
-        self.complex_graph_coloring_var.set(COMPLEX_GRAPH_COLORING_MODE)
+        if hasattr(self, "complex_graph_coloring_var"):
+            self.complex_graph_coloring_var.set(COMPLEX_GRAPH_COLORING_MODE)
         self.scene_axis_display_var.set(SCENE_AXIS_DISPLAY)
+        if hasattr(self, "ghost_overlay_var"):
+            self.ghost_overlay_var.set(GHOST_OVERLAY_ENABLED)
+            self.ghost_overlay_strength_var.set(GHOST_OVERLAY_STRENGTH)
+        if hasattr(self, "surface_glow_var"):
+            self.surface_glow_var.set(SURFACE_GLOW)
         self.complex_graph_input_lines_var.set(COMPLEX_GRAPH_INPUT_LINES)
         self.complex_graph_line_detail_var.set(COMPLEX_GRAPH_LINE_DETAIL)
         if hasattr(self, "complex_graph_line_detail_label"):
@@ -3657,8 +3751,14 @@ class SettingsWindow:
         COMPLEX_GRAPH_GLSL_BODY = compile_complex_graph_expression(COMPLEX_FUNCTION_EXPRESSION)
         COMPLEX_GRAPH_COLORING_MODE = DEFAULT_APPEARANCE["COMPLEX_GRAPH_COLORING_MODE"]
         self.complex_function_var.set(COMPLEX_FUNCTION_EXPRESSION)
-        self.complex_graph_coloring_var.set(COMPLEX_GRAPH_COLORING_MODE)
+        if hasattr(self, "complex_graph_coloring_var"):
+            self.complex_graph_coloring_var.set(COMPLEX_GRAPH_COLORING_MODE)
         self.scene_axis_display_var.set(SCENE_AXIS_DISPLAY)
+        if hasattr(self, "ghost_overlay_var"):
+            self.ghost_overlay_var.set(GHOST_OVERLAY_ENABLED)
+            self.ghost_overlay_strength_var.set(GHOST_OVERLAY_STRENGTH)
+        if hasattr(self, "surface_glow_var"):
+            self.surface_glow_var.set(SURFACE_GLOW)
         self.complex_graph_input_lines_var.set(COMPLEX_GRAPH_INPUT_LINES)
         self.complex_graph_line_detail_var.set(COMPLEX_GRAPH_LINE_DETAIL)
         if hasattr(self, "complex_graph_line_detail_label"):
@@ -3994,6 +4094,9 @@ class SettingsWindow:
                          "SCENE_AXIS_DISPLAY": SCENE_AXIS_DISPLAY,
                          "COMPLEX_GRAPH_INPUT_LINES": COMPLEX_GRAPH_INPUT_LINES,
                          "COMPLEX_GRAPH_LINE_DETAIL": COMPLEX_GRAPH_LINE_DETAIL,
+                         "GHOST_OVERLAY_ENABLED": GHOST_OVERLAY_ENABLED,
+                         "GHOST_OVERLAY_STRENGTH": GHOST_OVERLAY_STRENGTH,
+                         "SURFACE_GLOW": SURFACE_GLOW,
                          "GEOMETRY_RADIUS": GEOMETRY_RADIUS,
                          "GEOMETRY_RADIUS_2": GEOMETRY_RADIUS_2, "GEOMETRY_THICKNESS": GEOMETRY_THICKNESS,
                          "MENGER_ITERATIONS": MENGER_ITERATIONS, "SCENE_OBJECTS": deepcopy(SCENE_OBJECTS),
@@ -4099,6 +4202,9 @@ class SettingsWindow:
                 globals()["SCENE_AXIS_DISPLAY"] = axis_display if axis_display in SCENE_AXIS_DISPLAY_IDS else "Off"
                 globals()["COMPLEX_GRAPH_INPUT_LINES"] = bool(data.get("COMPLEX_GRAPH_INPUT_LINES", COMPLEX_GRAPH_INPUT_LINES))
                 globals()["COMPLEX_GRAPH_LINE_DETAIL"] = max(1.0, min(30.0, float(data.get("COMPLEX_GRAPH_LINE_DETAIL", COMPLEX_GRAPH_LINE_DETAIL))))
+                globals()["GHOST_OVERLAY_ENABLED"] = bool(data.get("GHOST_OVERLAY_ENABLED", GHOST_OVERLAY_ENABLED))
+                globals()["GHOST_OVERLAY_STRENGTH"] = max(0.0, min(1.0, float(data.get("GHOST_OVERLAY_STRENGTH", GHOST_OVERLAY_STRENGTH))))
+                globals()["SURFACE_GLOW"] = max(0.0, min(0.9, float(data.get("SURFACE_GLOW", SURFACE_GLOW))))
                 fractal_type = data.get("FRACTAL_TYPE", FRACTAL_TYPE)
                 if fractal_type not in FRACTAL_TYPE_IDS:
                     raise ValueError("Unknown fractal equation in rendering profile.")
@@ -4288,6 +4394,9 @@ class SettingsWindow:
             globals()["SCENE_AXIS_DISPLAY"] = axis_display if axis_display in SCENE_AXIS_DISPLAY_IDS else "Off"
             globals()["COMPLEX_GRAPH_INPUT_LINES"] = bool(data.get("COMPLEX_GRAPH_INPUT_LINES", COMPLEX_GRAPH_INPUT_LINES))
             globals()["COMPLEX_GRAPH_LINE_DETAIL"] = max(1.0, min(30.0, float(data.get("COMPLEX_GRAPH_LINE_DETAIL", COMPLEX_GRAPH_LINE_DETAIL))))
+            globals()["GHOST_OVERLAY_ENABLED"] = bool(data.get("GHOST_OVERLAY_ENABLED", GHOST_OVERLAY_ENABLED))
+            globals()["GHOST_OVERLAY_STRENGTH"] = max(0.0, min(1.0, float(data.get("GHOST_OVERLAY_STRENGTH", GHOST_OVERLAY_STRENGTH))))
+            globals()["SURFACE_GLOW"] = max(0.0, min(0.9, float(data.get("SURFACE_GLOW", SURFACE_GLOW))))
             fractal_type = data.get("FRACTAL_TYPE", FRACTAL_TYPE)
             if fractal_type not in FRACTAL_TYPE_IDS:
                 raise ValueError("Export preset contains an unknown fractal equation.")
@@ -4618,8 +4727,14 @@ class SettingsWindow:
         COMPLEX_GRAPH_INPUT_LINES = bool(settings.get("COMPLEX_GRAPH_INPUT_LINES", COMPLEX_GRAPH_INPUT_LINES))
         COMPLEX_GRAPH_LINE_DETAIL = max(1.0, min(30.0, float(settings.get("COMPLEX_GRAPH_LINE_DETAIL", COMPLEX_GRAPH_LINE_DETAIL))))
         self.complex_function_var.set(COMPLEX_FUNCTION_EXPRESSION)
-        self.complex_graph_coloring_var.set(COMPLEX_GRAPH_COLORING_MODE)
+        if hasattr(self, "complex_graph_coloring_var"):
+            self.complex_graph_coloring_var.set(COMPLEX_GRAPH_COLORING_MODE)
         self.scene_axis_display_var.set(SCENE_AXIS_DISPLAY)
+        if hasattr(self, "ghost_overlay_var"):
+            self.ghost_overlay_var.set(GHOST_OVERLAY_ENABLED)
+            self.ghost_overlay_strength_var.set(GHOST_OVERLAY_STRENGTH)
+        if hasattr(self, "surface_glow_var"):
+            self.surface_glow_var.set(SURFACE_GLOW)
         self.complex_graph_input_lines_var.set(COMPLEX_GRAPH_INPUT_LINES)
         self.complex_graph_line_detail_var.set(COMPLEX_GRAPH_LINE_DETAIL)
         if hasattr(self, "complex_graph_line_detail_label"):
@@ -4859,6 +4974,9 @@ uniform int uComplexGraphColorMode; // 0 complex phase/magnitude, 1 absolute val
 uniform int uSceneAxisDisplay; // 0 off, 1 4D axis vectors, 2 translucent coordinate hyperplanes
 uniform int uComplexGraphInputLines;
 uniform float uComplexGraphLineDetail;
+uniform int uGhostOverlayEnabled;
+uniform float uGhostOverlayStrength;
+uniform float uSurfaceGlow;
 uniform float uGeometryRadius;
 uniform float uGeometryRadius2;
 uniform float uGeometryThickness;
@@ -4876,7 +4994,7 @@ uniform float uFloorRoughness;
 uniform float uFloorReflectionStrength;
 uniform int uFloorShadowsEnabled;
 uniform int uEscapeThresholdMode; // 0 fixed |z| radius, 1 parameter-dependent sqrt(4|c|+1)+1
-uniform int uPaletteStyle; // 0..6 artistic, 7 4D normal, 8 point distance, 9 camera travel distance
+uniform int uPaletteStyle; // 0..6 artistic, 7 normal, 8 point distance, 9 travel distance, 10 complex function, 11 absolute value
 uniform vec4 uPalettePoint;
 uniform int uGhostPaletteStyle; // 0 neon, 1 fire, 2 ocean, 3 aurora, 4 monochrome
 uniform int uUserSphereEnabled;
@@ -5536,6 +5654,7 @@ float primitiveShellBoundRadius(int objectType, float radius, float radius2, flo
 // Complex dual numbers carry the function value and its two real partial
 // derivatives. This supports holomorphic and non-holomorphic expressions alike.
 struct ComplexDual { vec2 value; vec2 dx; vec2 dy; };
+int gGhostRayPass = 0; // -1 / +1: additional rays along the missing camera-space 4D axis
 int gComplexGraphCacheValid = 0;
 vec4 gComplexGraphCachePoint = vec4(1e20);
 vec4 gComplexGraphCacheNormal = vec4(0.0,1.0,0.0,0.0);
@@ -5641,7 +5760,6 @@ float complexGraphDistance(vec4 p, out vec4 outwardNormal)
 }
 
 vec3 scalarDistancePalette(float distanceValue);
-
 vec3 complexGraphPalette(vec4 p)
 {
     ComplexDual f;
@@ -5651,16 +5769,42 @@ vec3 complexGraphPalette(vec4 p)
     else
         f = complexGraphFunction(p.xy);
     float magnitude = length(f.value);
+    float phase = atan(f.value.y,f.value.x);
     vec3 color;
-    if (uComplexGraphColorMode == 1)
-        color = scalarDistancePalette(magnitude);
-    else
+    if (uPaletteStyle == 10) // Dedicated Complex phase/magnitude palette
     {
-        float phase = atan(f.value.y,f.value.x);
         vec3 hue = 0.5 + 0.5*cos(phase + vec3(0.0,2.0943951,4.1887902));
         float brightness = 0.48 + 0.52*(1.0-exp(-0.55*magnitude));
         float bands = 0.88 + 0.12*cos(5.0*log(1.0+magnitude));
         color = hue*brightness*bands;
+    }
+    else if (uPaletteStyle == 11 || uPaletteStyle == 8 || uPaletteStyle == 9)
+        color = scalarDistancePalette(magnitude);
+    else
+    {
+        float angular = 0.5 + 0.5*sin((4.0*atan(p.y,p.x)+3.0*phase)*uDetailScale);
+        float radial = 0.5 + 0.5*sin(4.0*magnitude*uDetailScale);
+        if (uPaletteStyle == 1)
+            color = mix(vec3(0.015,0.035,0.22),vec3(0.10,0.95,1.0),angular)*(0.45+0.55*radial)
+                  + vec3(0.78,0.05,1.0)*pow(radial,3.0)*0.60;
+        else if (uPaletteStyle == 2)
+            color = mix(vec3(0.07,0.002,0.0),vec3(1.0,0.13,0.005),angular)
+                  + vec3(1.0,0.64,0.10)*pow(radial,2.0)*0.72;
+        else if (uPaletteStyle == 3)
+            color = mix(vec3(0.005,0.035,0.15),vec3(0.02,0.92,0.78),angular)
+                  + vec3(0.23,0.44,1.0)*radial*0.48;
+        else if (uPaletteStyle == 4)
+            color = 0.5+0.5*cos((angular+radial)*6.2831853+vec3(0.0,2.0943951,4.1887902));
+        else if (uPaletteStyle == 5)
+            color = mix(vec3(0.012,0.032,0.15),vec3(0.66,0.92,1.0),smoothstep(0.02,0.92,angular*0.74+radial*0.26));
+        else if (uPaletteStyle == 6)
+        {
+            float facet = pow(abs(cos(5.0*atan(p.y,p.x)+3.0*phase)),7.0);
+            color = mix(vec3(0.008,0.025,0.11),vec3(0.06,0.42,0.78),radial)
+                  + vec3(0.73,0.91,1.0)*facet*pow(radial,2.0)*0.42;
+        }
+        else
+            color = mix(mix(vec3(0.12,0.55,1.0),vec3(0.95,0.18,0.65),angular),vec3(1.0,0.72,0.24),radial);
     }
     if (uComplexGraphInputLines != 0)
     {
@@ -5686,12 +5830,13 @@ vec3 applySceneAxisOverlay(vec4 p, vec3 baseColor)
     vec3 overlay = vec3(0.0);
     if (uSceneAxisDisplay == 1)
     {
-        float width = 0.012;
+        float width = 0.018;
         for (int axis=0; axis<4; ++axis)
         {
-            vec4 q = p;
-            q[axis] = 0.0;
-            float d = length(q);
+            // A coordinate-axis trace is the visible intersection of the
+            // corresponding coordinate hyperplane with the rendered surface.
+            // Literal 1D axes often miss a 2D function graph entirely.
+            float d = abs(p[axis]);
             float mask = 1.0-smoothstep(width, width*2.2, d);
             float contribution = mask*(1.0-strength);
             overlay += axisColors[axis]*contribution;
@@ -5704,11 +5849,11 @@ vec3 applySceneAxisOverlay(vec4 p, vec3 baseColor)
     for (int axis=0; axis<4; ++axis)
     {
         float d = abs(p[axis]);
-        float mask = 1.0-smoothstep(0.006, 0.035, d);
+        float mask = 1.0-smoothstep(0.018, 0.11, d);
         overlay += axisColors[axis]*mask;
         strength = max(strength, mask);
     }
-    float alpha = min(0.24, 0.075*strength);
+    float alpha = min(0.48, 0.30*strength);
     return mix(baseColor, overlay/max(strength,1e-4), alpha);
 }
 
@@ -7776,8 +7921,9 @@ vec3 calculateLightGlow(
 
 float currentClipRadius()
 {
-    // The object-dependent radius is computed on the CPU when the scene changes.
-    // Avoid looping over the scene-object array for every pixel / glass ray.
+    // The complex graph is unbounded; secondary paths use the configured travel
+    // distance instead of the unrelated primitive/fractal scene bounding sphere.
+    if (uObjectMode == 6) return max(uMaxDistance, 1.0);
     return (uObjectMode == 5) ? uSceneClipRadius : uBoundRadius;
 }
 
@@ -7788,6 +7934,12 @@ bool intersectClipSphere(
     out float tEnd
 )
 {
+    if (uObjectMode == 6)
+    {
+        tStart = 0.0;
+        tEnd = max(uMaxDistance, 1.0);
+        return true;
+    }
     float clipRadius = currentClipRadius();
     float b = dot(rayOrigin, rayDirection);
 
@@ -8014,6 +8166,13 @@ vec4 renderScene(vec2 fragmentCoord, vec2 lensSample)
     {
         rayOrigin = uCameraPosition;
         rayDirection = normalize(uMovementProbeDirection);
+    }
+    else if (gGhostRayPass != 0 && uGhostOverlayEnabled != 0)
+    {
+        // The current view spans three camera-space axes. These extra rays
+        // tilt toward either sign of its orthogonal fourth direction.
+        vec4 missingDirection = normalize(uRotation * vec4(0.0,0.0,0.0,1.0));
+        rayDirection = normalize(rayDirection + float(gGhostRayPass) * 0.72 * missingDirection);
     }
 
     // Calculate the light glow.
@@ -8409,7 +8568,7 @@ vec4 renderScene(vec2 fragmentCoord, vec2 lensSample)
         // absolute-value mode maps |f(z)| through the scalar distance palette.
         if (uObjectMode == 6)
         {
-            color = complexGraphPalette(hitPoint);
+            color = (uColorMode == 1) ? uMonoColor : complexGraphPalette(hitPoint);
             radialDetail = 1.0;
         }
         // Cheap object-identification stripes for ordinary primitive scenes.
@@ -8428,9 +8587,6 @@ vec4 renderScene(vec2 fragmentCoord, vec2 lensSample)
             color = uMonoColor * (0.92 + 0.08 * geometryPattern);
     }
 
-    // Draw the 4D coordinate reference on top of the primary visible surface,
-    // independent of whether the hit belongs to the fractal or a geometry scene.
-    color = applySceneAxisOverlay(hitPoint, color);
     if (!(uObjectMode == 0 && uPaletteStyle >= 7))
         color *= exp(-0.10 * t);
     color *= radialDetail;
@@ -8464,6 +8620,14 @@ vec4 renderScene(vec2 fragmentCoord, vec2 lensSample)
             surfaceReflectionStrength = clamp(uSceneObjectTintStrength[hitSceneObjectIndex].w, 0.0, 3.0);
         }
     }
+
+    // Keep the current hit available to the optional 4D ghost-ray overlay in
+    // both deferred and legacy-forward rendering paths.
+    gBufferPosition = hitPoint;
+    gBufferNormal = normalize(normal);
+    gBufferMaterial = vec4(float(surfaceMaterialMode), clamp(surfaceRoughness, 0.0, 1.0),
+                           max(surfaceIor, 1.001), clamp(surfaceTransmission, 0.0, 1.0));
+    gBufferAux = vec4(clamp(surfaceReflectionStrength, 0.0, 3.0), 1.0, 0.0, 0.0);
 
     // In G-buffer mode this pass stops after primary-hit geometry/material data.
     // Shadow visibility is cached in the auxiliary attachment for deferred lighting.
@@ -8511,7 +8675,11 @@ vec4 renderScene(vec2 fragmentCoord, vec2 lensSample)
     float attenuation =
         1.0 / (1.0 + 0.04 * lightDistance * lightDistance);
 
+    vec3 unlitSurfaceColor = color;
     color *= lighting * attenuation;
+    // A small emissive floor is independent of direct light and shadow visibility,
+    // so surfaces remain readable when the light is distant or fully occluded.
+    color += unlitSurfaceColor * uSurfaceGlow;
 
     // Material shading uses a procedural studio environment (not inter-surface
     // reflections). Glass additionally traces one bounded secondary refracted
@@ -8677,6 +8845,7 @@ vec4 renderScene(vec2 fragmentCoord, vec2 lensSample)
         color = mix(color, ghostTint, ghostOpacity);
     }
 
+    color = applySceneAxisOverlay(hitPoint, color);
     return vec4(color, 1.0);
 }
 
@@ -8717,6 +8886,48 @@ vec4 renderCameraSample(vec2 fragmentCoord, vec2 lensSample)
     center.rgb = vec3(redSample.r, center.g, blueSample.b);
     center.a = centerDepth;
     return center;
+}
+
+
+vec3 blendMissingDirectionGhosts(vec2 pixel, vec3 primaryColor, float primaryDepth, vec4 primaryMaterial)
+{
+    if (uGhostOverlayEnabled == 0 || uMovementProbeEnabled != 0) return primaryColor;
+    vec4 savedPosition = gBufferPosition;
+    vec4 savedNormal = gBufferNormal;
+    vec4 savedMaterial = gBufferMaterial;
+    vec4 savedAux = gBufferAux;
+    float savedDepth = gPrimaryDepth;
+    vec3 ghostColorSum = vec3(0.0);
+    float alphaSum = 0.0;
+    for (int signIndex=0; signIndex<2; ++signIndex)
+    {
+        gGhostRayPass = (signIndex == 0) ? 1 : -1;
+        vec3 ghostColor = renderScene(pixel, vec2(0.0)).rgb;
+        vec4 ghostPosition = gBufferPosition;
+        vec4 ghostMaterial = gBufferMaterial;
+        bool ghostHit = (ghostMaterial.x == -2.0 || ghostMaterial.x >= 0.0);
+        if (ghostHit)
+        {
+            float separation = length(ghostPosition-savedPosition);
+            bool primaryHit = (primaryMaterial.x == -2.0 || primaryMaterial.x >= 0.0);
+            float alpha = !primaryHit
+                ? 0.22*uGhostOverlayStrength
+                : uGhostOverlayStrength*exp(-0.72*separation);
+            alpha = clamp(alpha,0.0,0.38);
+            ghostColorSum += ghostColor*alpha;
+            alphaSum += alpha;
+        }
+    }
+    gGhostRayPass = 0;
+    gBufferPosition = savedPosition;
+    gBufferNormal = savedNormal;
+    gBufferMaterial = savedMaterial;
+    gBufferAux = savedAux;
+    gPrimaryDepth = savedDepth;
+    if (alphaSum <= 1e-6) return primaryColor;
+    vec3 ghostColor = ghostColorSum/alphaSum;
+    float blend = min(alphaSum,0.48);
+    return mix(primaryColor,ghostColor,blend);
 }
 
 vec4 applyCameraPostEffects(vec4 inputColor, vec2 fragmentCoord)
@@ -8779,6 +8990,7 @@ void main()
             aaColor += renderScene(pixel + uTemporalJitter + vec2( offset.x,  offset.y), vec2(0.0)).rgb;
             center.rgb = aaColor * 0.25;
         }
+        center.rgb = blendMissingDirectionGhosts(pixel + uTemporalJitter, center.rgb, centerDepth, centerMaterial);
         gPrimaryDepth = centerDepth;
         gBufferPosition = centerPosition;
         gBufferNormal = centerNormal;
@@ -8812,6 +9024,9 @@ void main()
         accumulated = renderCameraSample(pixel, vec2(0.0));
     }
 
+    // Ghost rays are blended after primary sampling so the direct scene retains
+    // its depth for DOF and its G-buffer attributes for deferred lighting.
+    accumulated.rgb = blendMissingDirectionGhosts(pixel, accumulated.rgb, accumulated.a, gBufferMaterial);
     // The scene pass writes linear primary-ray distance to alpha. The independent
     // camera program uses it for DOF and the display pass restores opaque alpha.
     vec4 postColor = applyCameraPostEffects(accumulated, pixel);
@@ -8833,6 +9048,28 @@ uniform sampler2D uShadowTexture;
 uniform vec4 uCameraPosition;
 uniform vec4 uLightPosition;
 uniform vec2 uResolution;
+uniform float uSurfaceGlow;
+uniform int uSceneAxisDisplay;
+vec3 deferredAxisOverlay(vec4 p, vec3 baseColor)
+{
+    if (uSceneAxisDisplay == 0) return baseColor;
+    vec3 axisColors[4] = vec3[4](vec3(1.0,0.24,0.22), vec3(0.28,1.0,0.34),
+                                  vec3(0.28,0.58,1.0), vec3(1.0,0.78,0.22));
+    vec3 overlay = vec3(0.0);
+    float strength = 0.0;
+    for (int axis=0; axis<4; ++axis)
+    {
+        float d = abs(p[axis]);
+        float mask = (uSceneAxisDisplay == 1)
+            ? 1.0-smoothstep(0.018,0.055,d)
+            : 1.0-smoothstep(0.018,0.11,d);
+        overlay += axisColors[axis]*mask;
+        strength = max(strength,mask);
+    }
+    float alpha = (uSceneAxisDisplay == 1) ? min(0.78,0.72*strength)
+                                           : min(0.55,0.42*strength);
+    return mix(baseColor,overlay/max(strength,1e-4),alpha);
+}
 void main()
 {
     vec2 uv = gl_FragCoord.xy / max(uResolution, vec2(1.0));
@@ -8855,7 +9092,10 @@ void main()
         float floorVisibility = clamp(texture(uShadowTexture, uv).r, 0.0, 1.0);
         float floorAttenuation = 1.0 / (1.0 + 0.04 * floorDistance * floorDistance);
         float floorLighting = 0.18 + 0.82 * floorDiffuse * floorVisibility;
-        FragColor = vec4(albedoDepth.rgb * floorLighting * floorAttenuation, albedoDepth.a);
+        vec3 floorColor = albedoDepth.rgb * floorLighting * floorAttenuation
+                        + albedoDepth.rgb * uSurfaceGlow;
+        floorColor = deferredAxisOverlay(floorPoint,floorColor);
+        FragColor = vec4(floorColor, albedoDepth.a);
         return;
     }
     if (material.x < -0.5) // Background: no surface lighting.
@@ -8874,7 +9114,8 @@ void main()
     float visibility = clamp(texture(uShadowTexture, uv).r, 0.0, 1.0);
     float attenuation = 1.0 / (1.0 + 0.04 * lightDistance * lightDistance);
     float lighting = 0.18 + 0.82 * diffuse * visibility;
-    vec3 color = albedoDepth.rgb * lighting * attenuation;
+    vec3 color = albedoDepth.rgb * lighting * attenuation
+               + albedoDepth.rgb * uSurfaceGlow;
 
     vec4 viewDirection = normalize(uCameraPosition - point);
     vec4 halfSum = lightDirection + viewDirection;
@@ -8887,6 +9128,7 @@ void main()
         specular = pow(nDotH, gloss);
     }
     color += vec3(1.0) * specular * clamp(aux.x, 0.0, 3.0) * 0.35;
+    color = deferredAxisOverlay(point,color);
     FragColor = vec4(max(color, vec3(0.0)), albedoDepth.a);
 }
 """
@@ -11527,6 +11769,9 @@ def upload_appearance_uniforms(locations):
     glUniform1i(locations["uSceneAxisDisplay"], SCENE_AXIS_DISPLAY_IDS.get(SCENE_AXIS_DISPLAY, 0))
     glUniform1i(locations["uComplexGraphInputLines"], int(COMPLEX_GRAPH_INPUT_LINES))
     glUniform1f(locations["uComplexGraphLineDetail"], float(COMPLEX_GRAPH_LINE_DETAIL))
+    glUniform1i(locations["uGhostOverlayEnabled"], int(GHOST_OVERLAY_ENABLED))
+    glUniform1f(locations["uGhostOverlayStrength"], float(GHOST_OVERLAY_STRENGTH))
+    glUniform1f(locations["uSurfaceGlow"], float(SURFACE_GLOW))
     glUniform1i(locations["uEscapeThresholdMode"], ESCAPE_THRESHOLD_MODE_IDS[ESCAPE_THRESHOLD_MODE])
     glUniform1i(locations["uFractalType"], FRACTAL_TYPE_IDS.get(FRACTAL_TYPE, 0))
     glUniform4fv(locations["uQuaternionZ0"], 1, np.asarray(QUATERNION_Z0, dtype=np.float32))
@@ -11744,7 +11989,7 @@ class GBufferMultipassPipeline:
         self.reflection_program_kind = None
         self.lighting_locations = self._uniforms(self.lighting_program, (
             "uGAlbedoDepth", "uGPosition", "uGNormal", "uGMaterial", "uGAux",
-            "uShadowTexture", "uCameraPosition", "uLightPosition", "uResolution",
+            "uShadowTexture", "uCameraPosition", "uLightPosition", "uResolution", "uSurfaceGlow", "uSceneAxisDisplay",
         ))
         self.composite_locations = self._uniforms(self.composite_program, (
             "uGAlbedoDepth", "uGPosition", "uGNormal", "uGMaterial", "uGAux", "uLightingTexture",
@@ -12071,6 +12316,8 @@ class GBufferMultipassPipeline:
         glUniform4fv(self.lighting_locations["uCameraPosition"], 1, np.asarray(camera, dtype=np.float32))
         glUniform4fv(self.lighting_locations["uLightPosition"], 1, np.asarray(light, dtype=np.float32))
         glUniform2f(self.lighting_locations["uResolution"], float(width), float(height))
+        glUniform1f(self.lighting_locations["uSurfaceGlow"], float(SURFACE_GLOW))
+        glUniform1i(self.lighting_locations["uSceneAxisDisplay"], SCENE_AXIS_DISPLAY_IDS.get(SCENE_AXIS_DISPLAY, 0))
         glBindVertexArray(vao)
         glDrawArrays(GL_TRIANGLES, 0, 6)
 
@@ -12658,6 +12905,9 @@ def get_settings_snapshot() -> dict[str, object]:
         "SCENE_AXIS_DISPLAY": SCENE_AXIS_DISPLAY,
         "COMPLEX_GRAPH_INPUT_LINES": COMPLEX_GRAPH_INPUT_LINES,
         "COMPLEX_GRAPH_LINE_DETAIL": COMPLEX_GRAPH_LINE_DETAIL,
+        "GHOST_OVERLAY_ENABLED": GHOST_OVERLAY_ENABLED,
+        "GHOST_OVERLAY_STRENGTH": GHOST_OVERLAY_STRENGTH,
+        "SURFACE_GLOW": SURFACE_GLOW,
         "GEOMETRY_RADIUS": GEOMETRY_RADIUS,
         "GEOMETRY_RADIUS_2": GEOMETRY_RADIUS_2,
         "GEOMETRY_THICKNESS": GEOMETRY_THICKNESS,
@@ -12724,6 +12974,12 @@ def apply_changed_settings(locations, previous_settings):
         glUniform4fv(locations["uQuaternionC"], 1, np.asarray(QUATERNION_C, dtype=np.float32))
     if current["PALETTE_STYLE"] != previous_settings["PALETTE_STYLE"]:
         glUniform1i(locations["uPaletteStyle"], PALETTE_STYLE_IDS[PALETTE_STYLE])
+    if current.get("GHOST_OVERLAY_ENABLED") != previous_settings.get("GHOST_OVERLAY_ENABLED"):
+        glUniform1i(locations["uGhostOverlayEnabled"], int(GHOST_OVERLAY_ENABLED))
+    if current.get("GHOST_OVERLAY_STRENGTH") != previous_settings.get("GHOST_OVERLAY_STRENGTH"):
+        glUniform1f(locations["uGhostOverlayStrength"], float(GHOST_OVERLAY_STRENGTH))
+    if current.get("SURFACE_GLOW") != previous_settings.get("SURFACE_GLOW"):
+        glUniform1f(locations["uSurfaceGlow"], float(SURFACE_GLOW))
     if current["PALETTE_POINT"] != previous_settings["PALETTE_POINT"]:
         glUniform4fv(locations["uPalettePoint"], 1, np.asarray((PALETTE_POINT_X, PALETTE_POINT_Y, PALETTE_POINT_Z, PALETTE_POINT_W), dtype=np.float32))
     if current["GHOST_PALETTE_STYLE"] != previous_settings["GHOST_PALETTE_STYLE"]:
@@ -14526,7 +14782,7 @@ def main():
             "uMaterialMode", "uMaterialRoughness", "uMaterialIor", "uMaterialTransmission",
             "uGlassPathSteps", "uGlassIterationCap", "uMultiBounceEnabled", "uMaxOpticalBounces",
             "uSmoothEscapeColoring", "uSmoothColorScale", "uDistanceEstimationEnabled", "uParameterOffset",
-            "uObjectMode", "uComplexGraphColorMode", "uSceneAxisDisplay", "uComplexGraphInputLines", "uComplexGraphLineDetail", "uEnableShadows", "uEnableNormalEstimation",
+            "uObjectMode", "uComplexGraphColorMode", "uSceneAxisDisplay", "uComplexGraphInputLines", "uComplexGraphLineDetail", "uGhostOverlayEnabled", "uGhostOverlayStrength", "uSurfaceGlow", "uEnableShadows", "uEnableNormalEstimation",
             "uSceneObjectCount", "uSceneObjectPositions[0]", "uSceneObjectMeta[0]", "uSceneObjectMaterial[0]", "uSceneObjectTintStrength[0]", "uSceneClipRadius",
             "uFloorEnabled", "uFloorHeight", "uFloorColor", "uFloorMaterialMode", "uFloorRoughness", "uFloorReflectionStrength", "uFloorShadowsEnabled",
             "uPreviewStepScale", "uPreviewLengthScale",
