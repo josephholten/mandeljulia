@@ -40,7 +40,7 @@ float intersect_floor(vec4 origin, vec4 direction) {
     float height = u_floor_params.x;
     if (u_floor_mode < 0 || origin.y <= height + 1e-4 || direction.y >= -1e-7) return -1.0;
     float t = (height - origin.y) / direction.y;
-    return t > 0.0025 ? t : -1.0;
+    return t > 0.0025 && kept(origin + t * direction) ? t : -1.0;
 }
 
 // Jan's traceGlassTransmission for the fractal: refract into the set, then march back from
@@ -55,10 +55,13 @@ vec3 glass_transmission(vec4 entry, vec4 incident, vec4 facing, float ior, float
     if (dot(inside, inside) < 1e-8) return vec3(0.0);
     const float epsilon = 0.03; // Jan: 1.5 * his normal epsilon
     vec4 origin = entry + epsilon * inside;
+    float clip_start = 0.0, clip_end = u_max_distance;
+    if (!clip_to_divider(origin, inside, clip_start, clip_end)) return vec3(0.0);
+    origin += clip_start * inside;
     float b = dot(origin, inside);
     float discriminant = b * b - (dot(origin, origin) - u_bound_radius * u_bound_radius);
     if (discriminant <= 1e-8) return vec3(0.0);
-    float far_t = min(-b + sqrt(discriminant), u_max_distance);
+    float far_t = min(-b + sqrt(discriminant), clip_end - clip_start);
     if (far_t <= epsilon) return vec3(0.0);
     vec4 far_origin = origin + max(far_t - epsilon, 0.0) * inside;
     float total = max(far_t - 2.0 * epsilon, 0.0);
@@ -124,8 +127,10 @@ vec3 shade_ray(vec4 origin, vec4 direction, vec2 screen) {
         float t_start, t_end;
         Hit hit = Hit(false, 0.0, vec4(0.0), 0);
         bool in_bound = clip_to_sphere(origin, direction, t_start, t_end);
+        if (!primary) t_start = max(t_start, 0.003);
+        in_bound = in_bound && clip_to_divider(origin, direction, t_start, t_end);
         if (in_bound)
-            hit = march(origin, direction, primary ? t_start : max(t_start, 0.003), t_end,
+            hit = march(origin, direction, t_start, t_end,
                         primary ? u_max_steps : min(u_max_steps, 192));
         float light_t = in_bound || !primary ? intersect_light(origin, direction) : -1.0;
         float floor_t = intersect_floor(origin, direction);
@@ -155,7 +160,9 @@ vec3 shade_ray(vec4 origin, vec4 direction, vec2 screen) {
         vec4 to_light = u_light - p;
         float light_distance = length(to_light);
         vec4 light_direction = to_light / max(light_distance, 1e-5);
-        float diffuse = max(dot(lit_normal, light_direction), 0.0);
+        // Jan's deferred pass lights a primary hit even with the light cut away (his shadow
+        // test then darkens it); his reflection tracer does not.
+        float diffuse = primary || kept(u_light) ? max(dot(lit_normal, light_direction), 0.0) : 0.0;
         float visibility = 1.0;
         if (u_shadow_steps > 0 && diffuse > 0.0 && (!on_floor || u_floor_params.w > 0.5))
             visibility = shadow_visibility(p, lit_normal);

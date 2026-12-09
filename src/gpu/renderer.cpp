@@ -33,6 +33,7 @@ constexpr const char* k_uniform_names[] = {
     "u_material",      "u_material_params",
     "u_bounces",       "u_floor_mode",
     "u_floor_params",  "u_floor_color",
+    "u_divider",       "u_divider_offset",
 };
 static_assert(std::size(k_uniform_names) == Renderer::uniform_count);
 
@@ -42,7 +43,7 @@ constexpr double k_band_steps = 4e9;
 
 // Bits of u_flags in raymarch3d.frag.
 constexpr int k_flag_distance = 1, k_flag_bisect = 2, k_flag_mid_guard = 4,
-              k_flag_escape_normal = 8, k_flag_smooth = 16;
+              k_flag_escape_normal = 8, k_flag_smooth = 16, k_flag_divider = 32;
 
 // Pixels per GPU submission at most for a 3D view, counting each traced ray of a pixel:
 // ~0.1 s on a Radeon 780M for Jan's default view.
@@ -261,7 +262,19 @@ void Renderer::draw(const ViewState& state, int width, int height, DrawOptions o
                         (r.refine == HitRefine::bisect ? k_flag_bisect : 0) |
                         (r.mid_guard ? k_flag_mid_guard : 0) |
                         (r.normal == SurfaceNormal::escape ? k_flag_escape_normal : 0) |
-                        (state.surface.smooth ? k_flag_smooth : 0));
+                        (state.surface.smooth ? k_flag_smooth : 0) |
+                        (state.divider.enabled ? k_flag_divider : 0));
+        {
+            // The kept side as dot(p, n) >= offset, n a unit normal towards it (Jan: a
+            // degenerate normal means +y).
+            const Divider& d = state.divider;
+            Vec4 n = d.normal;
+            const double length = std::sqrt(dot(n, n));
+            n = length > 1e-5 ? (d.keep_positive ? 1.0 : -1.0) / length * n
+                              : Vec4{0.0, d.keep_positive ? 1.0 : -1.0, 0.0, 0.0};
+            uniform(loc[u_divider], n);
+            glUniform1f(loc[u_divider_offset], to_float(dot(n, d.point)));
+        }
         uniform(loc[u_light], state.light.position);
         glUniform1f(loc[u_light_radius], to_float(state.light.radius));
         const Surface& s = state.surface;

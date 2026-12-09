@@ -168,6 +168,18 @@ struct Floor {
     bool operator==(const Floor&) const = default;
 };
 
+// Jan's divider: a half-space clip. Only points p with dot(p - point, normal) >= 0 are drawn
+// (<= 0 without keep_positive); where a ray enters the kept side inside the set, the cut
+// face shows the interior.
+struct Divider {
+    bool enabled = false;
+    Vec4 point{0.0, 0.0, 0.0, 0.0};
+    Vec4 normal{0.0, 1.0, 0.0, 0.0};
+    bool keep_positive = true;
+
+    bool operator==(const Divider&) const = default;
+};
+
 struct Light {
     Vec4 position{0.0, 0.0, -1.5, 0.0}; // world coordinates
     double radius = 0.005;              // drawn as a small glowing sphere
@@ -196,6 +208,7 @@ struct ViewState {
     Camera camera;
     Material material;
     Floor floor;
+    Divider divider;
     Light light;
 
     bool operator==(const ViewState&) const = default;

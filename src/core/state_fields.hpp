@@ -114,6 +114,13 @@ template <class V, same_or_const<Floor> Self> void describe(V& v, Self& f) {
     v.boolean("shadows", f.shadows);
 }
 
+template <class V, same_or_const<Divider> Self> void describe(V& v, Self& d) {
+    v.boolean("enabled", d.enabled);
+    v.coordinates("point", d.point);
+    v.coordinates("normal", d.normal);
+    v.boolean("keep_positive", d.keep_positive);
+}
+
 template <class V, same_or_const<Light> Self> void describe(V& v, Self& light) {
     v.coordinates("position", light.position);
     v.number("radius", light.radius, {0.0, 1e3});
@@ -132,6 +139,7 @@ template <class V, same_or_const<ViewState> Self> void describe(V& v, Self& stat
     v.object("camera", state.camera);
     v.object("material", state.material);
     v.object("floor", state.floor);
+    v.object("divider", state.divider);
     v.object("light", state.light);
 }
 

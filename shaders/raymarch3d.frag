@@ -35,12 +35,15 @@ uniform float u_contrast;
 uniform float u_saturation;
 uniform int u_tone_mapping;  // 0 off, 1 Reinhard, 2 ACES fit
 uniform float u_vignette;
+uniform vec4 u_divider;          // divider: unit normal towards the kept side
+uniform float u_divider_offset;  // kept: dot(p, u_divider) >= u_divider_offset
 
 #define MJ_FLAG_DISTANCE 1   // march = distance
 #define MJ_FLAG_BISECT 2     // refine = bisect
 #define MJ_FLAG_MID_GUARD 4  // mid_guard
 #define MJ_FLAG_ESCAPE_NORMAL 8 // normal = escape
 #define MJ_FLAG_SMOOTH 16    // surface.smooth
+#define MJ_FLAG_DIVIDER 32   // divider.enabled
 
 layout(location = 0) out vec4 frag_color;
 
@@ -115,6 +118,30 @@ vec4 orbit_gradient(Orbit o) {
 }
 
 // --- The march -------------------------------------------------------------------------
+
+// Jan's divider: a half-space clip, not a surface. Only the kept side is drawn; where a ray
+// enters it inside the set, the cut face shows.
+bool kept(vec4 p) {
+    return !flag(MJ_FLAG_DIVIDER) || dot(p, u_divider) - u_divider_offset >= -1e-5;
+}
+
+// Cut [t_start, t_end] to the kept side, nudged off the plane; false if nothing is left.
+bool clip_to_divider(vec4 origin, vec4 direction, inout float t_start, inout float t_end) {
+    if (!flag(MJ_FLAG_DIVIDER)) return t_start <= t_end;
+    float side = dot(origin, u_divider) - u_divider_offset;
+    float slope = dot(direction, u_divider);
+    if (abs(slope) < 1e-8) return side >= 0.0 && t_start <= t_end;
+    float crossing = -side / slope;
+    const float nudge = 0.00025;
+    if (slope > 0.0) {
+        if (crossing >= t_end) return false;
+        if (crossing >= t_start) t_start = crossing + nudge;
+    } else {
+        if (crossing <= t_start) return false;
+        if (crossing <= t_end) t_end = crossing - nudge;
+    }
+    return t_end >= t_start;
+}
 
 // The segment of the ray inside Jan's clip sphere |p| = bound_radius, cut at max_distance.
 bool clip_to_sphere(vec4 origin, vec4 direction, out float t_start, out float t_end) {
@@ -220,6 +247,13 @@ float shadow_visibility(vec4 point, vec4 normal) {
     vec4 direction = to_light / light_distance;
     vec4 origin = point + u_shadow_bias * normal;
     float len = max(light_distance - u_shadow_bias, 0.0);
+    if (flag(MJ_FLAG_DIVIDER)) {
+        if (!kept(point) || !kept(u_light)) return shadowed;
+        float start = 0.0;
+        if (!clip_to_divider(origin, direction, start, len)) return 1.0;
+        origin += start * direction;
+        len -= start;
+    }
     int limit = min(u_max_iterations, min(u_shading_iterations, 96));
     bool use_distance = flag(MJ_FLAG_DISTANCE);
     int steps = use_distance ? clamp(u_shadow_steps, 64, 192) : u_shadow_steps;
@@ -250,9 +284,16 @@ vec3 background(vec2 screen) {
 
 // Glow of the light around the ray's closest approach to it.
 vec3 light_glow(vec4 origin, vec4 direction) {
+    float glow_start = 0.0;
+    float glow_end = max(u_max_distance, length(u_light - origin) + 1.0);
+    if (flag(MJ_FLAG_DIVIDER)) {
+        if (!kept(u_light) || !clip_to_divider(origin, direction, glow_start, glow_end))
+            return vec3(0.0);
+        origin += glow_start * direction;
+        glow_end -= glow_start;
+    }
     vec4 offset = u_light - origin;
     float depth = dot(offset, direction);
-    float glow_end = max(u_max_distance, length(offset) + 1.0);
     if (!(depth > 0.0) || depth > glow_end) return vec3(0.0);
     vec4 miss = offset - depth * direction;
     float d2 = dot(miss, miss);
@@ -263,10 +304,10 @@ float intersect_light(vec4 origin, vec4 direction) {
     vec4 offset = origin - u_light;
     float b = dot(offset, direction);
     float discriminant = b * b - (dot(offset, offset) - u_light_radius * u_light_radius);
-    if (discriminant < 0.0 || u_light_radius <= 0.0) return -1.0;
+    if (discriminant < 0.0 || u_light_radius <= 0.0 || !kept(u_light)) return -1.0;
     float root = sqrt(discriminant);
-    if (-b - root >= 0.0) return -b - root;
-    if (-b + root >= 0.0) return -b + root;
+    if (-b - root >= 0.0 && kept(origin + (-b - root) * direction)) return -b - root;
+    if (-b + root >= 0.0 && kept(origin + (-b + root) * direction)) return -b + root;
     return -1.0;
 }
 
@@ -401,7 +442,8 @@ vec3 shade_ray(vec4 origin, vec4 direction, vec2 screen) {
     float t_start, t_end;
     Hit hit = Hit(false, 0.0, vec4(0.0), 0);
     float light_t = -1.0;
-    if (clip_to_sphere(origin, direction, t_start, t_end)) {
+    if (clip_to_sphere(origin, direction, t_start, t_end) &&
+        clip_to_divider(origin, direction, t_start, t_end)) {
         hit = march(origin, direction, t_start, t_end, u_max_steps);
         light_t = intersect_light(origin, direction);
     }

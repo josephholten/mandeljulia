@@ -118,6 +118,8 @@ public:
         u_floor_mode,
         u_floor_params,
         u_floor_color,
+        u_divider,
+        u_divider_offset,
         uniform_count
     };
 
