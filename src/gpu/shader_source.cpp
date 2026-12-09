@@ -80,6 +80,16 @@ Result<std::string> ShaderFiles::read(const std::filesystem::path& file) const {
     return std::move(text).str();
 }
 
+ShaderFiles ShaderFiles::find(const std::filesystem::path& requested) {
+    if (!requested.empty()) return directory(requested);
+#ifdef MJ_SOURCE_SHADER_DIR
+    std::error_code ec;
+    if (std::filesystem::is_directory(MJ_SOURCE_SHADER_DIR, ec))
+        return directory(MJ_SOURCE_SHADER_DIR);
+#endif
+    return embedded();
+}
+
 std::optional<std::filesystem::path>
 ShaderFiles::disk_path(const std::filesystem::path& file) const {
     if (root_.empty()) return std::nullopt;

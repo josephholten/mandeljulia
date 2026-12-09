@@ -1,11 +1,13 @@
 #include "gpu/renderer.hpp"
 
 #include <algorithm>
+#include <chrono>
+#include <thread>
 
 namespace mj {
 
-Renderer::Renderer(ShaderFiles shader_files, GlslTarget target)
-    : shader_source_(std::move(shader_files)), target_(target) {
+Renderer::Renderer(ShaderFiles shader_files, GlslTarget target, RenderOutput output)
+    : shader_source_(std::move(shader_files)), target_(target), output_(output) {
     enable_parallel_shader_compile();
     glGenVertexArrays(1, &empty_vao_); // core profile: drawing needs a bound VAO
     reload_shaders();
@@ -16,8 +18,10 @@ Renderer::~Renderer() {
 }
 
 void Renderer::reload_shaders() {
+    std::vector<std::string> defines;
+    if (output_ == RenderOutput::values) defines.push_back("MJ_OUTPUT_VALUES 1");
     auto vertex = assemble_shader(shader_source_, "fullscreen.vert", target_);
-    auto fragment = assemble_shader(shader_source_, "slice2d.frag", target_);
+    auto fragment = assemble_shader(shader_source_, "slice2d.frag", target_, defines);
     if (!vertex || !fragment) {
         assemble_error_ = !vertex ? vertex.error().message : fragment.error().message;
         return;
@@ -42,6 +46,14 @@ void Renderer::poll() {
     u.max_iterations = glGetUniformLocation(program, "u_max_iterations");
     u.bailout2 = glGetUniformLocation(program, "u_bailout2");
     u.palette = glGetUniformLocation(program, "u_palette");
+}
+
+std::string Renderer::wait_for_shaders() {
+    while (building()) {
+        poll();
+        if (building()) std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    return error();
 }
 
 std::string Renderer::error() const {

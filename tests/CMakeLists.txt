@@ -1,5 +1,7 @@
 add_executable(mj_unit_tests
     unit/main.cpp
+    unit/formulas_test.cpp
+    unit/image_test.cpp
     unit/shader_source_test.cpp
     unit/so4_test.cpp
     unit/state_test.cpp
@@ -21,4 +23,18 @@ if(GLSLANG_VALIDATOR)
     set_tests_properties(shaders PROPERTIES LABELS shaders)
 else()
     message(STATUS "glslangValidator not found: shader validation test disabled")
+endif()
+
+# GPU render tests on Mesa llvmpipe: CPU oracle and golden images (see render/render_test.cpp).
+if(MJ_RENDER_TESTS)
+    add_executable(mj_render_tests unit/main.cpp render/render_test.cpp)
+    target_link_libraries(mj_render_tests PRIVATE mj_headless doctest::doctest mj_warnings)
+    target_compile_definitions(mj_render_tests PRIVATE
+        MJ_SOURCE_SHADER_DIR="${PROJECT_SOURCE_DIR}/shaders"
+        MJ_RENDER_SCENES_DIR="${CMAKE_CURRENT_SOURCE_DIR}/render/scenes"
+        MJ_RENDER_GOLDENS_DIR="${CMAKE_CURRENT_SOURCE_DIR}/render/goldens"
+        MJ_RENDER_OUT="${CMAKE_CURRENT_BINARY_DIR}/render_out")
+    add_test(NAME render COMMAND mj_render_tests --success=false)
+    set_tests_properties(render PROPERTIES LABELS render
+        ENVIRONMENT "LIBGL_ALWAYS_SOFTWARE=1;GALLIUM_DRIVER=llvmpipe")
 endif()

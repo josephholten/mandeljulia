@@ -32,8 +32,15 @@ jobs:
           cmake --preset ci
       - name: Build
         run: cmake --build --preset ci
-      - name: Test (unit + shader validation)
+      - name: Test (unit, shader validation, render on llvmpipe)
         run: ctest --preset ci
+      - name: Upload rendered images (and diffs, if any)
+        if: always() && matrix.compiler == 'gcc'
+        uses: actions/upload-artifact@v4
+        with:
+          name: renders-linux
+          path: build/ci/tests/render_out
+          retention-days: 14
 
   sanitizers:
     runs-on: ubuntu-24.04

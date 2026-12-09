@@ -12,6 +12,15 @@ if(NOT TARGET yyjson::yyjson)
     add_library(yyjson::yyjson ALIAS yyjson)
 endif()
 
+# stb has no releases; pinned to a commit. PNG writing and reading (public domain / MIT).
+FetchContent_Declare(stb
+    URL https://github.com/nothings/stb/archive/6b5799bae8a1fe3792691ef4b72ae26434c3e799.tar.gz
+    URL_HASH SHA256=87e9ecd2d2e0cb8fa35bf5a93ea6ca3999595ea4f0a4738ed1aac0a34cbd4da9
+)
+FetchContent_MakeAvailable(stb)
+add_library(mj_stb INTERFACE)
+target_include_directories(mj_stb SYSTEM INTERFACE ${stb_SOURCE_DIR})
+
 if(MJ_BUILD_TESTS)
     FetchContent_Declare(doctest
         URL https://github.com/doctest/doctest/archive/refs/tags/v2.5.3.tar.gz
@@ -20,7 +29,7 @@ if(MJ_BUILD_TESTS)
     FetchContent_MakeAvailable(doctest)
 endif()
 
-if(MJ_BUILD_APP)
+if(MJ_BUILD_APP OR (MJ_BUILD_TOOLS AND NOT CMAKE_SYSTEM_NAME STREQUAL Linux))
     FetchContent_Declare(SDL3
         URL https://github.com/libsdl-org/SDL/archive/refs/tags/release-3.4.18.tar.gz
         URL_HASH SHA256=c4b08b950bd29d83caae0ab8d884298d27046a9d30700fb42841c50992665c90
@@ -28,7 +37,9 @@ if(MJ_BUILD_APP)
     )
     set(SDL_TEST_LIBRARY OFF CACHE INTERNAL "")
     FetchContent_MakeAvailable(SDL3)
+endif()
 
+if(MJ_BUILD_APP)
     # Dear ImGui has no CMake build of its own.
     FetchContent_Declare(imgui
         URL https://github.com/ocornut/imgui/archive/refs/tags/v1.93.1.tar.gz

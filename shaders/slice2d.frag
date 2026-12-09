@@ -1,5 +1,7 @@
 // Escape-time image of a 2D slice of the (z0, c) set in C^2 = R^4.
 // World point p = (Re z0, Im z0, Re c, Im c); the slice is origin + span(axes[0], axes[1]).
+// CPU reference: src/core/formulas.cpp. With MJ_OUTPUT_VALUES the output is
+// (smooth escape count or -1 if bounded, steps taken, 0, 1) for comparison with it.
 
 #include "complex.glsl"
 #include "palette.glsl"
@@ -26,11 +28,13 @@ void main() {
         z = cmul(z, z) + c;
         r2 = dot(z, z);
     }
-    if (r2 <= u_bailout2) {
-        frag_color = vec4(0.0, 0.0, 0.0, 1.0);
-        return;
-    }
+    bool escaped = r2 > u_bailout2;
     // Continuous escape count: n + 1 - log2(ln|z_n|), exact in the limit of large bailout.
-    float smooth_n = float(n) + 1.0 - log2(0.5 * log(r2));
-    frag_color = vec4(palette(u_palette.x * smooth_n + u_palette.y), 1.0);
+    float smooth_n = escaped ? float(n) + 1.0 - log2(0.5 * log(r2)) : -1.0;
+#ifdef MJ_OUTPUT_VALUES
+    frag_color = vec4(smooth_n, float(n), 0.0, 1.0);
+#else
+    frag_color = escaped ? vec4(palette(u_palette.x * smooth_n + u_palette.y), 1.0)
+                         : vec4(0.0, 0.0, 0.0, 1.0);
+#endif
 }

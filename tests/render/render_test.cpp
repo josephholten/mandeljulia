@@ -1,0 +1,161 @@
+// GPU render tests, run on Mesa llvmpipe (software) so results are reproducible:
+//   - the shader's escape values against the CPU oracle (core/formulas),
+//   - each scene in scenes/ against its golden image in goldens/.
+// Actual and difference images are written to MJ_RENDER_OUT for inspection (CI uploads them).
+//
+// After an intended visual change, regenerate the goldens and look at them before committing:
+//   MJ_UPDATE_GOLDENS=1 ctest --preset dev -R render
+
+#include "core/formulas.hpp"
+#include "core/image.hpp"
+#include "gpu/headless.hpp"
+#include "gpu/offscreen.hpp"
+
+#include <doctest/doctest.h>
+
+#include <algorithm>
+#include <cmath>
+#include <cstdlib>
+#include <filesystem>
+#include <memory>
+#include <vector>
+
+using namespace mj;
+
+namespace {
+
+const std::filesystem::path k_scenes = MJ_RENDER_SCENES_DIR;
+const std::filesystem::path k_goldens = MJ_RENDER_GOLDENS_DIR;
+const std::filesystem::path k_out = MJ_RENDER_OUT;
+constexpr int k_width = 256, k_height = 160, k_supersample = 2;
+
+HeadlessContext& context() {
+    static auto created = HeadlessContext::create();
+    REQUIRE_MESSAGE(created, (created ? "" : created.error().message));
+    static const bool once = [] {
+        MESSAGE((*created)->description());
+        return true;
+    }();
+    (void)once;
+    return **created;
+}
+
+ShaderFiles shaders() {
+    return ShaderFiles::directory(MJ_SOURCE_SHADER_DIR);
+}
+
+std::vector<std::filesystem::path> scenes() {
+    std::vector<std::filesystem::path> files;
+    for (const auto& entry : std::filesystem::directory_iterator(k_scenes))
+        if (entry.path().extension() == ".json") files.push_back(entry.path());
+    std::ranges::sort(files);
+    return files;
+}
+
+ViewState load(const std::filesystem::path& scene) {
+    auto state = load_state_file(scene);
+    REQUIRE_MESSAGE(state, (state ? "" : state.error().message));
+    return *state;
+}
+
+bool updating_goldens() {
+    const char* value = std::getenv("MJ_UPDATE_GOLDENS");
+    return value && *value && std::string_view(value) != "0";
+}
+
+} // namespace
+
+TEST_CASE("shader escape values agree with the CPU oracle") {
+    Renderer renderer(shaders(), context().target(), RenderOutput::values);
+    constexpr int w = 192, h = 120;
+    for (const auto& scene : scenes()) {
+        CAPTURE(scene.filename());
+        ViewState state = load(scene);
+        // Zoomed views test fp32 precision, not the formula: the GPU's sample points are off
+        // by ~1e-7 absolute, which chaotic orbits near the boundary amplify into different
+        // escapes (the deep-zoom problem). The golden images cover those views.
+        if (state.frame.scale < 0.1) continue;
+        state.max_iterations = std::min(state.max_iterations, 300);
+        auto values = render_values(renderer, state, w, h);
+        REQUIRE_MESSAGE(values, (values ? "" : values.error().message));
+
+        // fp32 on the GPU against fp64 here. Near the boundary orbits are chaotic: rounding
+        // grows by |2z| per step, so some pixels legitimately disagree on escaping, on the
+        // step count, or (rarely) on |z| at escape. Formula bugs (a wrong axis, sign or step
+        // count) break agreement on a large share of pixels, which is what this catches.
+        int status_mismatch = 0, iteration_mismatch = 0;
+        std::vector<double> smooth_differences;
+        for (int y = 0; y < h; ++y)
+            for (int x = 0; x < w; ++x) {
+                const float* gpu = &(*values)[4 * (static_cast<size_t>(y) * w + x)];
+                const Escape cpu = escape_complex_pair(pixel_point(state.frame, w, h, x, y),
+                                                       state.max_iterations, state.bailout);
+                const bool gpu_escaped = gpu[0] >= 0.0f;
+                if (gpu_escaped != cpu.escaped)
+                    ++status_mismatch;
+                else if (!cpu.escaped)
+                    continue;
+                else if (static_cast<int>(gpu[1]) != cpu.iterations)
+                    ++iteration_mismatch;
+                else
+                    smooth_differences.push_back(std::abs(gpu[0] - cpu.smooth()));
+            }
+        REQUIRE(smooth_differences.size() > 100);
+        std::ranges::sort(smooth_differences);
+        auto percentile = [&](double q) {
+            return smooth_differences[static_cast<size_t>(
+                q * static_cast<double>(smooth_differences.size() - 1))];
+        };
+        const double pixels = w * h;
+        MESSAGE(scene.filename().string()
+                << ": escape status differs " << status_mismatch << ", step count differs "
+                << iteration_mismatch << ", smooth difference median " << percentile(0.5) << " p95 "
+                << percentile(0.95) << " max " << smooth_differences.back());
+        CHECK(status_mismatch / pixels < 0.01);
+        CHECK(iteration_mismatch / pixels < 0.02);
+        CHECK(percentile(0.5) < 1e-3);
+        CHECK(percentile(0.95) < 0.02);
+    }
+}
+
+TEST_CASE("scenes match their golden images") {
+    Renderer renderer(shaders(), context().target());
+    std::filesystem::create_directories(k_out);
+    for (const auto& scene : scenes()) {
+        CAPTURE(scene.filename());
+        const ViewState state = load(scene);
+        auto image = render_image(renderer, state, k_width, k_height, k_supersample);
+        REQUIRE_MESSAGE(image, (image ? "" : image.error().message));
+        const std::string name = scene.stem().string() + ".png";
+        REQUIRE(write_png(k_out / name, *image, to_json(state)));
+
+        if (updating_goldens()) {
+            REQUIRE(write_png(k_goldens / name, *image, to_json(state)));
+            MESSAGE("updated golden " << name);
+            continue;
+        }
+        auto golden = read_png(k_goldens / name);
+        REQUIRE_MESSAGE(golden, (golden ? "" : golden.error().message + " (MJ_UPDATE_GOLDENS=1?)"));
+        REQUIRE(golden->width == image->width);
+        REQUIRE(golden->height == image->height);
+
+        // A pixel differs if any channel is off by more than a few levels; a small budget of
+        // differing pixels absorbs rounding differences between Mesa versions.
+        Image diff{image->width, image->height, std::vector<std::uint8_t>(image->rgba.size(), 255)};
+        int differing = 0, worst = 0;
+        for (size_t i = 0; i < image->rgba.size(); i += 4) {
+            int delta = 0;
+            for (size_t c = 0; c < 3; ++c)
+                delta = std::max(delta, std::abs(image->rgba[i + c] - golden->rgba[i + c]));
+            worst = std::max(worst, delta);
+            differing += delta > 6;
+            for (size_t c = 0; c < 3; ++c)
+                diff.rgba[i + c] = static_cast<std::uint8_t>(std::min(255, 8 * delta));
+        }
+        const double fraction = differing / double(image->width * image->height);
+        if (differing > 0)
+            REQUIRE(write_png(k_out / (scene.stem().string() + ".diff.png"), diff, ""));
+        MESSAGE(name << ": " << differing << " pixels differ, worst channel difference " << worst);
+        CHECK(fraction < 0.002);
+    }
+}

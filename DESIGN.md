@@ -160,14 +160,14 @@ GitHub Actions. Every job is runnable locally with the same command.
 | build + unit | ubuntu (gcc, clang), windows (MSVC) | configure, build, `ctest -L unit`: SO(4), JSON round-trip, CPU formulas vs known values |
 | sanitizers | ubuntu clang | ASan + UBSan on the unit tests |
 | shaders | ubuntu | `glslangValidator` on every variant, for GL 4.6, GL 4.1 and ES 3.00 — catches web breakage on every push |
-| render regression | ubuntu, container with pinned Mesa llvmpipe | `mjrender` over `tests/scenes/*.json` at e.g. 256×192. Compared with goldens using a pixel tolerance and an outlier budget; shader values at sample points vs the CPU oracle |
+| render regression | ubuntu, Arch container, Mesa llvmpipe via EGL (no display) | part of the linux job (`ctest -L render`): `tests/render/scenes/*.json` at 256×160 (2×2 supersampled) against `tests/render/goldens/`, with a pixel tolerance and an outlier budget; every pixel's escape value against the CPU oracle (fp32 vs fp64, so judged by median and 95th percentile; zoomed views only by golden) |
 | render smoke | windows + mesa-dist-win llvmpipe | a few scenes, loose tolerance (portability check, not exact match) |
 | wasm | ubuntu + emsdk | build; later a headless-Chrome smoke test that screenshots the canvas |
 | macos | macos-15, tags and manual runs only (10× minutes) | build + unit tests on GL 4.1 / Apple libc++ |
-| windows package | windows (MSVC) | `cmake --install --component app` → `mj-windows-x64.zip` (static SDL3 + CRT) as a build artifact; on `v*` tags attached to a GitHub release |
+| windows package | windows (MSVC) | `mj-windows-x64.exe` (static SDL3 + CRT, shaders and licences built in) and a zip with `mjrender.exe` and example states, as build artifacts; on `v*` tags attached to a GitHub release |
 
-- **Artifacts:** rendered PNGs, diff images and a contact sheet on every run, so a regression can be looked at, not only read about.
-- **Goldens** are generated in the same pinned container (`tools/update-goldens`, via podman or docker), so they match CI bit for bit. Local GPU runs compare against them with a looser tolerance.
+- **Artifacts:** rendered PNGs and diff images on every run, so a regression can be looked at, not only read about.
+- **Goldens** come from llvmpipe on the development machine (`MJ_UPDATE_GOLDENS=1 ctest --preset dev -R render`; the test forces llvmpipe). CI's Arch container has the same rolling Mesa, so they match bit for bit so far; the tolerance absorbs small drift. If Mesa updates make that flaky, pin the container image.
 - **Benchmarks** need a real GPU and stay out of hosted CI. Later the 980 Ti box could be a self-hosted runner for GPU benchmarks and real-hardware regression.
 - **Jan's script as a second oracle:** `reference/` renders the same scenes with the Python app (locally, it needs a display) for side-by-side comparison while porting.
 

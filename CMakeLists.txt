@@ -1,6 +1,8 @@
 cmake_minimum_required(VERSION 3.25)
 project(mandeljulia LANGUAGES C CXX)
 
+include(CMakeDependentOption)
+
 set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
@@ -8,6 +10,9 @@ set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
 option(MJ_BUILD_APP "Build the interactive viewer (needs SDL3)" ON)
 option(MJ_BUILD_TESTS "Build the tests" ON)
+option(MJ_BUILD_TOOLS "Build mjrender (headless; on Linux it needs no SDL)" ON)
+cmake_dependent_option(MJ_RENDER_TESTS "GPU render tests: CPU oracle and goldens (Linux, Mesa llvmpipe)" ON
+                       "MJ_BUILD_TESTS;MJ_BUILD_TOOLS;CMAKE_SYSTEM_NAME STREQUAL Linux" OFF)
 option(MJ_WARNINGS_AS_ERRORS "Treat compiler warnings as errors" OFF)
 option(MJ_SOURCE_SHADERS "mj reads (and hot-reloads) shaders from this source tree when it exists; \
 OFF for release packages, which use only the built-in copies" ON)
@@ -25,17 +30,24 @@ endif()
 
 # --- core: pure C++, no GL, no SDL --------------------------------------------------------------
 add_library(mj_core STATIC
+    src/core/formulas.cpp
+    src/core/image.cpp
     src/core/so4.cpp
     src/core/state.cpp
 )
 target_include_directories(mj_core PUBLIC src)
-target_link_libraries(mj_core PRIVATE mj_warnings yyjson::yyjson)
+target_link_libraries(mj_core PRIVATE mj_warnings yyjson::yyjson mj_stb)
 
 # --- gpu: GL 4.6 core / GLES 3.0, shader assembly and programs -----------------------------------
 add_library(mj_glad STATIC third_party/glad/src/gl.c)
 target_include_directories(mj_glad SYSTEM PUBLIC third_party/glad/include)
+if(CMAKE_SYSTEM_NAME STREQUAL Linux)
+    target_sources(mj_glad PRIVATE third_party/glad/src/egl.c) # headless contexts; dlopens libEGL
+    target_link_libraries(mj_glad PUBLIC ${CMAKE_DL_LIBS})
+endif()
 
 add_library(mj_gpu STATIC
+    src/gpu/offscreen.cpp
     src/gpu/program.cpp
     src/gpu/renderer.cpp
     src/gpu/shader_source.cpp
@@ -43,6 +55,21 @@ add_library(mj_gpu STATIC
 target_link_libraries(mj_gpu PUBLIC mj_core mj_glad PRIVATE mj_warnings)
 file(GLOB shader_files CONFIGURE_DEPENDS ${PROJECT_SOURCE_DIR}/shaders/*)
 mj_embed(mj_gpu FUNCTION embedded_shaders FILES ${shader_files})
+if(MJ_SOURCE_SHADERS)
+    target_compile_definitions(mj_gpu PRIVATE MJ_SOURCE_SHADER_DIR="${PROJECT_SOURCE_DIR}/shaders")
+endif()
+
+# --- headless: mjrender and render tests -------------------------------------------------------
+if(MJ_BUILD_TOOLS)
+    add_library(mj_headless STATIC src/gpu/headless.cpp)
+    target_link_libraries(mj_headless PUBLIC mj_gpu PRIVATE mj_warnings)
+    if(NOT CMAKE_SYSTEM_NAME STREQUAL Linux)
+        target_link_libraries(mj_headless PRIVATE SDL3::SDL3) # hidden window
+    endif()
+    add_executable(mjrender src/tools/mjrender.cpp)
+    target_link_libraries(mjrender PRIVATE mj_headless mj_warnings)
+    install(TARGETS mjrender RUNTIME DESTINATION . COMPONENT app)
+endif()
 
 # --- app: SDL3 + Dear ImGui viewer --------------------------------------------------------------
 if(MJ_BUILD_APP)
@@ -53,9 +80,6 @@ if(MJ_BUILD_APP)
         src/app/overlay.cpp
     )
     target_link_libraries(mj PRIVATE mj_gpu mj_imgui SDL3::SDL3 mj_warnings)
-    if(MJ_SOURCE_SHADERS)
-        target_compile_definitions(mj PRIVATE MJ_SOURCE_SHADER_DIR="${PROJECT_SOURCE_DIR}/shaders")
-    endif()
 
     set(licenses ${imgui_SOURCE_DIR}/LICENSE.txt ${yyjson_SOURCE_DIR}/LICENSE
                  ${PROJECT_SOURCE_DIR}/third_party/glad/README.md)

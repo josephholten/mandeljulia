@@ -16,6 +16,7 @@ struct OverlayInfo {
     bool conflict = false;  // file changed on disk while dirty
     std::string state_error;
     std::string shader_error;
+    std::string message; // e.g. where a screenshot went
     bool shaders_building = false;
     double shader_build_seconds = 0.0;
     Vec4 cursor{};

@@ -5,7 +5,7 @@
 //
 // Without a state file, ./state.json is used (created by Ctrl+S). The state file is watched
 // and hot-reloaded; overlay edits stay in memory until Ctrl+S. A state file can also be
-// dropped onto the window.
+// dropped onto the window, or a PNG saved by F12 or mjrender to restore its view.
 //
 // Shaders come from, in order: --shaders DIR; the source tree this binary was built from,
 // if it still exists (development builds, MJ_SOURCE_SHADERS); the copies built into the
@@ -16,7 +16,9 @@
 #include "app/file_watch.hpp"
 #include "app/overlay.hpp"
 #include "core/embedded.hpp"
+#include "core/image.hpp"
 #include "gpu/gl.hpp"
+#include "gpu/offscreen.hpp"
 #include "gpu/renderer.hpp"
 
 #include <SDL3/SDL.h>
@@ -36,6 +38,7 @@ namespace {
 using namespace mj;
 
 constexpr double k_zoom_per_wheel_step = 0.85;
+constexpr int k_screenshot_supersample = 2;
 constexpr const char* k_default_state_file = "state.json";
 
 struct App {
@@ -55,6 +58,7 @@ struct App {
     Uint64 last_frame_ns = 0;
     double frame_ms = 0.0;
     std::string logged_shader_error;
+    std::string message; // last screenshot / dropped file
 };
 
 double now_seconds() {
@@ -66,15 +70,6 @@ SDL_AppResult fail(SDL_Window* window, const std::string& message) {
     SDL_Log("%s", message.c_str());
     SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "mj", message.c_str(), window);
     return SDL_APP_FAILURE;
-}
-
-ShaderFiles find_shaders(const std::filesystem::path& requested) {
-    if (!requested.empty()) return ShaderFiles::directory(requested);
-#ifdef MJ_SOURCE_SHADER_DIR
-    if (std::filesystem::is_directory(MJ_SOURCE_SHADER_DIR))
-        return ShaderFiles::directory(MJ_SOURCE_SHADER_DIR);
-#endif
-    return ShaderFiles::embedded();
 }
 
 Result<void> export_shaders(const std::filesystem::path& directory) {
@@ -130,6 +125,48 @@ Vec4 world_point(const Frame& frame, double u, double v) {
     return frame.origin + (frame.scale * u) * frame.axes[0] + (frame.scale * v) * frame.axes[1];
 }
 
+// Next to the state file: <stem>-<local date>-<time>.png, carrying the state.
+void screenshot(App& app) {
+    int width = 0, height = 0;
+    SDL_GetWindowSizeInPixels(app.window, &width, &height);
+    auto image = render_image(*app.renderer, app.state, width, height, k_screenshot_supersample);
+    SDL_Time now = 0;
+    SDL_DateTime t{};
+    SDL_GetCurrentTime(&now);
+    SDL_TimeToDateTime(now, &t, true);
+    std::filesystem::path path = app.state_path;
+    path.replace_filename(std::format("{}-{:04}{:02}{:02}-{:02}{:02}{:02}.png",
+                                      app.state_path.stem().string(), t.year, t.month, t.day,
+                                      t.hour, t.minute, t.second));
+    auto written = image ? write_png(path, *image, to_json(app.state))
+                         : Result<void>(std::unexpected(image.error()));
+    app.message = written ? std::format("saved {}", path.string())
+                          : std::format("screenshot failed: {}", written.error().message);
+    SDL_Log("%s", app.message.c_str());
+}
+
+// A state file becomes the watched file. A PNG from F12 or mjrender only restores its view;
+// the watched file stays (Ctrl+S writes the view into it).
+void open_dropped(App& app, const std::filesystem::path& path) {
+    if (path.extension() == ".png") {
+        auto json = read_png_state(path);
+        ViewState state;
+        auto applied = json ? apply_json(state, *json) : std::unexpected(json.error());
+        if (!applied) {
+            app.message = applied.error().message;
+            return;
+        }
+        app.state = state;
+        app.message = std::format("view from {}", path.filename().string());
+        return;
+    }
+    app.state_path = path;
+    app.state_error.clear();
+    app.message.clear();
+    load_state(app);
+    watch_files(app);
+}
+
 void handle_key(App& app, const SDL_KeyboardEvent& key) {
     const bool ctrl = key.mod & SDL_KMOD_CTRL;
     if (handle_navigation_key(app.state.frame, app.controls, key.key, key.mod,
@@ -139,6 +176,9 @@ void handle_key(App& app, const SDL_KeyboardEvent& key) {
     case SDLK_TAB:
     case SDLK_RETURN:
         app.overlay_visible = !app.overlay_visible;
+        break;
+    case SDLK_F12:
+        screenshot(app);
         break;
     case SDLK_F11:
         SDL_SetWindowFullscreen(app.window,
@@ -221,7 +261,7 @@ SDL_AppResult SDL_AppInit(void** appstate, int argc, char** argv) {
     ImGui_ImplSDL3_InitForOpenGL(app->window, app->gl);
     ImGui_ImplOpenGL3_Init(target == GlslTarget::gl410 ? "#version 410 core" : "#version 460 core");
 
-    app->renderer = std::make_unique<Renderer>(find_shaders(shader_dir), target);
+    app->renderer = std::make_unique<Renderer>(ShaderFiles::find(shader_dir), target);
     SDL_Log("shaders: %s", app->renderer->shader_source().description().c_str());
     load_state(*app);
     watch_files(*app);
@@ -244,10 +284,7 @@ SDL_AppResult SDL_AppEvent(void* appstate, SDL_Event* event) {
         if (!io.WantCaptureKeyboard) handle_key(app, event->key);
         break;
     case SDL_EVENT_DROP_FILE:
-        app.state_path = event->drop.data;
-        app.state_error.clear();
-        load_state(app);
-        watch_files(app);
+        open_dropped(app, event->drop.data);
         break;
     case SDL_EVENT_MOUSE_MOTION:
         if (!io.WantCaptureMouse && (event->motion.state & SDL_BUTTON_LMASK)) {
@@ -317,6 +354,7 @@ SDL_AppResult SDL_AppIterate(void* appstate) {
         info.dirty = app.state != app.file_state;
         info.conflict = app.conflict;
         info.state_error = app.state_error;
+        info.message = app.message;
         info.shader_error = app.renderer->error();
         info.shaders_building = app.renderer->building();
         info.shader_build_seconds = app.renderer->last_build_seconds();

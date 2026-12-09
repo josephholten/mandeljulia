@@ -28,6 +28,9 @@ public:
         return ShaderFiles(std::move(root));
     }
     static ShaderFiles embedded() { return ShaderFiles({}); }
+    // The usual choice: `requested` if given; else the source tree this binary was built from,
+    // if it still exists (development builds, MJ_SOURCE_SHADERS); else the built-in copies.
+    static ShaderFiles find(const std::filesystem::path& requested);
 
     Result<std::string> read(const std::filesystem::path& file) const;
     // The file on disk, for the file watcher; nothing when embedded.

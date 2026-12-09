@@ -93,6 +93,8 @@ there, and it works, but the Mac version gets less testing than the others.
 
 - **Tab** (or Enter) shows and hides the side panel with the current settings and all keys.
 - Drag with the mouse to move, and scroll to zoom.
+- **F12** saves a picture next to the state file. Dropping that picture onto mj later brings
+  the same view back.
 - **Ctrl+S** saves the current view to the state file (`state.json` if none was opened).
   State files are plain text and can be edited in any editor; mj picks up changes as soon
   as the file is saved.

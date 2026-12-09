@@ -25,9 +25,11 @@
       "name": "asan",
       "displayName": "Debug with ASan + UBSan (GCC/Clang)",
       "inherits": "dev",
+      "description": "GPU render tests off: Mesa's own allocations trip the leak checker.",
       "cacheVariables": {
         "CMAKE_CXX_FLAGS": "-fsanitize=address,undefined -fno-omit-frame-pointer",
-        "CMAKE_C_FLAGS": "-fsanitize=address,undefined -fno-omit-frame-pointer"
+        "CMAKE_C_FLAGS": "-fsanitize=address,undefined -fno-omit-frame-pointer",
+        "MJ_RENDER_TESTS": "OFF"
       }
     },
     {

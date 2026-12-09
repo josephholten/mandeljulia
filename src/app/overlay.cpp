@@ -37,6 +37,7 @@ void section_file(const OverlayInfo& info) {
         colored(k_yellow, "file changed on disk while edited here: Ctrl+S keeps these "
                           "edits, Ctrl+R takes the file");
     if (!info.state_error.empty()) colored(k_red, info.state_error);
+    if (!info.message.empty()) colored(k_dim, info.message);
 }
 
 // Only what differs from the defaults: a state file is usually small, so is this list.
@@ -97,7 +98,8 @@ void section_keys() {
                    "arrows: turn   1-6: rotate in plane 01 02 03 12 13 23 (Shift: back)\n"
                    "F1-F4: face x y z w (chords: diagonal)   R: reset view\n"
                    "drag: pan   wheel: zoom   Tab/Enter: overlay   F11: fullscreen\n"
-                   "Ctrl+S: save   Ctrl+R: reload file   drop a .json: open it");
+                   "Ctrl+S: save   Ctrl+R: reload file   F12: screenshot (PNG with state)\n"
+                   "drop a .json: open it   drop a PNG from F12/mjrender: its view");
 }
 
 void section_licenses() {

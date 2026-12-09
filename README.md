@@ -45,6 +45,29 @@ They follow Jan's application where it makes sense. Tab shows the full list on s
 | Tab or Enter | overlay |
 | F11 | fullscreen |
 | Ctrl+S / Ctrl+R | save to / reload from the state file |
+| F12 | screenshot next to the state file (2×2 supersampled), carrying its state |
+
+Dropping a `.json` onto the window opens it; dropping a PNG from F12 or `mjrender` restores
+the view it shows.
+
+### Headless rendering
+
+`mjrender` renders without a window. On Linux it uses EGL and needs no display server, so it
+works over SSH and in CI:
+
+```sh
+./build/dev/mjrender --size 3840x2160 --ss 3 --out-dir renders states/*.json
+./build/dev/mjrender -o big.png --size 7680x4320 some-screenshot.png   # re-render a view
+```
+
+### Tests
+
+`ctest` runs the unit tests and, when the tools are installed, the shader validation
+(glslangValidator) and the GPU render tests (Linux, on Mesa's llvmpipe). The render tests
+compare every pixel's escape value with a double-precision CPU implementation and each scene
+in `tests/render/scenes/` with its golden image. After an intended visual change:
+`MJ_UPDATE_GOLDENS=1 ctest --preset dev -R render`, then look at the new goldens before
+committing them.
 
 ### Releases
 

@@ -12,9 +12,15 @@
 
 namespace mj {
 
+enum class RenderOutput {
+    color,  // display / PNG colours
+    values, // RGBA32F: (smooth escape count or -1, steps, 0, 1), for testing against the CPU
+};
+
 class Renderer {
 public:
-    Renderer(ShaderFiles shader_files, GlslTarget target);
+    Renderer(ShaderFiles shader_files, GlslTarget target,
+             RenderOutput output = RenderOutput::color);
     Renderer(const Renderer&) = delete;
     Renderer& operator=(const Renderer&) = delete;
     ~Renderer();
@@ -23,6 +29,8 @@ public:
     // through error(); the running programs stay in use.
     void reload_shaders();
     void poll();
+    // Block until no build is in flight (headless rendering). Returns error().
+    std::string wait_for_shaders();
 
     void draw(const ViewState& state, int width, int height);
 
@@ -41,6 +49,7 @@ private:
 
     ShaderFiles shader_source_;
     GlslTarget target_;
+    RenderOutput output_;
     Program slice2d_;
     Slice2dUniforms slice2d_uniforms_;
     GLuint empty_vao_ = 0;
