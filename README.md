@@ -61,6 +61,7 @@ They follow Jan's application where it makes sense. Tab shows the full list on s
 | R | back to the view in the state file |
 | mouse drag / wheel | 2D: pan / zoom about the cursor; 3D: orbit / dolly about the focus point |
 | right, middle or Shift+drag | pan (3D: moves the focus point in its plane) |
+| L (held, 3D) | carry the light 1.5 in front of the eye (Jan's right-button light) |
 | Tab or Enter | overlay |
 | F11 | fullscreen |
 | Ctrl+S / Ctrl+R | save to / reload from the state file |

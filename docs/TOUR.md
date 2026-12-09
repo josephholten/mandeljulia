@@ -23,7 +23,8 @@ is a gallery of views worth knowing, with the mathematics behind each.
 
 - **Navigation.** Drag to pan and scroll to zoom about the cursor, in 2D. In 3D, drag orbits
   the focus point and the wheel dollies towards it; right, middle or Shift+drag pans, carrying
-  the focus point along. A/D, Space/C, W/S and E/Q move along the
+  the focus point along. Holding L carries the light in front of the eye. When the view rests,
+  frames are averaged into a smoother image (up to 64 samples, shown in the overlay). A/D, Space/C, W/S and E/Q move along the
   four axes of the view. E/Q is the interesting one: it moves the slice through the fourth
   dimension. 1–6 rotate in the six planes spanned by pairs of the view's axes (Shift turns
   back), so the slice can be turned anywhere in ℂ². F1–F4 face along an axis, and held

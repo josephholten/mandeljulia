@@ -25,6 +25,7 @@
 #include "core/embedded.hpp"
 #include "core/image.hpp"
 #include "core/path.hpp"
+#include "gpu/accumulator.hpp"
 #include "gpu/gl.hpp"
 #include "gpu/offscreen.hpp"
 #include "gpu/renderer.hpp"
@@ -53,15 +54,17 @@ using namespace mj;
 
 constexpr double k_zoom_per_wheel_step = 0.85;
 constexpr int k_screenshot_supersample = 2;
+constexpr double k_light_follow_distance = 1.5; // Jan's LIGHT_FOLLOW_DISTANCE
 constexpr const char* k_default_state_file = "state.json";
 #ifdef __EMSCRIPTEN__
-constexpr const char* k_web_start_state = "states/jan_default.json";
+constexpr const char* k_web_start_state = "states/jan_look.json";
 #endif
 
 struct App {
     SDL_Window* window = nullptr;
     SDL_GLContext gl = nullptr;
     std::unique_ptr<Renderer> renderer;
+    std::unique_ptr<Accumulator> accumulator;
     ReferenceJob reference_job;
     FileWatch watch;
     Controls controls;
@@ -442,6 +445,7 @@ SDL_AppResult SDL_AppInit(void** appstate, int argc, char** argv) {
                                                          : "#version 460 core");
 
     app->renderer = std::make_unique<Renderer>(ShaderFiles::find(shader_dir), target);
+    app->accumulator = std::make_unique<Accumulator>();
     SDL_Log("shaders: %s", app->renderer->shader_source().description().c_str());
     load_state(*app);
 #ifdef __EMSCRIPTEN__
@@ -565,8 +569,15 @@ SDL_AppResult SDL_AppIterate(void* appstate) {
     app.last_frame_ns = now_ns;
 
     if (app.playback) advance_playback(app, std::min(dt, 0.1));
-    if ((!app.playback || !app.playback->running) && !ImGui::GetIO().WantCaptureKeyboard)
-        apply_held_keys(app.state, app.controls, SDL_GetKeyboardState(nullptr), std::min(dt, 0.1));
+    if ((!app.playback || !app.playback->running) && !ImGui::GetIO().WantCaptureKeyboard) {
+        const bool* keys = SDL_GetKeyboardState(nullptr);
+        apply_held_keys(app.state, app.controls, keys, std::min(dt, 0.1));
+        // Jan's light grab: while L is held, the light rides in front of the eye; it stays
+        // where it is on release.
+        if (app.state.slice_dim == 3 && keys[SDL_SCANCODE_L])
+            app.state.light.position = camera_ray(app.state, 1, 1, 0, 0).origin +
+                                       k_light_follow_distance * app.state.frame.axes[2];
+    }
 
     for (const auto& changed : app.watch.poll(now_seconds())) {
         if (changed == app.state_path) {
@@ -605,7 +616,7 @@ SDL_AppResult SDL_AppIterate(void* appstate) {
     int width = 0, height = 0;
     SDL_GetWindowSizeInPixels(app.window, &width, &height);
     update_reference(app);
-    app.renderer->draw(app.state, width, height);
+    app.accumulator->draw(*app.renderer, app.state, width, height);
 
     ImGui_ImplOpenGL3_NewFrame();
     ImGui_ImplSDL3_NewFrame();
@@ -630,6 +641,7 @@ SDL_AppResult SDL_AppIterate(void* appstate) {
         // In 3D the point under the cursor is wherever its ray hits; not shown (yet).
         info.cursor_valid = app.state.slice_dim == 2 && !ImGui::GetIO().WantCaptureMouse;
         info.frame_ms = app.frame_ms;
+        info.samples = app.accumulator->samples();
         info.move_speed = app.controls.move_speed;
         precision_status(app, info);
 #ifdef __EMSCRIPTEN__
@@ -654,7 +666,8 @@ void SDL_AppQuit(void* appstate, SDL_AppResult) {
         ImGui_ImplOpenGL3_Shutdown();
         ImGui_ImplSDL3_Shutdown();
         ImGui::DestroyContext();
-        app->renderer.reset(); // GL objects die while the context is alive
+        app->accumulator.reset(); // GL objects die while the context is alive
+        app->renderer.reset();
         SDL_GL_DestroyContext(app->gl);
     }
     if (app->window) SDL_DestroyWindow(app->window);

@@ -67,6 +67,7 @@ inline constexpr ProgramSpec k_programs[] = {
     {"slice2d", "fullscreen.vert", "slice2d.frag"},
     {"raymarch3d", "fullscreen.vert", "raymarch3d.frag"},
     {"slice2d_perturb", "fullscreen.vert", "slice2d_perturb.frag"},
+    {"present", "fullscreen.vert", "present.frag"}, // Renderer::present
 };
 
 // Programs of the command-line tools, which build their own; validated like k_programs.

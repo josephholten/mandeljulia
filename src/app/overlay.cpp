@@ -119,7 +119,8 @@ bool section_edit(ViewState& state) {
 void section_status(const OverlayInfo& info) {
     ImGui::SeparatorText("status");
     text(info.cursor_valid ? "cursor " + vec4_string(info.cursor) : "cursor -");
-    text(std::format("frame  {:.2f} ms   speed {:.3g}", info.frame_ms, info.move_speed));
+    text(std::format("frame  {:.2f} ms   speed {:.3g}   samples {}", info.frame_ms, info.move_speed,
+                     info.samples));
     text(info.precision);
     ImGui::PushStyleColor(ImGuiCol_Text, info.precision_warning ? k_yellow : k_dim);
     text(info.precision_detail); // one line, clipped, always there
@@ -140,6 +141,7 @@ void section_keys() {
                    "path open: R: restart  ,/.: step 1 s (Shift: 1 frame)  Esc: leave\n"
                    "drag/wheel: 2D pan/zoom, 3D orbit/dolly   F11: fullscreen\n"
                    "right/middle/Shift+drag: pan (3D: the focus point moves with it)\n"
+                   "L (held, 3D): carry the light in front of the eye\n"
                    "Tab/Enter: overlay   Ctrl+S: save   Ctrl+R: reload   F12: screenshot\n"
                    "drop a .json: open it   drop a PNG from F12/mjrender: its view");
 }

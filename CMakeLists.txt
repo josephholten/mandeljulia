@@ -58,6 +58,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL Linux)
 endif()
 
 add_library(mj_gpu STATIC
+    src/gpu/accumulator.cpp
     src/gpu/offscreen.cpp
     src/gpu/program.cpp
     src/gpu/renderer.cpp

@@ -29,6 +29,7 @@ constexpr const char* k_uniform_names[] = {
     "u_palette_point", "u_exposure",
     "u_contrast",      "u_saturation",
     "u_tone_mapping",  "u_vignette",
+    "u_jitter",        "u_image",
 };
 static_assert(std::size(k_uniform_names) == Renderer::uniform_count);
 
@@ -128,6 +129,7 @@ void Renderer::reload_shaders() {
 void Renderer::poll() {
     for (int i = 0; i < k_program_count; ++i) {
         if (!programs_[i].poll()) continue;
+        ++build_generation_;
         for (int u = 0; u < uniform_count; ++u)
             locations_[i][u] = glGetUniformLocation(programs_[i].id(), k_uniform_names[u]);
     }
@@ -160,10 +162,24 @@ std::string Renderer::error() const {
     return errors;
 }
 
-void Renderer::draw(const ViewState& state, int width, int height) {
+void Renderer::present(GLuint texture, int width, int height) {
+    constexpr int index = 3;
+    if (!programs_[index].id()) return;
     glViewport(0, 0, width, height);
-    glClearColor(0.0f, 0.0f, 0.0f, 1.0f);
-    glClear(GL_COLOR_BUFFER_BIT);
+    glUseProgram(programs_[index].id());
+    glActiveTexture(GL_TEXTURE0);
+    glBindTexture(GL_TEXTURE_2D, texture);
+    glUniform1i(locations_[index][u_image], 0);
+    glBindVertexArray(empty_vao_);
+    glDrawArrays(GL_TRIANGLES, 0, 3);
+}
+
+void Renderer::draw(const ViewState& state, int width, int height, DrawOptions options) {
+    glViewport(0, 0, width, height);
+    if (options.clear) {
+        glClearColor(0.0f, 0.0f, 0.0f, 1.0f);
+        glClear(GL_COLOR_BUFFER_BIT);
+    }
     const bool deep = use_perturbation(state);
     const bool with_reference = deep && reference_ && orbit_uploaded_ &&
                                 reference_fit(*reference_, state) != ReferenceFit::none;
@@ -187,6 +203,7 @@ void Renderer::draw(const ViewState& state, int width, int height) {
     glUniformMatrix4fv(loc[u_axes], 1, GL_FALSE, axes);
     glUniform1f(loc[u_scale], to_float(f.scale));
     glUniform2f(loc[u_resolution], static_cast<float>(width), static_cast<float>(height));
+    glUniform2f(loc[u_jitter], options.jitter_x, options.jitter_y);
     glUniform1i(loc[u_max_iterations], state.max_iterations);
     glUniform2f(loc[u_palette], to_float(state.palette.frequency), to_float(state.palette.phase));
 

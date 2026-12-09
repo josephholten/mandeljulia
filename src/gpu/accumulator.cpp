@@ -1,0 +1,83 @@
+#include "gpu/accumulator.hpp"
+
+namespace mj {
+namespace {
+
+// The radical inverse of i in `base`: the Halton sequence, evenly spread in [0, 1).
+float halton(int i, int base) {
+    float f = 1.0f, r = 0.0f;
+    for (; i > 0; i /= base) {
+        f /= static_cast<float>(base);
+        r += f * static_cast<float>(i % base);
+    }
+    return r;
+}
+
+} // namespace
+
+Accumulator::~Accumulator() {
+    if (framebuffer_) glDeleteFramebuffers(1, &framebuffer_);
+    if (texture_) glDeleteTextures(1, &texture_);
+}
+
+bool Accumulator::resize(int width, int height) {
+    if (width == width_ && height == height_ && texture_) return complete_;
+    width_ = width;
+    height_ = height;
+    samples_ = 0;
+    if (!texture_) glGenTextures(1, &texture_);
+    glBindTexture(GL_TEXTURE_2D, texture_);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA16F, width, height, 0, GL_RGBA, GL_HALF_FLOAT, nullptr);
+    glBindTexture(GL_TEXTURE_2D, 0);
+    if (!framebuffer_) glGenFramebuffers(1, &framebuffer_);
+    glBindFramebuffer(GL_FRAMEBUFFER, framebuffer_);
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, texture_, 0);
+    complete_ = glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE;
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    return complete_;
+}
+
+void Accumulator::draw(Renderer& renderer, const ViewState& state, int width, int height) {
+    if (!resize(width, height)) {
+        renderer.draw(state, width, height);
+        return;
+    }
+    if (state != state_ || renderer.reference().get() != reference_ ||
+        renderer.build_generation() != build_generation_) {
+        state_ = state;
+        reference_ = renderer.reference().get();
+        build_generation_ = renderer.build_generation();
+        samples_ = 0;
+    }
+    if (samples_ < k_max_samples) {
+        GLint target = 0;
+        glGetIntegerv(GL_FRAMEBUFFER_BINDING, &target);
+        glBindFramebuffer(GL_FRAMEBUFFER, framebuffer_);
+        // mean_{n+1} = mean_n + (sample - mean_n) / (n + 1); the first sample, at the pixel
+        // centre, replaces whatever was there.
+        glEnable(GL_BLEND);
+        glBlendFunc(GL_CONSTANT_ALPHA, GL_ONE_MINUS_CONSTANT_ALPHA);
+        glBlendColor(0.0f, 0.0f, 0.0f, 1.0f / static_cast<float>(samples_ + 1));
+        Renderer::DrawOptions options;
+        options.clear = false;
+        if (samples_ > 0) {
+            options.jitter_x = halton(samples_, 2) - 0.5f;
+            options.jitter_y = halton(samples_, 3) - 0.5f;
+        }
+        renderer.draw(state, width, height, options);
+        glDisable(GL_BLEND);
+        glBindFramebuffer(GL_FRAMEBUFFER, static_cast<GLuint>(target));
+        // A change of arithmetic (a reference arrived) restarts with the next frame.
+        if (renderer.last_draw_mode() != mode_) {
+            mode_ = renderer.last_draw_mode();
+            samples_ = 0;
+        } else {
+            ++samples_;
+        }
+    }
+    renderer.present(texture_, width, height);
+}
+
+} // namespace mj

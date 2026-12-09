@@ -133,9 +133,20 @@ because of optional features he turns on in his scenes. Ported, all off or neutr
   `aces`), `vignette`: his camera pipeline, at the end of the 3D shader. He applies it before
   his temporal accumulation, mj before supersampling, so both average tone-mapped values.
 
+In the viewer (not state, like Jan's own settings window):
+
+- **Progressive anti-aliasing** (`gpu/accumulator.*`), as Jan's temporal AA: while the view
+  rests, each frame adds a sample jittered by Halton(2, 3) to a running mean in an RGBA16F
+  texture (constant-alpha blending, weight 1/(n+1)), up to 64; any change of state, size,
+  reference orbit or shaders restarts it. A complete mean is only copied, so a resting view
+  costs almost nothing. Jan keeps history across camera motion with a depth test; mj simply
+  restarts, which is exact. Without half-float targets it draws directly.
+- **Carrying the light:** holding L puts it 1.5 in front of the eye (Jan: right mouse
+  button, which pans in mj). `states/jan_look.json` is his oblique reference view with his
+  key light, smooth colouring and +0.5 EV; the web build starts there.
+
 Not yet: materials (metallic, mirror, glass with traced reflections), the floor, the divider,
-moving the light with the mouse, accumulating jittered frames while the view rests, ghost
-mode, projections and lens effects, quaternion formulas.
+ghost mode, projections and lens effects, quaternion formulas.
 
 Deliberate deviations from Jan that are not flags, because they fix precision rather than change the method:
 

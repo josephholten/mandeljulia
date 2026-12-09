@@ -14,6 +14,8 @@
 //   mouse drag / wheel       2D: pan / zoom about the cursor; 3D: orbit / dolly about the
 //                            focus point frame.origin (Jan's wheel rotates instead)
 //   right/middle/Shift drag  pan (3D: in the focus plane)
+//   L (held, 3D)             carry the light 1.5 in front of the eye (main.cpp; Jan: right
+//                            mouse button)
 
 #include "core/state.hpp"
 

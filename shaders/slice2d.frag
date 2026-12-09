@@ -10,6 +10,7 @@ uniform vec4 u_origin;
 uniform mat4 u_axes;     // columns: frame axes in world coordinates
 uniform float u_scale;   // half the view height, world units
 uniform vec2 u_resolution;
+uniform vec2 u_jitter; // sub-pixel sample offset, pixels (viewer accumulation)
 uniform int u_max_iterations;
 uniform float u_bailout2;
 uniform vec2 u_palette;  // (frequency, phase)
@@ -17,7 +18,7 @@ uniform vec2 u_palette;  // (frequency, phase)
 layout(location = 0) out vec4 frag_color;
 
 void main() {
-    vec2 uv = (2.0 * gl_FragCoord.xy - u_resolution) / u_resolution.y;
+    vec2 uv = (2.0 * (gl_FragCoord.xy + u_jitter) - u_resolution) / u_resolution.y;
     vec4 p = u_origin + u_scale * (uv.x * u_axes[0] + uv.y * u_axes[1]);
 
     vec2 z = p.xy;

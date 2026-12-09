@@ -43,7 +43,16 @@ public:
     // Block until no build is in flight (headless rendering). Returns error().
     std::string wait_for_shaders();
 
-    void draw(const ViewState& state, int width, int height);
+    struct DrawOptions {
+        float jitter_x = 0.0f, jitter_y = 0.0f; // sub-pixel sample offset, pixels
+        bool clear = true;                      // false when blending into an accumulation
+    };
+    void draw(const ViewState& state, int width, int height, DrawOptions options);
+    void draw(const ViewState& state, int width, int height) { draw(state, width, height, {}); }
+    // Copies `texture` (width x height) into the current framebuffer (gpu/accumulator).
+    void present(GLuint texture, int width, int height);
+    // Counts finished shader builds, so a cached image can tell it is stale.
+    int build_generation() const { return build_generation_; }
     DrawMode last_draw_mode() const { return last_mode_; }
 
     // The reference orbit for deep zoom (core/perturbation.hpp), uploaded as a texture. A 2D
@@ -98,6 +107,8 @@ public:
         u_saturation,
         u_tone_mapping,
         u_vignette,
+        u_jitter,
+        u_image,
         uniform_count
     };
 
@@ -108,6 +119,7 @@ private:
     GlslTarget target_;
     RenderOutput output_;
     Program programs_[k_program_count];
+    int build_generation_ = 0;
     GLint locations_[k_program_count][uniform_count];
     GLuint empty_vao_ = 0;
     GLuint orbit_texture_ = 0;

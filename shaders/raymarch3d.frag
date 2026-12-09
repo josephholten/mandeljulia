@@ -9,6 +9,7 @@
 uniform vec4 u_eye;          // frame.origin - scale / tan(fov / 2) * axes[2], from the CPU
 uniform mat4 u_axes;         // columns: frame axes in world coordinates
 uniform vec2 u_resolution;
+uniform vec2 u_jitter;       // sub-pixel sample offset, pixels (viewer accumulation)
 uniform float u_tan_half_fov;
 uniform int u_max_iterations;
 uniform float u_bailout2;    // raymarch.bailout squared
@@ -388,7 +389,7 @@ vec3 camera_post(vec3 color, vec2 screen) {
 }
 
 void main() {
-    vec2 screen = 2.0 * gl_FragCoord.xy / u_resolution - 1.0;
+    vec2 screen = 2.0 * (gl_FragCoord.xy + u_jitter) / u_resolution - 1.0;
     screen.x *= u_resolution.x / u_resolution.y;
     vec4 direction =
         normalize(u_tan_half_fov * (screen.x * u_axes[0] + screen.y * u_axes[1]) + u_axes[2]);

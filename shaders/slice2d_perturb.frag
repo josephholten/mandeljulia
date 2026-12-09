@@ -25,6 +25,7 @@ uniform float u_scale;      // scale = u_scale * 2^u_scale_exp, u_scale in [1, 2
 uniform int u_scale_exp;
 uniform vec4 u_offset;      // (origin - reference point) / scale
 uniform vec2 u_resolution;
+uniform vec2 u_jitter; // sub-pixel sample offset, pixels (viewer accumulation)
 uniform int u_max_iterations;
 uniform float u_bailout2;
 uniform vec2 u_palette;     // (frequency, phase)
@@ -59,7 +60,7 @@ vec3 orbit_point(int i) {
 }
 
 void main() {
-    vec2 uv = (2.0 * gl_FragCoord.xy - u_resolution) / u_resolution.y;
+    vec2 uv = (2.0 * (gl_FragCoord.xy + u_jitter) - u_resolution) / u_resolution.y;
     vec4 d = u_scale * (u_offset + uv.x * u_axes[0] + uv.y * u_axes[1]); // delta / 2^e
     int e = u_scale_exp;
     vec2 w = d.xy;   // delta_0 = dz0
