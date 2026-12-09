@@ -111,6 +111,36 @@ Checked and correct: the Jacobian normal uses Jᵀẑ (the true gradient of \|z_
 - Adaptive iteration limit from zoom level.
 - `bench/` scenes in CI-friendly form; every flag flip and optimisation comes with numbers.
 
+## Shaders and compile times
+
+**Why Jan's shaders compile slowly** (8.5 s cold on the 780M; his comments mention minutes on Intel):
+
+- **One uber-shader:** about 4k lines covering every feature (glass, multi-bounce optics, floor, Menger, primitives, complex graph). Variants are cut out by string-level pruning in Python, but what remains is still large.
+- **Full inlining:** drivers inline every function. The orbit loop (iterate + Jacobian) is called from the march, the midpoint guard, shadows, normals, glass paths and reflections. Each call site becomes another inlined copy of the loop, often inside other loops.
+- **Nested loops:** march × iterate × bounce loops give the optimiser huge control flow to chew through.
+
+**What we do instead:**
+
+1. **Small programs per pass.** Primary march, shading, accumulation and present are separate programs. The march shader is a few hundred lines, and the orbit loop appears in it once: one march loop, one call to `iterate`. Shadows and normals reuse that pass's results (Jacobian, G-buffer) instead of instantiating the loop again.
+2. **Specialise with `#define`s, not dead branches.** Structural choices define the variant key: formula, slice dimension, colouring mode, material class, structural flags. Everything cheap stays a uniform and never triggers a recompile: iteration count, step factors, palette parameters, most behaviour flags. A flag only becomes a define if measurement shows the uniform branch costs.
+3. **Loop bounds come from uniforms,** so the compiler never fully unrolls a 500-iteration loop.
+4. **Compile asynchronously.** `GL_KHR_parallel_shader_compile` (Mesa has it; WebGL2 exposes it as an extension): submit, poll `COMPLETION_STATUS`, and keep drawing with the previous program. Switching a variant or hot-reloading never stalls the frame.
+5. **Lazy, cached compiles.** Variants compile on first use and are kept in a map by key. Likely variants are precompiled in the background at startup without blocking.
+6. **Disk cache of program binaries** (`glGetProgramBinary`), keyed by hash(source + defines + GL vendor/renderer/version), in the user cache directory. Warm start ≈ instant. Web has no program binaries; browsers cache compiled shaders themselves.
+7. **Error mapping.** Our `#include` preprocessor emits `#line <n> <file-index>` with an index → file table, so driver errors show up in the overlay as `march.glsl:42`, not as a line in a concatenated blob.
+8. **Measured, not assumed.** `mjrender --compile-stats` prints the compile and link time per variant. We keep a budget, e.g. under 1 s per variant cold on the 780M, and treat regressions like performance regressions. The budget is a target until measured.
+
+On the web (ANGLE → HLSL → D3D on Windows), loop-heavy shaders compile especially slowly. Points 1–4 matter even more there.
+
+## Formulas: no expression parser
+
+Jan's expression compiler only serves his complex-function-graph mode, which is unrelated to the fractals. A parser for user formulas isn't worth it:
+
+- **Built-in formulas are GLSL files with a fixed interface:** `formula_<name>.glsl` defines the iteration step and its Jacobian, and is selected by a define. A new formula means a new file, hot-reloaded like any shader. GLSL *is* the expression language, and you write it anyway.
+- **DE, normals and perturbation need more than the expression.** They need the derivative, which a GLSL file provides by hand or via a small dual-number helper. Perturbation needs a formula-specific delta recurrence, and the CPU oracle needs a C++ twin. A parser would provide none of these.
+- **The cost:** a custom formula has no CPU oracle, so it is covered only by image tests. Built-in formulas get a hand-written C++ reference.
+- **Revisit** only if the web version should accept user formulas, since web users can't drop in files.
+
 ## Headless rendering
 
 `mjrender` links only `core/` and `gpu/` — no SDL, no ImGui, no window, no display server.
