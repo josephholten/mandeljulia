@@ -111,6 +111,22 @@ vec3 glass_transmission(vec4 entry, vec4 incident, vec4 facing, float ior, float
          * absorption * (1.0 - schlick_fresnel(-dot(inside, normal), ior));
 }
 
+// Jan's reflections are screen-space: a reflected ray finds a hit only where his G-buffer
+// holds a point within max(0.045, 0.018 travel) of it, so only where the camera sees the set
+// (from either side of a sheet thinner than that). Elsewhere, as under the set in a mirror
+// floor seen from above, it shows the environment.
+bool seen_from_eye(vec4 p, float travel) {
+    vec4 to_eye = u_eye - p;
+    float len = length(to_eye);
+    vec4 direction = to_eye / max(len, 1e-6);
+    float t_start, t_end;
+    if (!clip_to_sphere(p, direction, t_start, t_end)) return true;
+    t_start = max(t_start, max(0.045, 0.018 * travel));
+    t_end = min(t_end, len);
+    if (!clip_to_divider(p, direction, t_start, t_end) || t_start >= t_end) return true;
+    return !march(p, direction, t_start, t_end, min(u_max_steps, 192)).hit;
+}
+
 vec3 shade_ray(vec4 origin, vec4 direction, vec2 screen) {
     int material = u_material;
     float material_roughness = u_material_params.x;
@@ -142,6 +158,8 @@ vec3 shade_ray(vec4 origin, vec4 direction, vec2 screen) {
             break;
         }
         bool on_floor = floor_t >= 0.0 && floor_t < surface_t;
+        if (!primary && hit.hit && !on_floor && !seen_from_eye(origin + hit.t * direction, hit.t))
+            hit.hit = false; // and, as for Jan, no look further along the ray
         if (!hit.hit && !on_floor) {
             radiance += weight * (primary ? background(screen) + glow
                                           : studio_environment(direction, roughness));
@@ -149,27 +167,32 @@ vec3 shade_ray(vec4 origin, vec4 direction, vec2 screen) {
             break;
         }
 
-        // Direct light, as in shade_ray of the plain shader; reflected hits face the ray.
+        // Direct light, as in shade_ray of the plain shader. Jan's reflections are screen-space:
+        // a reflected ray picks up the colour his G-buffer has where it hits, that is, the set
+        // as the camera sees it there. So reflected hits are lit as seen from the eye too (for
+        // the thin sheets of the set, from its lit side: a faint, light reflection of the set
+        // in a mirror floor rather than its dark underside).
         float t = on_floor ? floor_t : hit.t;
         vec4 p = origin + t * direction;
         vec4 normal = on_floor ? vec4(0.0, 1.0, 0.0, 0.0) : hit.normal;
         vec4 facing = dot(normal, direction) > 0.0 ? -normal : normal;
-        vec4 lit_normal = primary ? normal : facing;
-        vec3 albedo = on_floor ? u_floor_color : surface_color(p, primary ? t : 0.0, normal);
+        vec4 lit_normal = primary || dot(normal, u_eye - p) >= 0.0 ? normal : -normal;
+        vec3 albedo = on_floor ? u_floor_color
+                               : surface_color(p, primary ? t : distance(p, u_eye), normal);
         if (primary && !on_floor) albedo += 0.025 * glow;
         vec4 to_light = u_light - p;
         float light_distance = length(to_light);
         vec4 light_direction = to_light / max(light_distance, 1e-5);
-        // Jan's deferred pass lights a primary hit even with the light cut away (his shadow
-        // test then darkens it); his reflection tracer does not.
-        float diffuse = primary || kept(u_light) ? max(dot(lit_normal, light_direction), 0.0) : 0.0;
+        // Jan's deferred pass lights a hit even with the light cut away (his shadow test then
+        // darkens it).
+        float diffuse = max(dot(lit_normal, light_direction), 0.0);
         float visibility = 1.0;
         if (u_shadow_steps > 0 && diffuse > 0.0 && (!on_floor || u_floor_params.w > 0.5))
             visibility = shadow_visibility(p, lit_normal);
         vec3 lit = albedo * (0.18 + 0.82 * diffuse * visibility)
                  / (1.0 + 0.04 * light_distance * light_distance);
+        lit += albedo * u_surface_glow;
         if (primary) {
-            lit += albedo * u_surface_glow;
             g_values = vec4(on_floor ? -1.0 : hit.t, diffuse, visibility, float(hit.steps));
         }
 
