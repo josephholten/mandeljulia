@@ -61,6 +61,32 @@ public:
         if (!error) out = result;
     }
 
+    void point(std::string_view name, Point4& out) {
+        yyjson_val* value = take(name);
+        if (!value) return;
+        const std::string path = join_path(path_, name);
+        if (!expect_array(value, path)) return;
+        Point4 result;
+        for (size_t i = 0; i < 4 && !error; ++i) {
+            yyjson_val* entry = yyjson_arr_get(value, i);
+            const std::string entry_path = std::format("{}[{}]", path, i);
+            if (yyjson_is_num(entry)) {
+                const double x = yyjson_get_num(entry);
+                if (!std::isfinite(x)) return fail(entry_path, "non-finite number");
+                result[i] = Decimal(x); // a hand-written number: the digits it was written with
+            } else if (yyjson_is_str(entry)) {
+                auto decimal = Decimal::parse(yyjson_get_str(entry));
+                if (!decimal)
+                    return fail(entry_path,
+                                std::format("invalid decimal \"{}\"", yyjson_get_str(entry)));
+                result[i] = *decimal;
+            } else {
+                return fail(entry_path, "expected a decimal string or a number");
+            }
+        }
+        if (!error) out = result;
+    }
+
     void columns(std::string_view name, Mat4& out) {
         yyjson_val* value = take(name);
         if (!value) return;
@@ -221,6 +247,12 @@ public:
             std::format("[{}, {}, {}, {}]", quoted(v[0]), quoted(v[1]), quoted(v[2]), quoted(v[3]));
     }
 
+    void point(std::string_view name, const Point4& p) {
+        key(name);
+        out += std::format("[\"{}\", \"{}\", \"{}\", \"{}\"]", p[0].to_string(), p[1].to_string(),
+                           p[2].to_string(), p[3].to_string());
+    }
+
     void columns(std::string_view name, const Mat4& m) {
         key(name);
         out += "[\n";
@@ -287,6 +319,7 @@ public:
         add(name, std::format("{:.10g}", value));
     }
     void coordinates(std::string_view name, const Vec4& v) { add(name, vec4(v, "{:.10g}")); }
+    void point(std::string_view name, const Point4& p) { add(name, vec4(to_vec4(p), "{:.10g}")); }
 
     void columns(std::string_view name, const Mat4& m) {
         for (size_t col = 0; col < 4; ++col)
@@ -326,6 +359,20 @@ private:
 };
 
 } // namespace
+
+long origin_places(double scale) {
+    return std::max(0L, static_cast<long>(std::ceil(-std::log10(scale)))) + 20;
+}
+
+void Frame::move(const Vec4& offset) {
+    origin = add(origin, offset, origin_places(scale));
+}
+
+void Frame::zoom(double factor, double u, double v) {
+    const double shift = scale * (1.0 - factor);
+    scale *= factor;
+    move((shift * u) * axes[0] + (shift * v) * axes[1]);
+}
 
 std::string_view formula_name(Formula formula) {
     return k_formula_names[static_cast<size_t>(formula)];

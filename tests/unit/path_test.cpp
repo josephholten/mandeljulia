@@ -43,15 +43,15 @@ TEST_CASE("paths: zooms are geometric and keep a fixed point on screen") {
     ViewState a;
     ViewState b = a;
     // Zoom by 1e6 about the point p = origin + 0.5 scale axes[0] (half a view height right).
-    const Vec4 p = a.frame.origin + (0.5 * a.frame.scale) * a.frame.axes[0];
+    const Vec4 p = to_vec4(a.frame.origin) + (0.5 * a.frame.scale) * a.frame.axes[0];
     b.frame.scale = a.frame.scale * 1e-6;
-    b.frame.origin = p + (-0.5 * b.frame.scale) * b.frame.axes[0];
+    b.frame.origin = to_point4(p + (-0.5 * b.frame.scale) * b.frame.axes[0]);
     for (double s : {0.0, 0.1, 0.5, 0.77, 1.0}) {
         const ViewState m = interpolate(a, b, b.frame.axes, {}, s);
         CHECK(std::log(m.frame.scale) ==
               doctest::Approx(std::log(a.frame.scale) + s * std::log(1e-6)));
         // p is still half a view height right of the centre.
-        const Vec4 seen = m.frame.origin + (0.5 * m.frame.scale) * m.frame.axes[0];
+        const Vec4 seen = to_vec4(m.frame.origin) + (0.5 * m.frame.scale) * m.frame.axes[0];
         for (int k = 0; k < 4; ++k) CHECK(seen[k] == doctest::Approx(p[k]).epsilon(1e-12));
     }
 }

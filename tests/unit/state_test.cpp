@@ -34,7 +34,7 @@ TEST_CASE("partial files layer on top of the current state") {
 TEST_CASE("coordinates accept decimal strings and numbers") {
     ViewState state;
     REQUIRE(apply_json(state, R"({"frame": {"origin": ["0.25", 0, "-1e-3", 2], "scale": "0.5"}})"));
-    CHECK(state.frame.origin == Vec4{0.25, 0.0, -1e-3, 2.0});
+    CHECK(to_vec4(state.frame.origin) == Vec4{0.25, 0.0, -1e-3, 2.0});
     CHECK(state.frame.scale == 0.5);
 }
 
@@ -82,7 +82,7 @@ TEST_CASE("random states round-trip exactly") {
     std::uniform_real_distribution<double> angle(-3.2, 3.2);
     for (int trial = 0; trial < 200; ++trial) {
         ViewState state;
-        for (double& x : state.frame.origin) x = any(rng) * std::pow(10.0, -trial % 30);
+        for (Decimal& x : state.frame.origin) x = any(rng) * std::pow(10.0, -trial % 30);
         for (int i = 0; i < 4; ++i)
             for (int j = i + 1; j < 4; ++j)
                 state.frame.axes = rotate_local(state.frame.axes, i, j, angle(rng));

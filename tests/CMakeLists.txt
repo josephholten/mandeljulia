@@ -1,5 +1,6 @@
 add_executable(mj_unit_tests
     unit/main.cpp
+    unit/decimal_test.cpp
     unit/formulas_test.cpp
     unit/image_test.cpp
     unit/path_test.cpp

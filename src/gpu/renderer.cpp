@@ -130,7 +130,7 @@ void Renderer::draw(const ViewState& state, int width, int height) {
 
     glUseProgram(program.id());
     // TODO(deep zoom): fp32 absolute coordinates; switch to origin-relative deltas.
-    uniform(loc[u_origin], f.origin);
+    uniform(loc[u_origin], to_vec4(f.origin));
     glUniformMatrix4fv(loc[u_axes], 1, GL_FALSE, axes);
     glUniform1f(loc[u_scale], to_float(f.scale));
     glUniform2f(loc[u_resolution], static_cast<float>(width), static_cast<float>(height));
@@ -140,7 +140,7 @@ void Renderer::draw(const ViewState& state, int width, int height) {
     if (state.slice_dim == 3) {
         const Raymarch& r = state.raymarch;
         const double tan_half_fov = std::tan(0.5 * r.fov * std::numbers::pi / 180.0);
-        uniform(loc[u_eye], f.origin + (-f.scale / tan_half_fov) * f.axes[2]);
+        uniform(loc[u_eye], to_vec4(f.origin) + (-f.scale / tan_half_fov) * f.axes[2]);
         glUniform1f(loc[u_tan_half_fov], to_float(tan_half_fov));
         glUniform1f(loc[u_bailout2], to_float(r.bailout * r.bailout));
         glUniform1f(loc[u_max_distance], to_float(r.max_distance));

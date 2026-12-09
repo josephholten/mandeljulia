@@ -159,7 +159,8 @@ std::pair<double, double> slice_coordinates(SDL_Window* window, float x, float y
 }
 
 Vec4 world_point(const Frame& frame, double u, double v) {
-    return frame.origin + (frame.scale * u) * frame.axes[0] + (frame.scale * v) * frame.axes[1];
+    return to_vec4(frame.origin) + (frame.scale * u) * frame.axes[0] +
+           (frame.scale * v) * frame.axes[1];
 }
 
 // Next to the state file: <stem>-<local date>-<time>.png, carrying the state.
@@ -340,8 +341,8 @@ SDL_AppResult SDL_AppEvent(void* appstate, SDL_Event* event) {
                 break;
             }
             const double world_per_point = 2.0 * frame.scale / h;
-            frame.origin = frame.origin + (-event->motion.xrel * world_per_point) * frame.axes[0] +
-                           (event->motion.yrel * world_per_point) * frame.axes[1];
+            frame.move((-event->motion.xrel * world_per_point) * frame.axes[0] +
+                       (event->motion.yrel * world_per_point) * frame.axes[1]);
         }
         break;
     case SDL_EVENT_MOUSE_WHEEL:
@@ -352,13 +353,10 @@ SDL_AppResult SDL_AppEvent(void* appstate, SDL_Event* event) {
                 frame.scale *= factor;
                 break;
             }
-            // Zoom about the point under the cursor.
+            // Zoom about the point under the cursor: it stays at (u, v) on screen.
             const auto [u, v] =
                 slice_coordinates(app.window, event->wheel.mouse_x, event->wheel.mouse_y);
-            const Vec4 anchor = world_point(frame, u, v);
-            frame.scale *= factor;
-            frame.origin =
-                anchor + (-frame.scale * u) * frame.axes[0] + (-frame.scale * v) * frame.axes[1];
+            frame.zoom(factor, u, v);
         }
         break;
     default:
