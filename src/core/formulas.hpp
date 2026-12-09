@@ -29,8 +29,9 @@ Vec4 pixel_point(const Frame& frame, int width, int height, int x, int y);
 // --- 3D: raymarching the hyperplane spanned by frame axes 0-2 (shader: raymarch3d.frag) ---
 
 struct Ray {
-    Vec4 origin;    // the eye
-    Vec4 direction; // unit length
+    Vec4 origin;              // the eye
+    Vec4 direction;           // unit length
+    double pixel_angle = 0.0; // a pixel's size per unit distance along the ray (0: unknown)
 };
 
 // Jan's perspective camera through the centre of pixel (x, y), y down from the top row. The

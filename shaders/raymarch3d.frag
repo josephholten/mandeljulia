@@ -172,9 +172,11 @@ Hit march(vec4 origin, vec4 direction, float t, float t_end) {
     }
     if (!result.hit) return result;
 
+    // To half a pixel; the escape normal stays at the march's sample (see formulas.cpp).
     if (flag(MJ_FLAG_BISECT) && t_outside >= 0.0 && !hit_escaped) {
         float inside = result.t, outside = t_outside;
-        for (int i = 0; i < 10; ++i) {
+        float half_pixel = u_tan_half_fov / u_resolution.y; // half of 2 tan / height
+        for (int i = 0; i < 10 && inside - outside > half_pixel * inside; ++i) {
             float middle = 0.5 * (inside + outside);
             if (escape_step(origin + middle * direction, u_max_iterations) < 0)
                 inside = middle;
@@ -182,7 +184,6 @@ Hit march(vec4 origin, vec4 direction, float t, float t_end) {
                 outside = middle;
         }
         result.t = inside;
-        t_outside = outside;
     }
 
     vec4 normal;

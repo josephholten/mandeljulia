@@ -77,6 +77,32 @@ Result<Image> render_image(Renderer& renderer, const ViewState& state, int width
     return downsample(image, supersample);
 }
 
+Result<std::vector<double>> time_frames(Renderer& renderer, const ViewState& state, int width,
+                                        int height, int frames, int warmup) {
+    if (auto ok = check_size(width, height); !ok) return std::unexpected(ok.error());
+    Target target(width, height, GL_RGBA8, GL_RGBA, GL_UNSIGNED_BYTE);
+    if (!target.complete()) return std::unexpected(Error{"offscreen framebuffer incomplete"});
+    for (int i = 0; i < warmup; ++i)
+        if (auto ok = draw(renderer, state, width, height); !ok) return std::unexpected(ok.error());
+    glFinish();
+
+    GLuint query = 0;
+    glGenQueries(1, &query);
+    std::vector<double> milliseconds;
+    for (int i = 0; i < frames; ++i) {
+        glBeginQuery(GL_TIME_ELAPSED, query);
+        renderer.draw(state, width, height);
+        glEndQuery(GL_TIME_ELAPSED);
+        GLuint64 nanoseconds = 0;
+        glGetQueryObjectui64v(query, GL_QUERY_RESULT, &nanoseconds); // waits for the GPU
+        milliseconds.push_back(static_cast<double>(nanoseconds) * 1e-6);
+    }
+    glDeleteQueries(1, &query);
+    if (GLenum error = glGetError(); error != GL_NO_ERROR)
+        return std::unexpected(Error{std::format("GL error 0x{:x} while timing", error)});
+    return milliseconds;
+}
+
 Result<std::vector<float>> render_values(Renderer& renderer, const ViewState& state, int width,
                                          int height) {
     if (auto ok = check_size(width, height); !ok) return std::unexpected(ok.error());

@@ -14,6 +14,11 @@ namespace mj {
 Result<Image> render_image(Renderer& renderer, const ViewState& state, int width, int height,
                            int supersample);
 
+// GPU time of each of `frames` draws of `state` at width x height (one sample per pixel),
+// in milliseconds, measured with GL_TIME_ELAPSED queries after `warmup` untimed draws.
+Result<std::vector<double>> time_frames(Renderer& renderer, const ViewState& state, int width,
+                                        int height, int frames, int warmup = 2);
+
 // A RenderOutput::values renderer's output, 4 floats per pixel, rows top to bottom.
 Result<std::vector<float>> render_values(Renderer& renderer, const ViewState& state, int width,
                                          int height);

@@ -67,6 +67,20 @@ works over SSH and in CI:
 ./build/dev/mjrender -o big.png --size 7680x4320 some-screenshot.png   # re-render a view
 ```
 
+### Benchmarks
+
+`mjbench` times scenes on the GPU (median of 10 frames, `GL_TIME_ELAPSED`) and reports the
+work behind each frame (march steps per ray, iterations per pixel). `--set` changes a field
+in every scene, which is how the behaviour flags were compared
+([docs/flags.md](docs/flags.md)):
+
+```sh
+./build/release/mjbench bench/*.json
+./build/release/mjbench --set raymarch.normal=escape bench/3d_*.json
+```
+
+`mjrender` takes the same `--set` options.
+
 ### Tests
 
 `ctest` runs the unit tests and, when the tools are installed, the shader validation

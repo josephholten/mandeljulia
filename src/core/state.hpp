@@ -103,6 +103,10 @@ struct ViewState {
 // on error `state` is left unchanged.
 Result<void> apply_json(ViewState& state, std::string_view json);
 
+// Command-line override "dotted.path=value", e.g. "raymarch.march=distance" or
+// "light.position=[0,1,-2,0]". The value is JSON; a bare word is taken as a string.
+Result<void> apply_setting(ViewState& state, std::string_view setting);
+
 // Full state as JSON, with a stable key order and layout (diff-friendly).
 std::string to_json(const ViewState& state);
 

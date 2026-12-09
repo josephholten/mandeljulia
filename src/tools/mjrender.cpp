@@ -10,6 +10,7 @@
 #include <cstdio>
 #include <filesystem>
 #include <format>
+#include <string>
 #include <string_view>
 #include <vector>
 
@@ -25,12 +26,14 @@ constexpr const char* k_usage = R"(usage: mjrender [options] INPUT...
   --out-dir DIR   where outputs go, named after the inputs (default: current directory)
   --size WxH      image size in pixels (default 1920x1080)
   --ss N          N x N samples per pixel (default 2)
+  --set KEY=VALUE override a state field, e.g. --set raymarch.normal=escape (repeatable)
   --shaders DIR   read shaders from DIR (default: source tree in development builds, else built in)
   -q              only report errors
 )";
 
 struct Options {
     std::vector<std::filesystem::path> inputs;
+    std::vector<std::string> settings;
     std::filesystem::path output, out_dir = ".", shader_dir;
     int width = 1920, height = 1080, supersample = 2;
     bool quiet = false;
@@ -56,6 +59,8 @@ Result<Options> parse(int argc, char** argv) {
             o.out_dir = argv[++i];
         else if (arg == "--shaders" && has_value)
             o.shader_dir = argv[++i];
+        else if (arg == "--set" && has_value)
+            o.settings.emplace_back(argv[++i]);
         else if (arg == "--ss" && has_value) {
             if (!parse_int(argv[++i], o.supersample))
                 return fail("--ss: expected a positive integer");
@@ -122,6 +127,10 @@ int main(int argc, char** argv) {
     for (const auto& input : o.inputs) {
         const auto start = std::chrono::steady_clock::now();
         auto state = load_input(input);
+        for (const auto& setting : o.settings)
+            if (state)
+                if (auto applied = apply_setting(*state, setting); !applied)
+                    state = std::unexpected(applied.error());
         auto image = state ? render_image(renderer, *state, o.width, o.height, o.supersample)
                            : std::unexpected(state.error());
         const auto output = output_path(o, input);

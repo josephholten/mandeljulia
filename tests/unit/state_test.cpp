@@ -112,3 +112,22 @@ TEST_CASE("errors name the offending field") {
     REQUIRE_FALSE(bad);
     CHECK(bad.error().message.starts_with("frame.origin[2]:"));
 }
+
+TEST_CASE("command-line settings") {
+    ViewState state;
+    REQUIRE(apply_setting(state, "raymarch.march=distance")); // bare word: a string
+    CHECK(state.raymarch.march == MarchStep::distance);
+    REQUIRE(apply_setting(state, "iterations=123"));
+    CHECK(state.max_iterations == 123);
+    REQUIRE(apply_setting(state, "raymarch.shadows=false"));
+    CHECK_FALSE(state.raymarch.shadows);
+    REQUIRE(apply_setting(state, "light.position=[\"1\",\"2\",\"3\",\"4\"]"));
+    CHECK(state.light.position == Vec4{1, 2, 3, 4});
+    REQUIRE(apply_setting(state, "frame.scale=0.01"));
+    CHECK(state.frame.scale == 0.01);
+    const ViewState before = state;
+    CHECK_FALSE(apply_setting(state, "raymarch.normals=escape"));
+    CHECK_FALSE(apply_setting(state, "iterations=many"));
+    CHECK_FALSE(apply_setting(state, "no_equals_sign"));
+    CHECK(state == before);
+}

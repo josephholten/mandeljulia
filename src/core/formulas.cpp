@@ -72,7 +72,7 @@ Ray camera_ray(const ViewState& state, int width, int height, int x, int y) {
     const Vec4 eye = f.origin + (-f.scale / tan_half_fov) * f.axes[2];
     const Vec4 direction =
         (sx * tan_half_fov) * f.axes[0] + (sy * tan_half_fov) * f.axes[1] + f.axes[2];
-    return {eye, normalized(direction)};
+    return {eye, normalized(direction), 2.0 * tan_half_fov / height};
 }
 
 int escape_step(const Vec4& p, int limit, double bailout2) {
@@ -188,9 +188,14 @@ RayHit march(const ViewState& state, const Ray& ray) {
     }
     if (!result.hit) return result;
 
+    // Bisect the position down to half a pixel. Every inside test runs all iterations, so
+    // finer is costly and invisible. The normal (escape mode) stays at the march's last
+    // escaping sample: right at the boundary the gradient varies below the pixel scale and
+    // would shade as noise.
     if (r.refine == HitRefine::bisect && t_outside >= 0.0 && !hit_escaped) {
         double inside = result.t, outside = t_outside;
-        for (int i = 0; i < k_bisection_steps; ++i) {
+        for (int i = 0; i < k_bisection_steps && inside - outside > 0.5 * ray.pixel_angle * inside;
+             ++i) {
             const double middle = 0.5 * (inside + outside);
             if (escape_step(ray.origin + middle * ray.direction, iterations, bailout2) < 0)
                 inside = middle;
@@ -198,7 +203,6 @@ RayHit march(const ViewState& state, const Ray& ray) {
                 outside = middle;
         }
         result.t = inside;
-        t_outside = outside;
     }
     result.point = ray.origin + result.t * ray.direction;
 

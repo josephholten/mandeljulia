@@ -362,6 +362,29 @@ Result<void> apply_json(ViewState& state, std::string_view json) {
     return {};
 }
 
+Result<void> apply_setting(ViewState& state, std::string_view setting) {
+    const auto equals = setting.find('=');
+    if (equals == std::string_view::npos || equals == 0)
+        return std::unexpected(Error{std::format("\"{}\": expected key=value", setting)});
+    const std::string_view key = setting.substr(0, equals), value = setting.substr(equals + 1);
+    auto nested = [&](std::string_view json_value) {
+        std::string json(json_value), path(key);
+        for (size_t end = path.size();;) {
+            const size_t dot = path.rfind('.', end - 1);
+            const size_t begin = dot == std::string::npos ? 0 : dot + 1;
+            json = std::format("{{\"{}\": {}}}", path.substr(begin, end - begin), json);
+            if (dot == std::string::npos) break;
+            end = dot;
+        }
+        return json;
+    };
+    if (auto applied = apply_json(state, nested(value)); applied) return applied;
+    // Not valid as JSON (or the wrong type): try it as a string, e.g. march=distance.
+    auto as_string = apply_json(state, nested(std::format("\"{}\"", value)));
+    if (as_string) return as_string;
+    return std::unexpected(Error{std::format("--set {}: {}", setting, as_string.error().message)});
+}
+
 std::string to_json(const ViewState& state) {
     JsonWriter writer(1);
     writer.integer("schema", k_state_schema, 1, k_state_schema);

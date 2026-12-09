@@ -69,6 +69,8 @@ if(MJ_BUILD_TOOLS)
     add_executable(mjrender src/tools/mjrender.cpp)
     target_link_libraries(mjrender PRIVATE mj_headless mj_warnings)
     install(TARGETS mjrender RUNTIME DESTINATION . COMPONENT app)
+    add_executable(mjbench src/tools/mjbench.cpp)
+    target_link_libraries(mjbench PRIVATE mj_headless mj_warnings)
 endif()
 
 # --- app: SDL3 + Dear ImGui viewer --------------------------------------------------------------

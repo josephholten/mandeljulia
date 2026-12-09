@@ -93,13 +93,13 @@ Switching between them keeps the camera, so it is a view mode, not a separate pr
 Each flag has a value `jan`, which reproduces the original, and one or more alternatives. Every flag starts at `jan` so reference images match. We switch a default only after comparing images and benchmarks. Flags are uniforms: uniform branches are coherent and nearly free. A flag becomes a `#define` variant only if measurements say so.
 
 Implemented flags live in the state file under `raymarch` (see `state_fields.hpp`); the
-default is always Jan's behaviour.
+default is always Jan's behaviour. Measured comparisons with images: [docs/flags.md](docs/flags.md).
 
 | Flag | Jan (default) | Alternative | Expected effect |
 |---|---|---|---|
-| `raymarch.march` | `escape_count`: step = max(h, 1/(n + 75)) | `distance`: min(0.9 · DE, cap) and a hit at DE ≤ h | Far fewer steps; draws the DE ≤ h neighbourhood of the set, so thin filaments look fatter and smoother (Jan's DE mode) |
-| `raymarch.refine` | `none`: the hit is the first bounded sample | `bisect`: 10 bisections between the last escaping and the first bounded sample | Removes the step-size banding of the surface at little cost (once per ray) |
-| `raymarch.normal` | `shading_limit`: ∇\|z_N\| at the hit, N = min(iterations, 160) | `escape`: ∇\|z_n\| at the last escaping sample, n its escape count | Jan's hit is *inside*; for points in an attracting basin ∇\|z_N\| has no geometric meaning, and its sign depends on where z_N sits on the cycle. Expect speckle and wrong-way normals to disappear with `escape` |
+| `raymarch.march` | `escape_count`: step = max(h, 1/(n + 75)) | `distance`: min(0.9 · DE, cap) and a hit at DE ≤ h | Measured 2–3× faster, a tenth of the steps; draws the DE ≤ h neighbourhood, so thin filaments show and look fatter. Candidate for the preview while moving |
+| `raymarch.refine` | `none`: the hit is the first bounded sample | `bisect`: bisection to half a pixel between the last escaping and the first bounded sample | Measured: +25–80% (inside tests run all iterations), little visible gain with `normal: escape` |
+| `raymarch.normal` | `shading_limit`: ∇\|z_N\| at the hit, N = min(iterations, 160) | `escape`: ∇\|z_n\| at the last escaping sample, n its escape count | Jan's hit is *inside*; for points in an attracting basin ∇\|z_N\| has no geometric meaning, and its sign depends on where z_N sits on the cycle. Measured: `escape` removes the dark blotches at no cost; recommended default |
 | `raymarch.mid_guard` | on: one extra orbit at the midpoint of steps > max(0.02, 4h) | off | In escape-count mode steps are ≤ 1/75 < 0.02, so it never fires there; in DE mode it costs one orbit per long step. Measure |
 
 Candidates not implemented yet:
