@@ -1,0 +1,78 @@
+#include "app/web.hpp"
+
+#include <cstdlib>
+#include <emscripten.h>
+#include <memory>
+
+namespace mj::web {
+namespace {
+
+// clang-format off
+EM_JS(char*, js_query_parameter, (const char* name), {
+    const value = new URLSearchParams(location.search).get(UTF8ToString(name));
+    return value === null ? 0 : stringToNewUTF8(value);
+});
+
+EM_JS(char*, js_hash, (), {
+    if (location.hash.length < 2) return 0;
+    try { return stringToNewUTF8(decodeURIComponent(location.hash.slice(1))); }
+    catch (e) { return 0; }
+});
+
+EM_JS(void, js_set_link, (const char* json, const char* default_json), {
+    // Keep only what differs from the defaults (arrays compare whole); a link stays short.
+    const diff = (a, b) => {
+        if (typeof a !== 'object' || a === null || Array.isArray(a)) {
+            return JSON.stringify(a) === JSON.stringify(b) ? undefined : a;
+        }
+        const out = {};
+        for (const key of Object.keys(a)) {
+            const d = diff(a[key], b === undefined || b === null ? undefined : b[key]);
+            if (d !== undefined) out[key] = d;
+        }
+        return Object.keys(out).length ? out : undefined;
+    };
+    const state = JSON.parse(UTF8ToString(json));
+    const changed = diff(state, JSON.parse(UTF8ToString(default_json))) || {};
+    changed.schema = state.schema;
+    history.replaceState(null, "", "#" + encodeURIComponent(JSON.stringify(changed)));
+    if (navigator.clipboard) navigator.clipboard.writeText(location.href).catch(() => {});
+});
+
+EM_JS(void, js_download, (const char* path, const char* name, const char* mime), {
+    const data = FS.readFile(UTF8ToString(path));
+    const url = URL.createObjectURL(new Blob([data], {type: UTF8ToString(mime)}));
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = UTF8ToString(name);
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+});
+// clang-format on
+
+std::string take(char* text) {
+    std::unique_ptr<char, decltype(&std::free)> owned(text, &std::free);
+    return text ? std::string(text) : std::string();
+}
+
+} // namespace
+
+std::string query_parameter(const char* name) {
+    return take(js_query_parameter(name));
+}
+
+std::string state_from_link() {
+    return take(js_hash());
+}
+
+void set_link(const std::string& json, const std::string& default_json) {
+    js_set_link(json.c_str(), default_json.c_str());
+}
+
+void download(const std::filesystem::path& file, const char* mime_type) {
+    js_download(file.string().c_str(), file.filename().string().c_str(), mime_type);
+}
+
+} // namespace mj::web

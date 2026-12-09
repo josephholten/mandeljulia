@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MandelJulia</title>
+<meta name="description" content="Slices of the Mandelbrot and Julia sets in C², in 2D and 3D, in the browser.">
+<style>
+  html, body { margin: 0; height: 100%; background: #000; color: #ccc;
+               font: 14px/1.4 system-ui, sans-serif; overflow: hidden; }
+  canvas { display: block; width: 100%; height: 100%; outline: none; }
+  #status { position: fixed; inset: 0; display: flex; align-items: center;
+            justify-content: center; text-align: center; padding: 16px; }
+  #status[hidden] { display: none; }
+</style>
+</head>
+<body>
+<canvas id="canvas" tabindex="-1" oncontextmenu="event.preventDefault()"></canvas>
+<div id="status">loading MandelJulia …</div>
+<script>
+  const status = document.getElementById('status');
+  var Module = {
+    canvas: document.getElementById('canvas'),
+    setStatus: (text) => { status.textContent = text || ''; status.hidden = !text; },
+    onRuntimeInitialized: () => { status.hidden = true; Module.canvas.focus(); },
+    printErr: (text) => console.warn(text),
+  };
+  window.addEventListener('error', () => {
+    status.hidden = false;
+    status.textContent = 'MandelJulia stopped with an error; the browser console has details.';
+  });
+</script>
+{{{ SCRIPT }}}
+</body>
+</html>

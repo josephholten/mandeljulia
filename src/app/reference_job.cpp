@@ -28,17 +28,22 @@ void ReferenceJob::request(const ViewState& state) {
     Job* job = current_.get();
     job->target = state;
     job->started = now();
-    job->thread = std::jthread([job] {
+    auto compute = [job] {
         auto orbit = std::make_shared<ReferenceOrbit>(compute_reference(job->target, &job->cancel));
         job->result = std::move(orbit);
         job->done.store(true, std::memory_order_release);
-    });
+    };
+#ifdef __EMSCRIPTEN__
+    compute(); // no threads on the web; without MPFR an orbit takes milliseconds
+#else
+    job->thread = std::jthread(compute);
+#endif
 }
 
 std::shared_ptr<const ReferenceOrbit> ReferenceJob::take() {
     reap();
     if (!current_ || !current_->done.load(std::memory_order_acquire)) return nullptr;
-    current_->thread.join();
+    if (current_->thread.joinable()) current_->thread.join();
     auto result = std::move(current_->result);
     current_.reset();
     return result->cancelled ? nullptr : result;

@@ -226,6 +226,20 @@ where native can do better goes behind `caps`, so it never sinks to the web's le
 build gets the 2D slice, the basic 3D raymarch, state links and PNG download. Deep zoom and
 Tan Lei come to the web later, if at all.
 
+**Built** (`emcmake cmake --preset web`, deployed by `.github/workflows/pages.yml`): the
+whole viewer, from the same `main.cpp` with a few `__EMSCRIPTEN__` blocks and `app/web.*`
+(EM_JS glue). SDL3 is built from source for Emscripten, the window fills the page
+(`SDL_WINDOW_FILL_DOCUMENT`), GL is WebGL 2 through Emscripten's GLES3 headers (no glad)
+and the shaders are the built-in `es300` copies. `states/`, `paths/` and `docs/tour/` are
+preloaded into MEMFS (`mj.data`, 15 kB); `?state=` / `?path=` pick one, `#{json}` is a
+state link holding only the fields that differ from the defaults. Ctrl+S writes the link
+into the URL, copies it and downloads the file; F12 downloads the PNG; both also have
+overlay buttons, since browsers keep F12 for themselves. Without threads, the reference
+orbit for deep zoom is computed inside `request()` (milliseconds without MPFR, so down to
+~1e-23). On the 780M through Chrome/ANGLE, Jan's 3D view runs at the native frame time
+(16.7 ms vsync-bound) and renders identically. Not yet: parallel shader compile on the web,
+WebGL context loss, touch input, a file picker.
+
 Known issues, and what they force on the design (most also help native):
 
 | Issue | Consequence |

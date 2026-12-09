@@ -46,8 +46,12 @@ if(TARGET mj_mpfr)
 endif()
 
 # --- gpu: GL 4.6 core / GLES 3.0, shader assembly and programs -----------------------------------
-add_library(mj_glad STATIC third_party/glad/src/gl.c)
-target_include_directories(mj_glad SYSTEM PUBLIC third_party/glad/include)
+if(EMSCRIPTEN)
+    add_library(mj_glad INTERFACE) # WebGL2 through Emscripten's GLES3 headers, no loader
+else()
+    add_library(mj_glad STATIC third_party/glad/src/gl.c)
+    target_include_directories(mj_glad SYSTEM PUBLIC third_party/glad/include)
+endif()
 if(CMAKE_SYSTEM_NAME STREQUAL Linux)
     target_sources(mj_glad PRIVATE third_party/glad/src/egl.c) # headless contexts; dlopens libEGL
     target_link_libraries(mj_glad PUBLIC ${CMAKE_DL_LIBS})
@@ -112,6 +116,22 @@ if(MJ_BUILD_APP)
     mj_embed(mj FUNCTION embedded_licenses FILES ${licenses})
     # No console window behind the viewer on Windows; errors go to a message box.
     set_target_properties(mj PROPERTIES WIN32_EXECUTABLE ON)
+
+    if(EMSCRIPTEN)
+        # mj.html, mj.js, mj.wasm and mj.data (example states and paths, read at start).
+        target_sources(mj PRIVATE src/app/web.cpp)
+        set_target_properties(mj PROPERTIES SUFFIX .html)
+        set(web_shell ${PROJECT_SOURCE_DIR}/web/shell.html)
+        set_property(TARGET mj APPEND PROPERTY LINK_DEPENDS ${web_shell})
+        target_link_options(mj PRIVATE
+            -sMIN_WEBGL_VERSION=2 -sMAX_WEBGL_VERSION=2 -sALLOW_MEMORY_GROWTH=1
+            -sDEFAULT_LIBRARY_FUNCS_TO_INCLUDE=$stringToNewUTF8,$UTF8ToString
+            -sEXPORTED_RUNTIME_METHODS=FS
+            "SHELL:--shell-file ${web_shell}"
+            "SHELL:--preload-file ${PROJECT_SOURCE_DIR}/states@/states"
+            "SHELL:--preload-file ${PROJECT_SOURCE_DIR}/paths@/paths"
+            "SHELL:--preload-file ${PROJECT_SOURCE_DIR}/docs/tour@/docs/tour")
+    endif()
 
     # mj is self-contained (shaders and licences built in); the package adds example states.
     #   cmake --install <build dir> --component app --prefix <folder>

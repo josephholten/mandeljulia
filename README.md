@@ -1,5 +1,12 @@
 # Mandeljulia
 
+**[Try it in the browser](https://josephholten.github.io/mandeljulia/)** (WebGL 2).
+
+This project is based on **MandelJulia by Jan ([@TerenceGitH](https://github.com/TerenceGitH))**:
+the idea of exploring the Mandelbrot and Julia sets together as slices of one set in C², the
+3D raymarcher and its rendering ideas are his. `MandelJulia.py` is his original program, with
+its history; `mj` is a C++ rewrite of it by Joseph Holten.
+
 Renderers for the 4D Mandelbrot/Julia set, the set of pairs (z₀, c) whose orbit under
 z ↦ z² + c stays bounded, and for quaternion variants. You view it through 2D and 3D slices.
 
@@ -8,7 +15,7 @@ This repository holds two programs:
 - **`MandelJulia.py`**: Jan's original pygame/OpenGL application with a 3D raymarcher, many
   render modes and a settings window. Run it with `python MandelJulia.py` after
   `pip install -r requirements.txt`.
-- **`mj`**: a C++ rewrite in progress (SDL3, OpenGL 4.6/4.1, WebGL 2 later). It is driven
+- **`mj`**: a C++ rewrite in progress (SDL3, OpenGL 4.6/4.1, WebGL 2 in the browser). It is driven
   by small JSON state files that are hot-reloaded, and it can render headless. See
   [DESIGN.md](DESIGN.md) for its goals and plan.
 
@@ -157,6 +164,23 @@ in `tests/render/scenes/` with its golden image. After an intended visual change
 `MJ_UPDATE_GOLDENS=1 ctest --preset dev -R render`, then look at the new goldens before
 committing them.
 
+### Web
+
+The same viewer runs in the browser on WebGL 2, built with Emscripten (`pacman -S
+emscripten`):
+
+```sh
+emcmake cmake --preset web && cmake --build --preset web
+python -m http.server -d build/web 8000   # then open http://localhost:8000/mj.html
+```
+
+`?state=NAME` and `?path=NAME` open `states/NAME.json` and `paths/NAME.path.json`, which are
+packed into `mj.data`. Ctrl+S (or the overlay's button) puts the view into the URL as a
+link, copies it, and downloads the state file; F12 or the button downloads a PNG. Dropping a
+state, path or PNG onto the page opens it. Deep zoom goes down to about 1e-23 there (no
+MPFR, and the reference orbit is computed between frames). Every push to `main` deploys the
+build to GitHub Pages (`.github/workflows/pages.yml`).
+
 ### Releases
 
 `mj` is a single self-contained file: the shaders and licence texts are compiled in (the zip
@@ -172,3 +196,8 @@ the example states:
 ```sh
 git tag v0.1.0 && git push origin v0.1.0
 ```
+
+## Licence
+
+MIT, see [LICENSE](LICENSE): © Joseph Holten and Jan. Third-party licences are in
+[third_party/licenses](third_party/licenses).

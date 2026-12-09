@@ -29,7 +29,11 @@ struct OverlayInfo {
     bool precision_warning = false;
 };
 
-// Returns true if the user edited `state`.
-bool draw_overlay(ViewState& state, const OverlayInfo& info);
+// What a button asked for (the web build has buttons for what keys do natively).
+enum class OverlayAction { none, save, screenshot };
+
+// Returns true if the user edited `state`. With `action`, shows the buttons and reports a
+// click there.
+bool draw_overlay(ViewState& state, const OverlayInfo& info, OverlayAction* action = nullptr);
 
 } // namespace mj

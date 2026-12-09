@@ -97,6 +97,10 @@ Result<std::vector<double>> time_frames(Renderer& renderer, const ViewState& sta
         if (auto ok = draw(renderer, state, width, height); !ok) return std::unexpected(ok.error());
     glFinish();
 
+#ifdef __EMSCRIPTEN__
+    (void)frames;
+    return std::unexpected(Error{"no GPU timer queries in WebGL"});
+#else
     GLuint query = 0;
     glGenQueries(1, &query);
     std::vector<double> milliseconds;
@@ -112,6 +116,7 @@ Result<std::vector<double>> time_frames(Renderer& renderer, const ViewState& sta
     if (GLenum error = glGetError(); error != GL_NO_ERROR)
         return std::unexpected(Error{std::format("GL error 0x{:x} while timing", error)});
     return milliseconds;
+#endif
 }
 
 Result<std::vector<float>> render_values(Renderer& renderer, const ViewState& state, int width,

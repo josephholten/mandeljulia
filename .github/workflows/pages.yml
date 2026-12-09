@@ -1,0 +1,49 @@
+name: pages
+
+# The web build (Emscripten, WebGL 2) on GitHub Pages: https://josephholten.github.io/mandeljulia/
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  build:
+    # Arch's emscripten package, as on the development machine.
+    runs-on: ubuntu-24.04
+    container: archlinux:latest
+    steps:
+      - name: Install toolchain
+        run: pacman -Syu --noconfirm --needed cmake ninja git python emscripten
+      - uses: actions/checkout@v4
+      - name: Build
+        run: |
+          export PATH=/usr/lib/emscripten:$PATH
+          emcmake cmake --preset web
+          cmake --build --preset web
+      - name: Assemble the site
+        run: |
+          mkdir site
+          cp build/web/mj.html site/index.html
+          cp build/web/mj.js build/web/mj.wasm build/web/mj.data site/
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

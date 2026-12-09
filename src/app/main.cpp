@@ -9,6 +9,10 @@
 // A path file (core/path.hpp) plays; its state file is the one next to it without ".path".
 // Errors and warnings go to stderr as well as to the overlay.
 //
+// The web build (Emscripten, WebGL2) opens ?state=NAME or ?path=NAME from the preloaded
+// states/ and paths/, or a state link (#{json}); Ctrl+S makes such a link and downloads the
+// state file, F12 downloads the screenshot. The overlay has buttons for both.
+//
 // Shaders come from, in order: --shaders DIR; the source tree this binary was built from,
 // if it still exists (development builds, MJ_SOURCE_SHADERS); the copies built into the
 // executable. Only the first two are hot-reloaded.
@@ -24,6 +28,9 @@
 #include "gpu/gl.hpp"
 #include "gpu/offscreen.hpp"
 #include "gpu/renderer.hpp"
+#ifdef __EMSCRIPTEN__
+#include "app/web.hpp"
+#endif
 
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_main.h>
@@ -47,6 +54,9 @@ using namespace mj;
 constexpr double k_zoom_per_wheel_step = 0.85;
 constexpr int k_screenshot_supersample = 2;
 constexpr const char* k_default_state_file = "state.json";
+#ifdef __EMSCRIPTEN__
+constexpr const char* k_web_start_state = "states/jan_default.json";
+#endif
 
 struct App {
     SDL_Window* window = nullptr;
@@ -215,6 +225,11 @@ void save_state(App& app) {
     app.file_state = app.state;
     app.state_error.clear();
     app.conflict = false;
+#ifdef __EMSCRIPTEN__
+    web::set_link(to_json(app.state), to_json(ViewState{}));
+    web::download(app.state_path, "application/json");
+    app.message = "link copied, state downloaded";
+#endif
 }
 
 // Slice coordinates (u, v) of a window position: u right, v up, v in [-1, 1].
@@ -248,6 +263,9 @@ void screenshot(App& app) {
         return report_error(app, std::format("screenshot failed: {}", written.error().message));
     app.message = std::format("saved {}", path.string());
     SDL_Log("%s", app.message.c_str());
+#ifdef __EMSCRIPTEN__
+    web::download(path, "image/png");
+#endif
 }
 
 // A state file becomes the watched file, a path file plays. A PNG from F12 or mjrender only
@@ -323,8 +341,16 @@ void handle_key(App& app, const SDL_KeyboardEvent& key) {
     }
 }
 
-// macOS stops at OpenGL 4.1; everything else gets 4.6.
+// macOS stops at OpenGL 4.1; everything else gets 4.6. The browser gives WebGL2 (ES 3.0).
 bool create_gl_context(App& app, GlslTarget& target) {
+#ifdef __EMSCRIPTEN__
+    SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 3);
+    SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 0);
+    SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_ES);
+    app.gl = SDL_GL_CreateContext(app.window);
+    target = GlslTarget::es300;
+    return app.gl != nullptr;
+#endif
     struct Version {
         int major, minor;
         GlslTarget target;
@@ -364,6 +390,15 @@ SDL_AppResult SDL_AppInit(void** appstate, int argc, char** argv) {
                                  "       mj --export-shaders DIR");
         }
     }
+#ifdef __EMSCRIPTEN__
+    const std::string link = web::state_from_link();
+    if (const std::string path = web::query_parameter("path"); !path.empty())
+        app->state_path = std::format("paths/{}.path.json", path);
+    else if (const std::string state = web::query_parameter("state"); !state.empty())
+        app->state_path = std::format("states/{}.json", state);
+    else
+        app->state_path = link.empty() ? k_web_start_state : k_default_state_file;
+#endif
     if (app->state_path.empty()) app->state_path = k_default_state_file;
     std::filesystem::path open_path_file;
     if (is_path_file(app->state_path)) {
@@ -373,16 +408,26 @@ SDL_AppResult SDL_AppInit(void** appstate, int argc, char** argv) {
 
     if (!SDL_Init(SDL_INIT_VIDEO))
         return fail(nullptr, std::format("SDL_Init: {}", SDL_GetError()));
-    app->window = SDL_CreateWindow(
-        "mj", 1280, 800, SDL_WINDOW_OPENGL | SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY);
+    SDL_WindowFlags window_flags =
+        SDL_WINDOW_OPENGL | SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY;
+#ifdef __EMSCRIPTEN__
+    window_flags |= SDL_WINDOW_FILL_DOCUMENT; // the canvas follows the browser window
+#endif
+    app->window = SDL_CreateWindow("mj", 1280, 800, window_flags);
     if (!app->window) return fail(nullptr, std::format("SDL_CreateWindow: {}", SDL_GetError()));
     GlslTarget target = GlslTarget::gl460;
+#ifdef __EMSCRIPTEN__
+    if (!create_gl_context(*app, target))
+        return fail(app->window,
+                    std::format("This browser does not provide WebGL 2 ({}).", SDL_GetError()));
+#else
     if (!create_gl_context(*app, target) ||
         !gladLoadGL(reinterpret_cast<GLADloadfunc>(SDL_GL_GetProcAddress)))
         return fail(app->window,
                     std::format("This computer's graphics driver does not provide OpenGL 4.1 or "
                                 "newer ({}). Updating the graphics driver usually helps.",
                                 SDL_GetError()));
+#endif
     SDL_GL_SetSwapInterval(1);
     SDL_Log("GL %s, %s", reinterpret_cast<const char*>(glGetString(GL_VERSION)),
             reinterpret_cast<const char*>(glGetString(GL_RENDERER)));
@@ -392,11 +437,22 @@ SDL_AppResult SDL_AppInit(void** appstate, int argc, char** argv) {
     ImGui::GetIO().IniFilename = nullptr; // no hidden state next to the binary
     ImGui::StyleColorsDark();
     ImGui_ImplSDL3_InitForOpenGL(app->window, app->gl);
-    ImGui_ImplOpenGL3_Init(target == GlslTarget::gl410 ? "#version 410 core" : "#version 460 core");
+    ImGui_ImplOpenGL3_Init(target == GlslTarget::es300   ? "#version 300 es"
+                           : target == GlslTarget::gl410 ? "#version 410 core"
+                                                         : "#version 460 core");
 
     app->renderer = std::make_unique<Renderer>(ShaderFiles::find(shader_dir), target);
     SDL_Log("shaders: %s", app->renderer->shader_source().description().c_str());
     load_state(*app);
+#ifdef __EMSCRIPTEN__
+    if (!link.empty()) {
+        ViewState linked;
+        if (auto applied = apply_json(linked, link); applied)
+            app->state = linked; // unsaved: the link is the source, Ctrl+S makes a new one
+        else
+            report_error(*app, "state link: " + applied.error().message);
+    }
+#endif
     watch_files(*app);
     if (!open_path_file.empty()) open_path(*app, open_path_file);
     app->last_frame_ns = SDL_GetTicksNS();
@@ -576,7 +632,14 @@ SDL_AppResult SDL_AppIterate(void* appstate) {
         info.frame_ms = app.frame_ms;
         info.move_speed = app.controls.move_speed;
         precision_status(app, info);
+#ifdef __EMSCRIPTEN__
+        OverlayAction action = OverlayAction::none;
+        draw_overlay(app.state, info, &action);
+        if (action == OverlayAction::save) save_state(app);
+        if (action == OverlayAction::screenshot) screenshot(app);
+#else
         draw_overlay(app.state, info);
+#endif
     }
     ImGui::Render();
     ImGui_ImplOpenGL3_RenderDrawData(ImGui::GetDrawData());

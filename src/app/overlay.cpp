@@ -115,7 +115,10 @@ void section_keys() {
 }
 
 void section_licenses() {
-    if (!ImGui::CollapsingHeader("third-party licences")) return;
+    if (!ImGui::CollapsingHeader("credits and licences")) return;
+    colored(k_dim, "mj by Joseph Holten, based on MandelJulia by Jan "
+                   "(github.com/TerenceGitH): the idea and the rendering are his. "
+                   "MIT licence. Source: github.com/josephholten/mandeljulia. Third-party:");
     for (const EmbeddedFile& license : embedded_licenses()) {
         const std::string name(license.name);
         if (!ImGui::TreeNode(name.c_str())) continue;
@@ -128,7 +131,13 @@ void section_licenses() {
 
 } // namespace
 
-bool draw_overlay(ViewState& state, const OverlayInfo& info) {
+void section_buttons(OverlayAction& action) {
+    if (ImGui::Button("copy link, download state")) action = OverlayAction::save;
+    ImGui::SameLine();
+    if (ImGui::Button("download PNG")) action = OverlayAction::screenshot;
+}
+
+bool draw_overlay(ViewState& state, const OverlayInfo& info, OverlayAction* action) {
     const ImGuiViewport* viewport = ImGui::GetMainViewport();
     ImGui::SetNextWindowPos(
         ImVec2(viewport->WorkPos.x + viewport->WorkSize.x - k_width, viewport->WorkPos.y));
@@ -140,6 +149,7 @@ bool draw_overlay(ViewState& state, const OverlayInfo& info) {
     bool edited = false;
     if (ImGui::Begin("overlay", nullptr, flags)) {
         section_file(info);
+        if (action) section_buttons(*action);
         edited = section_edit(state);
         section_status(info);
         section_keys();
