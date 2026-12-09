@@ -40,6 +40,7 @@
 #include <imgui_impl_sdl3.h>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <format>
 #include <fstream>
@@ -47,6 +48,7 @@
 #include <numbers>
 #include <optional>
 #include <string_view>
+#include <vector>
 
 namespace {
 
@@ -76,6 +78,13 @@ struct App {
     bool conflict = false;
 
     bool overlay_visible = true;
+    TouchPad pad;
+    // Fingers on the view (not on the overlay or a button), in window points.
+    struct Finger {
+        SDL_FingerID id;
+        float x, y;
+    };
+    std::vector<Finger> fingers;
     Uint64 last_frame_ns = 0;
     double frame_ms = 0.0;
     std::string logged_shader_error;
@@ -460,16 +469,81 @@ SDL_AppResult SDL_AppInit(void** appstate, int argc, char** argv) {
     watch_files(*app);
     if (!open_path_file.empty()) open_path(*app, open_path_file);
     app->last_frame_ns = SDL_GetTicksNS();
+    // Phones: the overlay would cover the view; the menu button shows it.
+    if (int w = 0, h = 0; SDL_GetWindowSize(app->window, &w, &h) && w < 700)
+        app->overlay_visible = false;
 
     *appstate = app.release();
     return SDL_APP_CONTINUE;
+}
+
+// A drag by (dx, dy) window points: in 3D an orbit about the focus point unless `pan`, else
+// a pan. The view height at the focus point is 2 scale in 3D as in 2D, so the focus plane
+// follows the pointer.
+void drag_view(App& app, float dx, float dy, bool pan) {
+    Frame& frame = app.state.frame;
+    int w = 1, h = 1;
+    SDL_GetWindowSize(app.window, &w, &h);
+    if (app.state.slice_dim == 3 && !pan) {
+        const double radians_per_point = std::numbers::pi / h; // half a turn per height
+        orbit(frame, dx * radians_per_point, dy * radians_per_point);
+        return;
+    }
+    const double world_per_point = 2.0 * frame.scale / h;
+    frame.move((-dx * world_per_point) * frame.axes[0] + (dy * world_per_point) * frame.axes[1]);
+}
+
+// Zoom by `factor` (< 1: in) about window point (x, y), which stays put; in 3D a dolly
+// towards the focus point.
+void zoom_view(App& app, double factor, float x, float y) {
+    if (app.state.slice_dim == 3) {
+        app.state.frame.scale *= factor;
+        return;
+    }
+    const auto [u, v] = slice_coordinates(app.window, x, y);
+    app.state.frame.zoom(factor, u, v);
+}
+
+// Touch: one finger drags like the left mouse button; two pinch to zoom about their midpoint
+// and pan with it.
+void handle_finger(App& app, const SDL_TouchFingerEvent& finger) {
+    int w = 1, h = 1;
+    SDL_GetWindowSize(app.window, &w, &h);
+    const float x = finger.x * static_cast<float>(w), y = finger.y * static_cast<float>(h);
+    auto& fingers = app.fingers;
+    const auto found = std::ranges::find(fingers, finger.fingerID, &App::Finger::id);
+    if (finger.type == SDL_EVENT_FINGER_DOWN) {
+        if (found == fingers.end() && !ui_contains(x, y))
+            fingers.push_back({finger.fingerID, x, y});
+        return;
+    }
+    if (found == fingers.end()) return;
+    if (finger.type != SDL_EVENT_FINGER_MOTION) {
+        fingers.erase(found);
+        return;
+    }
+    const App::Finger before = *found;
+    found->x = x;
+    found->y = y;
+    if (app.playback && app.playback->running) return; // the path drives the view
+    if (fingers.size() == 1) return drag_view(app, x - before.x, y - before.y, false);
+    const auto index = found - fingers.begin();
+    if (index > 1) return;
+    const App::Finger& other = fingers[1 - index];
+    const auto distance = [&](float ax, float ay) {
+        return std::hypot(ax - other.x, ay - other.y);
+    };
+    const float old_distance = distance(before.x, before.y), new_distance = distance(x, y);
+    if (old_distance < 1.0f || new_distance < 1.0f) return;
+    const float old_mid_x = 0.5f * (before.x + other.x), old_mid_y = 0.5f * (before.y + other.y);
+    zoom_view(app, old_distance / new_distance, old_mid_x, old_mid_y);
+    drag_view(app, 0.5f * (x - before.x), 0.5f * (y - before.y), true);
 }
 
 SDL_AppResult SDL_AppEvent(void* appstate, SDL_Event* event) {
     App& app = *static_cast<App*>(appstate);
     ImGui_ImplSDL3_ProcessEvent(event);
     const ImGuiIO& io = ImGui::GetIO();
-    Frame& frame = app.state.frame;
 
     switch (event->type) {
     case SDL_EVENT_QUIT:
@@ -480,39 +554,25 @@ SDL_AppResult SDL_AppEvent(void* appstate, SDL_Event* event) {
     case SDL_EVENT_DROP_FILE:
         open_dropped(app, event->drop.data);
         break;
+    case SDL_EVENT_FINGER_DOWN:
+    case SDL_EVENT_FINGER_MOTION:
+    case SDL_EVENT_FINGER_UP:
+    case SDL_EVENT_FINGER_CANCELED:
+        handle_finger(app, event->tfinger);
+        break;
     case SDL_EVENT_MOUSE_MOTION:
-        if (!io.WantCaptureMouse &&
+        // Touches come as fingers (above) and also as a mouse, for the overlay only.
+        if (!io.WantCaptureMouse && event->motion.which != SDL_TOUCH_MOUSEID &&
             (event->motion.state & (SDL_BUTTON_LMASK | SDL_BUTTON_MMASK | SDL_BUTTON_RMASK))) {
-            int w = 1, h = 1;
-            SDL_GetWindowSize(app.window, &w, &h);
             const bool shift = SDL_GetModState() & SDL_KMOD_SHIFT;
-            if (app.state.slice_dim == 3 && event->motion.state == SDL_BUTTON_LMASK && !shift) {
-                // Half a turn per window height.
-                const double radians_per_point = std::numbers::pi / h;
-                orbit(frame, event->motion.xrel * radians_per_point,
-                      event->motion.yrel * radians_per_point);
-                break;
-            }
-            // Pan: the view height at the focus point is 2 scale in 3D as in 2D, so the
-            // focus plane follows the mouse.
-            const double world_per_point = 2.0 * frame.scale / h;
-            frame.move((-event->motion.xrel * world_per_point) * frame.axes[0] +
-                       (event->motion.yrel * world_per_point) * frame.axes[1]);
+            drag_view(app, event->motion.xrel, event->motion.yrel,
+                      event->motion.state != SDL_BUTTON_LMASK || shift);
         }
         break;
     case SDL_EVENT_MOUSE_WHEEL:
-        if (!io.WantCaptureMouse) {
-            const double factor =
-                std::pow(k_zoom_per_wheel_step, static_cast<double>(event->wheel.y));
-            if (app.state.slice_dim == 3) { // dolly towards the focus point
-                frame.scale *= factor;
-                break;
-            }
-            // Zoom about the point under the cursor: it stays at (u, v) on screen.
-            const auto [u, v] =
-                slice_coordinates(app.window, event->wheel.mouse_x, event->wheel.mouse_y);
-            frame.zoom(factor, u, v);
-        }
+        if (!io.WantCaptureMouse && event->wheel.which != SDL_TOUCH_MOUSEID)
+            zoom_view(app, std::pow(k_zoom_per_wheel_step, static_cast<double>(event->wheel.y)),
+                      event->wheel.mouse_x, event->wheel.mouse_y);
         break;
     default:
         break;
@@ -570,8 +630,13 @@ SDL_AppResult SDL_AppIterate(void* appstate) {
 
     if (app.playback) advance_playback(app, std::min(dt, 0.1));
     if ((!app.playback || !app.playback->running) && !ImGui::GetIO().WantCaptureKeyboard) {
-        const bool* keys = SDL_GetKeyboardState(nullptr);
-        apply_held_keys(app.state, app.controls, keys, std::min(dt, 0.1));
+        // The keyboard, and the pad's buttons held in the last frame.
+        int count = 0;
+        const bool* keyboard = SDL_GetKeyboardState(&count);
+        std::array<bool, SDL_SCANCODE_COUNT> keys{};
+        std::copy_n(keyboard, std::min<int>(count, SDL_SCANCODE_COUNT), keys.begin());
+        for (const SDL_Scancode held : app.pad.held) keys[held] = true;
+        apply_held_keys(app.state, app.controls, keys.data(), std::min(dt, 0.1));
         // Jan's light grab: while L is held, the light rides in front of the eye; it stays
         // where it is on release.
         if (app.state.slice_dim == 3 && keys[SDL_SCANCODE_L])
@@ -653,6 +718,8 @@ SDL_AppResult SDL_AppIterate(void* appstate) {
         draw_overlay(app.state, info);
 #endif
     }
+    draw_view_buttons(app.overlay_visible, app.pad);
+    for (const SDL_KeyboardEvent& key : app.pad.keys) handle_key(app, key);
     ImGui::Render();
     ImGui_ImplOpenGL3_RenderDrawData(ImGui::GetDrawData());
     SDL_GL_SwapWindow(app.window);

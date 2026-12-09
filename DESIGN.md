@@ -145,6 +145,14 @@ In the viewer (not state, like Jan's own settings window):
   button, which pans in mj). `states/jan_look.json` is his oblique reference view with his
   key light, smooth colouring and +0.5 EV; the web build starts there.
 
+Touch (all platforms, made for the web build on phones): one finger drags like the left
+mouse button, two pinch to zoom about their midpoint and pan with it (SDL finger events; the
+mouse events SDL synthesises from touches only reach the overlay). Two buttons in the top
+left corner toggle the overlay and an on-screen pad whose buttons stand in for the movement
+keys (held), the rotations 1–6 and speed (repeating while held); touches that start on the
+overlay or a button do not move the view. Windows narrower than 700 points start with the
+overlay hidden.
+
 Not yet: materials (metallic, mirror, glass with traced reflections), the floor, the divider,
 ghost mode, projections and lens effects, quaternion formulas.
 

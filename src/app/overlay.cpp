@@ -4,7 +4,9 @@
 #include "core/state_fields.hpp"
 
 #include <imgui.h>
+#include <imgui_internal.h> // ui_contains: the windows of the last frame
 
+#include <algorithm>
 #include <format>
 #include <vector>
 
@@ -12,6 +14,7 @@ namespace mj {
 namespace {
 
 constexpr float k_width = 340.0f;
+constexpr ImVec2 k_view_buttons_size(240.0f, 60.0f); // with their margin, about
 
 const ImVec4 k_red{1.0f, 0.45f, 0.4f, 1.0f};
 const ImVec4 k_yellow{1.0f, 0.85f, 0.35f, 1.0f};
@@ -142,6 +145,7 @@ void section_keys() {
                    "drag/wheel: 2D pan/zoom, 3D orbit/dolly   F11: fullscreen\n"
                    "right/middle/Shift+drag: pan (3D: the focus point moves with it)\n"
                    "L (held, 3D): carry the light in front of the eye\n"
+                   "touch: drag as the mouse; two fingers pinch to zoom and pan\n"
                    "Tab/Enter: overlay   Ctrl+S: save   Ctrl+R: reload   F12: screenshot\n"
                    "drop a .json: open it   drop a PNG from F12/mjrender: its view");
 }
@@ -171,9 +175,13 @@ void section_buttons(OverlayAction& action) {
 
 bool draw_overlay(ViewState& state, const OverlayInfo& info, OverlayAction* action) {
     const ImGuiViewport* viewport = ImGui::GetMainViewport();
+    const float width = std::min(k_width, viewport->WorkSize.x); // phones
+    // Below the view buttons (draw_view_buttons) where it would reach them.
+    const float top =
+        viewport->WorkSize.x - width < k_view_buttons_size.x ? k_view_buttons_size.y : 0.0f;
     ImGui::SetNextWindowPos(
-        ImVec2(viewport->WorkPos.x + viewport->WorkSize.x - k_width, viewport->WorkPos.y));
-    ImGui::SetNextWindowSize(ImVec2(k_width, viewport->WorkSize.y));
+        ImVec2(viewport->WorkPos.x + viewport->WorkSize.x - width, viewport->WorkPos.y + top));
+    ImGui::SetNextWindowSize(ImVec2(width, viewport->WorkSize.y - top));
     ImGui::SetNextWindowBgAlpha(0.8f);
     constexpr ImGuiWindowFlags flags = ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove |
                                        ImGuiWindowFlags_NoSavedSettings |
@@ -190,6 +198,103 @@ bool draw_overlay(ViewState& state, const OverlayInfo& info, OverlayAction* acti
     }
     ImGui::End();
     return edited;
+}
+
+namespace {
+
+// A key press as the viewer's key handler sees it.
+SDL_KeyboardEvent key_event(SDL_Keycode key, SDL_Keymod mod = SDL_KMOD_NONE) {
+    SDL_KeyboardEvent event{};
+    event.type = SDL_EVENT_KEY_DOWN;
+    event.key = key;
+    event.mod = mod;
+    event.down = true;
+    return event;
+}
+
+constexpr ImVec2 k_pad_button(36.0f, 36.0f); // 8 in a row fit a 360-point phone
+
+void pad_contents(TouchPad& pad) {
+    // Held: move along the view's axes 0-3 (A/D, C/Space, S/W, Q/E).
+    struct Move {
+        const char* label;
+        SDL_Scancode key;
+    };
+    constexpr Move moves[] = {
+        {"-x", SDL_SCANCODE_A},     {"+x", SDL_SCANCODE_D}, {"-y", SDL_SCANCODE_C},
+        {"+y", SDL_SCANCODE_SPACE}, {"-z", SDL_SCANCODE_S}, {"+z", SDL_SCANCODE_W},
+        {"-w", SDL_SCANCODE_Q},     {"+w", SDL_SCANCODE_E},
+    };
+    for (const Move& move : moves) {
+        if (&move != moves) ImGui::SameLine();
+        ImGui::Button(move.label, k_pad_button);
+        if (ImGui::IsItemActive()) pad.held.push_back(move.key);
+    }
+    // Repeating while held: rotate in the planes 01 02 03 12 13 23 (keys 1-6, Shift: back).
+    ImGui::PushItemFlag(ImGuiItemFlags_ButtonRepeat, true);
+    constexpr const char* planes[] = {"xy", "xz", "xw", "yz", "yw", "zw"};
+    for (int i = 0; i < 6; ++i) {
+        if (i % 3) ImGui::SameLine();
+        ImGui::PushID(i);
+        for (const bool back : {true, false}) {
+            if (!back) ImGui::SameLine(0.0f, 2.0f);
+            const std::string label = std::format("{}{}", planes[i], back ? "-" : "+");
+            if (ImGui::Button(label.c_str(), ImVec2(k_pad_button.x + 10.0f, k_pad_button.y)))
+                pad.keys.push_back(key_event(SDLK_1 + i, back ? SDL_KMOD_LSHIFT : SDL_KMOD_NONE));
+        }
+        ImGui::PopID();
+    }
+    if (ImGui::Button("slower", ImVec2(0.0f, k_pad_button.y)))
+        pad.keys.push_back(key_event(SDLK_MINUS));
+    ImGui::SameLine();
+    if (ImGui::Button("faster", ImVec2(0.0f, k_pad_button.y)))
+        pad.keys.push_back(key_event(SDLK_PLUS));
+    ImGui::PopItemFlag();
+    ImGui::SameLine();
+    if (ImGui::Button("reset", ImVec2(0.0f, k_pad_button.y))) pad.keys.push_back(key_event(SDLK_R));
+}
+
+} // namespace
+
+void draw_view_buttons(bool& overlay_visible, TouchPad& pad) {
+    constexpr ImGuiWindowFlags flags =
+        ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings |
+        ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_AlwaysAutoResize |
+        ImGuiWindowFlags_NoBringToFrontOnFocus;
+    const ImGuiViewport* viewport = ImGui::GetMainViewport();
+    ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(10.0f, 8.0f));
+    ImGui::SetNextWindowPos(ImVec2(viewport->WorkPos.x + 8.0f, viewport->WorkPos.y + 8.0f));
+    ImGui::SetNextWindowBgAlpha(0.5f);
+    if (ImGui::Begin("view buttons", nullptr, flags)) {
+        // Above the overlay, which covers a phone's whole width.
+        ImGui::BringWindowToDisplayFront(ImGui::GetCurrentWindow());
+        if (ImGui::Button(overlay_visible ? "hide menu" : "menu"))
+            overlay_visible = !overlay_visible;
+        ImGui::SameLine();
+        if (ImGui::Button(pad.visible ? "hide controls" : "controls")) pad.visible = !pad.visible;
+    }
+    ImGui::End();
+    pad.held.clear();
+    pad.keys.clear();
+    if (pad.visible) {
+        ImGui::SetNextWindowPos(
+            ImVec2(viewport->WorkPos.x + 8.0f, viewport->WorkPos.y + viewport->WorkSize.y - 8.0f),
+            ImGuiCond_Always, ImVec2(0.0f, 1.0f));
+        ImGui::SetNextWindowBgAlpha(0.5f);
+        ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(4.0f, 6.0f));
+        if (ImGui::Begin("touch pad", nullptr, flags)) pad_contents(pad);
+        ImGui::End();
+        ImGui::PopStyleVar();
+    }
+    ImGui::PopStyleVar();
+}
+
+bool ui_contains(float x, float y) {
+    const ImGuiContext& context = *ImGui::GetCurrentContext();
+    for (const ImGuiWindow* window : context.Windows)
+        if (window->WasActive && !window->Hidden && window->Rect().Contains(ImVec2(x, y)))
+            return true;
+    return false;
 }
 
 } // namespace mj

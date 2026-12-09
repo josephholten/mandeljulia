@@ -62,7 +62,9 @@ They follow Jan's application where it makes sense. Tab shows the full list on s
 | mouse drag / wheel | 2D: pan / zoom about the cursor; 3D: orbit / dolly about the focus point |
 | right, middle or Shift+drag | pan (3D: moves the focus point in its plane) |
 | L (held, 3D) | carry the light 1.5 in front of the eye (Jan's right-button light) |
-| Tab or Enter | overlay |
+| Tab or Enter, or the *menu* button | overlay |
+| touch: one finger / two fingers | as the left mouse button / pinch to zoom and pan |
+| the *controls* button | on-screen buttons for moving, the six rotations and speed (phones) |
 | F11 | fullscreen |
 | Ctrl+S / Ctrl+R | save to / reload from the state file |
 | F12 | screenshot next to the state file (2×2 supersampled), carrying its state |
@@ -186,7 +188,8 @@ python -m http.server -d build/web 8000   # then open http://localhost:8000/mj.h
 `?state=NAME` and `?path=NAME` open `states/NAME.json` and `paths/NAME.path.json`, which are
 packed into `mj.data`. Ctrl+S (or the overlay's button) puts the view into the URL as a
 link, copies it, and downloads the state file; F12 or the button downloads a PNG. Dropping a
-state, path or PNG onto the page opens it. Deep zoom goes down to about 1e-23 there (no
+state, path or PNG onto the page opens it. On phones the overlay starts hidden; touch
+gestures and the *controls* pad stand in for mouse and keys. Deep zoom goes down to about 1e-23 there (no
 MPFR, and the reference orbit is computed between frames). Every push to `main` deploys the
 build to GitHub Pages (`.github/workflows/pages.yml`).
 

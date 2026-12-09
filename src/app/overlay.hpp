@@ -6,7 +6,10 @@
 
 #include "core/state.hpp"
 
+#include <SDL3/SDL_events.h>
+
 #include <string>
+#include <vector>
 
 namespace mj {
 
@@ -36,5 +39,20 @@ enum class OverlayAction { none, save, screenshot };
 // Returns true if the user edited `state`. With `action`, shows the buttons and reports a
 // click there.
 bool draw_overlay(ViewState& state, const OverlayInfo& info, OverlayAction* action = nullptr);
+
+// On-screen controls for touch screens: buttons standing in for the navigation keys.
+struct TouchPad {
+    bool visible = false;
+    std::vector<SDL_Scancode> held;      // movement buttons held down this frame
+    std::vector<SDL_KeyboardEvent> keys; // other buttons pressed (and repeating) this frame
+};
+
+// The buttons in the top left corner, always shown: the overlay and the pad on or off; then
+// the pad, if it is on.
+void draw_view_buttons(bool& overlay_visible, TouchPad& pad);
+
+// Whether window point (x, y) was on the overlay or a button in the last frame, so that a
+// touch there is not also a drag of the view.
+bool ui_contains(float x, float y);
 
 } // namespace mj
