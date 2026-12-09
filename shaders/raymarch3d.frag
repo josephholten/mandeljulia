@@ -137,13 +137,13 @@ struct Hit {
     int steps;
 };
 
-Hit march(vec4 origin, vec4 direction, float t, float t_end) {
+Hit march(vec4 origin, vec4 direction, float t, float t_end, int max_steps) {
     bool use_distance = flag(MJ_FLAG_DISTANCE);
     Hit result = Hit(false, 0.0, vec4(0.0), 0);
     float t_outside = -1.0; // last sample known to escape
     Orbit hit_orbit;        // the hit sample's orbit, if it escaped (distance hit)
     bool hit_escaped = false;
-    for (int step = 0; step < u_max_steps; ++step) {
+    for (int step = 0; step < max_steps; ++step) {
         if (t > t_end) break;
         result.steps = step + 1;
         vec4 p = origin + t * direction;
@@ -388,29 +388,32 @@ vec3 camera_post(vec3 color, vec2 screen) {
     return color;
 }
 
-void main() {
-    vec2 screen = 2.0 * (gl_FragCoord.xy + u_jitter) / u_resolution - 1.0;
-    screen.x *= u_resolution.x / u_resolution.y;
-    vec4 direction =
-        normalize(u_tan_half_fov * (screen.x * u_axes[0] + screen.y * u_axes[1]) + u_axes[2]);
+// The primary ray's (t or -1 on a miss, diffuse, shadow visibility, march steps), for
+// MJ_OUTPUT_VALUES; shade_ray sets it.
+vec4 g_values = vec4(-1.0, 0.0, 1.0, 0.0);
 
-    vec3 glow = light_glow(u_eye, direction);
+#ifdef MJ_OPTICS
+#include "optics.glsl"
+#else
+// The colour seen along a camera ray, before the camera pipeline.
+vec3 shade_ray(vec4 origin, vec4 direction, vec2 screen) {
+    vec3 glow = light_glow(origin, direction);
     float t_start, t_end;
     Hit hit = Hit(false, 0.0, vec4(0.0), 0);
     float light_t = -1.0;
-    if (clip_to_sphere(u_eye, direction, t_start, t_end)) {
-        hit = march(u_eye, direction, t_start, t_end);
-        light_t = intersect_light(u_eye, direction);
+    if (clip_to_sphere(origin, direction, t_start, t_end)) {
+        hit = march(origin, direction, t_start, t_end, u_max_steps);
+        light_t = intersect_light(origin, direction);
     }
 
     vec3 color;
     float diffuse = 0.0, visibility = 1.0;
     if (light_t >= 0.0 && light_t <= u_max_distance && (!hit.hit || light_t < hit.t)) {
-        color = shade_light(u_eye + light_t * direction);
+        color = shade_light(origin + light_t * direction);
     } else if (!hit.hit) {
         color = background(screen) + glow;
     } else {
-        vec4 p = u_eye + hit.t * direction;
+        vec4 p = origin + hit.t * direction;
         vec3 albedo = surface_color(p, hit.t, hit.normal) + 0.025 * glow;
         vec4 to_light = u_light - p;
         float light_distance = length(to_light);
@@ -420,8 +423,19 @@ void main() {
         color = albedo * (0.18 + 0.82 * diffuse * visibility) * attenuation
               + albedo * u_surface_glow;
     }
+    g_values = vec4(hit.hit ? hit.t : -1.0, diffuse, visibility, float(hit.steps));
+    return color;
+}
+#endif
+
+void main() {
+    vec2 screen = 2.0 * (gl_FragCoord.xy + u_jitter) / u_resolution - 1.0;
+    screen.x *= u_resolution.x / u_resolution.y;
+    vec4 direction =
+        normalize(u_tan_half_fov * (screen.x * u_axes[0] + screen.y * u_axes[1]) + u_axes[2]);
+    vec3 color = shade_ray(u_eye, direction, screen);
 #ifdef MJ_OUTPUT_VALUES
-    frag_color = vec4(hit.hit ? hit.t : -1.0, diffuse, visibility, float(hit.steps));
+    frag_color = g_values;
 #else
     frag_color = vec4(camera_post(color, screen), 1.0);
 #endif

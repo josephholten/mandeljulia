@@ -89,6 +89,14 @@ bool edit_look(ViewState& state) {
         edited = true;
     }
     edited |= combo("tone mapping", state.camera.tone_mapping, k_tone_mapping_names);
+    edited |= combo("material", state.material.mode, k_material_mode_names);
+    edited |= ImGui::Checkbox("floor", &state.floor.enabled);
+    if (state.floor.enabled) {
+        ImGui::SameLine();
+        ImGui::PushItemWidth(100.0f);
+        edited |= combo("##floor mode", state.floor.mode, k_floor_mode_names);
+        ImGui::PopItemWidth();
+    }
     return edited;
 }
 

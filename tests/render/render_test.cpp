@@ -60,6 +60,12 @@ ViewState load(const std::filesystem::path& scene) {
     return *state;
 }
 
+// Scene features the CPU oracle (core/formulas) does not model: the floor hides parts of the
+// fractal from the camera.
+bool modelled_by_cpu(const ViewState& state) {
+    return !state.floor.enabled;
+}
+
 bool updating_goldens() {
     const char* value = std::getenv("MJ_UPDATE_GOLDENS");
     return value && *value && std::string_view(value) != "0";
@@ -207,6 +213,10 @@ TEST_CASE("raymarch values agree with the CPU oracle") {
         CAPTURE(scene.filename());
         const ViewState state = load(scene);
         if (state.slice_dim != 3) continue;
+        if (!modelled_by_cpu(state)) {
+            MESSAGE(scene.filename().string() << ": not modelled by the CPU oracle, skipped");
+            continue;
+        }
         auto values = render_values(renderer, state, w, h);
         REQUIRE_MESSAGE(values, (values ? "" : values.error().message));
 

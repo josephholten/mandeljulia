@@ -30,6 +30,9 @@ constexpr const char* k_uniform_names[] = {
     "u_contrast",      "u_saturation",
     "u_tone_mapping",  "u_vignette",
     "u_jitter",        "u_image",
+    "u_material",      "u_material_params",
+    "u_bounces",       "u_floor_mode",
+    "u_floor_params",  "u_floor_color",
 };
 static_assert(std::size(k_uniform_names) == Renderer::uniform_count);
 
@@ -40,6 +43,22 @@ constexpr double k_band_steps = 4e9;
 // Bits of u_flags in raymarch3d.frag.
 constexpr int k_flag_distance = 1, k_flag_bisect = 2, k_flag_mid_guard = 4,
               k_flag_escape_normal = 8, k_flag_smooth = 16;
+
+// Pixels per GPU submission at most for a 3D view, counting each traced ray of a pixel:
+// ~0.1 s on a Radeon 780M for Jan's default view.
+constexpr double k_band_rays = 4e6;
+
+// Jan's materials and floor need the raymarch3d_optics program.
+bool needs_optics(const ViewState& state) {
+    return state.slice_dim == 3 &&
+           (state.material.mode != MaterialMode::standard || state.floor.enabled);
+}
+
+// Rays per pixel at most, relative to the plain 3D view.
+double rays_per_pixel(const ViewState& state) {
+    if (!needs_optics(state)) return 1.0;
+    return 2.0 + state.material.bounces; // primary, reflections, glass path
+}
 
 float to_float(double x) {
     // Squared bailouts may exceed the float range; keep them finite.
@@ -57,6 +76,7 @@ Renderer::Renderer(ShaderFiles shader_files, GlslTarget target, RenderOutput out
     : shader_source_(std::move(shader_files)), target_(target), output_(output) {
     std::ranges::fill(&locations_[0][0], &locations_[0][0] + std::size(locations_) * uniform_count,
                       -1);
+    for (int i = 0; i < k_program_count; ++i) wanted_[i] = k_programs[i].define == nullptr;
     enable_parallel_shader_compile();
     glGenVertexArrays(1, &empty_vao_); // core profile: drawing needs a bound VAO
     reload_shaders();
@@ -103,27 +123,37 @@ void Renderer::set_reference(std::shared_ptr<const ReferenceOrbit> reference) {
 }
 
 void Renderer::reload_shaders() {
+    assemble_error_.clear();
+    for (int i = 0; i < k_program_count; ++i)
+        if (wanted_[i]) build_program(i);
+}
+
+void Renderer::build_program(int index) {
+    const ProgramSpec& spec = k_programs[index];
     std::vector<std::string> defines;
     if (output_ == RenderOutput::values) defines.push_back("MJ_OUTPUT_VALUES 1");
-    std::vector<ShaderSource> sources;
-    for (const ProgramSpec& spec : k_programs) {
-        auto vertex = assemble_shader(shader_source_, spec.vertex, target_);
-        auto fragment = assemble_shader(shader_source_, spec.fragment, target_, defines);
-        if (!vertex || !fragment) {
-            assemble_error_ = !vertex ? vertex.error().message : fragment.error().message;
-            return;
-        }
-        sources.push_back(std::move(*vertex));
-        sources.push_back(std::move(*fragment));
+    if (spec.define) defines.emplace_back(spec.define);
+    auto vertex = assemble_shader(shader_source_, spec.vertex, target_);
+    auto fragment = assemble_shader(shader_source_, spec.fragment, target_, defines);
+    if (!vertex || !fragment) {
+        assemble_error_ = !vertex ? vertex.error().message : fragment.error().message;
+        return;
     }
-    assemble_error_.clear();
-    shader_files_.clear();
-    for (const ShaderSource& source : sources)
-        for (const auto& file : source.files)
+    for (const ShaderSource* source : {&*vertex, &*fragment})
+        for (const auto& file : source->files)
             if (std::ranges::find(shader_files_, file) == shader_files_.end())
                 shader_files_.push_back(file);
-    for (int i = 0; i < k_program_count; ++i)
-        programs_[i].build(std::move(sources[2 * i]), std::move(sources[2 * i + 1]));
+    programs_[index].build(std::move(*vertex), std::move(*fragment));
+}
+
+void Renderer::request(int index) {
+    if (wanted_[index]) return;
+    wanted_[index] = true;
+    build_program(index);
+}
+
+void Renderer::prepare(const ViewState& state) {
+    if (needs_optics(state)) request(k_optics_program);
 }
 
 void Renderer::poll() {
@@ -187,6 +217,8 @@ void Renderer::draw(const ViewState& state, int width, int height, DrawOptions o
                                 reference_fit(*reference_, state) != ReferenceFit::none;
     int index = state.slice_dim == 3 ? 1 : 0;
     if (with_reference && programs_[2].id()) index = 2;
+    prepare(state);
+    if (needs_optics(state) && programs_[k_optics_program].id()) index = k_optics_program;
     last_mode_ =
         index == 2 ? DrawMode::perturbation : (deep ? DrawMode::no_reference : DrawMode::float32);
     const Program& program = programs_[index];
@@ -245,6 +277,17 @@ void Renderer::draw(const ViewState& state, int width, int height, DrawOptions o
         glUniform1f(loc[u_saturation], to_float(c.saturation));
         glUniform1i(loc[u_tone_mapping], static_cast<int>(c.tone_mapping));
         glUniform1f(loc[u_vignette], to_float(c.vignette));
+        const Material& m = state.material;
+        glUniform1i(loc[u_material], static_cast<int>(m.mode));
+        glUniform4f(loc[u_material_params], to_float(m.roughness), to_float(m.ior),
+                    to_float(m.reflection), to_float(m.transmission));
+        glUniform1i(loc[u_bounces], m.bounces);
+        const Floor& fl = state.floor;
+        glUniform1i(loc[u_floor_mode], fl.enabled ? static_cast<int>(fl.mode) : -1);
+        glUniform4f(loc[u_floor_params], to_float(fl.height), to_float(fl.roughness),
+                    to_float(fl.reflection), fl.shadows ? 1.0f : 0.0f);
+        glUniform3f(loc[u_floor_color], to_float(fl.color[0]), to_float(fl.color[1]),
+                    to_float(fl.color[2]));
     } else {
         glUniform1f(loc[u_bailout2], to_float(state.bailout * state.bailout));
     }
@@ -265,11 +308,11 @@ void Renderer::draw(const ViewState& state, int width, int height, DrawOptions o
     // Drivers reset the GPU when one submission runs for more than a second or two
     // (amdgpu: 2 s), which a deep 2D view with many iterations can take at 4K. So the
     // worst case is split into bands of rows, each flushed as a submission of its own.
-    const double worst_steps = static_cast<double>(state.max_iterations) * width * height;
-    const int bands = state.slice_dim == 2
-                          ? std::clamp(static_cast<int>(std::ceil(worst_steps / k_band_steps)), 1,
-                                       std::max(1, height / 16))
-                          : 1;
+    const double worst = state.slice_dim == 2
+                             ? static_cast<double>(state.max_iterations) * width * height / k_band_steps
+                             : rays_per_pixel(state) * width * height / k_band_rays;
+    const int bands =
+        std::clamp(static_cast<int>(std::ceil(worst)), 1, std::max(1, height / 16));
     if (bands == 1) {
         glDrawArrays(GL_TRIANGLES, 0, 3);
         return;

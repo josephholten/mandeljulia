@@ -135,6 +135,39 @@ struct Camera {
     bool operator==(const Camera&) const = default;
 };
 
+// Jan's materials (MATERIAL_MODE and friends), as his deferred renderer shades them: a
+// Blinn-Phong highlight, Schlick Fresnel from the IOR, and reflections traced against the
+// fractal and the floor, ending in his studio environment. Glass also traces the refracted
+// path through the set. Defaults are his; `standard` is the plain look.
+enum class MaterialMode { standard, metallic, dielectric, glass, mirror };
+
+struct Material {
+    MaterialMode mode = MaterialMode::standard;
+    double roughness = 0.18;   // 0 sharp highlight and environment, 1 broad
+    double ior = 1.46;         // Fresnel f0 = ((ior - 1) / (ior + 1))^2; glass refraction
+    double reflection = 1.7;   // reflection strength, 0..3 (Jan's METALLIC_REFLECTION_STRENGTH)
+    double transmission = 0.78; // glass: less absorption, less reflection inside
+    int bounces = 3;           // reflected rays traced after the primary hit (0: environment)
+
+    bool operator==(const Material&) const = default;
+};
+
+// Jan's optional floor: the hyperplane y = height (x, z, w span it), lit like the surface,
+// with the fractal's shadow on it; metallic and mirror floors reflect the fractal.
+enum class FloorMode { standard, metallic, mirror };
+
+struct Floor {
+    bool enabled = false;
+    double height = -1.15;
+    Color color{0.32, 0.34, 0.38};
+    FloorMode mode = FloorMode::standard;
+    double roughness = 0.32;
+    double reflection = 1.0; // 0..3, as material.reflection
+    bool shadows = true;
+
+    bool operator==(const Floor&) const = default;
+};
+
 struct Light {
     Vec4 position{0.0, 0.0, -1.5, 0.0}; // world coordinates
     double radius = 0.005;              // drawn as a small glowing sphere
@@ -161,6 +194,8 @@ struct ViewState {
     Raymarch raymarch;
     Surface surface;
     Camera camera;
+    Material material;
+    Floor floor;
     Light light;
 
     bool operator==(const ViewState&) const = default;

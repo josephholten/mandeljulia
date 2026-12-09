@@ -59,15 +59,18 @@ struct ProgramSpec {
     const char* name;
     const char* vertex;
     const char* fragment;
+    const char* define = nullptr; // a variant of `fragment`: "NAME value", or none
 };
 
 // The renderer draws ViewState::slice_dim 2 with the first, or the third when deep (see
-// core/perturbation.hpp), and 3 with the second.
+// core/perturbation.hpp), and 3 with the second, or the fifth for Jan's materials and floor
+// (built on first use).
 inline constexpr ProgramSpec k_programs[] = {
     {"slice2d", "fullscreen.vert", "slice2d.frag"},
     {"raymarch3d", "fullscreen.vert", "raymarch3d.frag"},
     {"slice2d_perturb", "fullscreen.vert", "slice2d_perturb.frag"},
     {"present", "fullscreen.vert", "present.frag"}, // Renderer::present
+    {"raymarch3d_optics", "fullscreen.vert", "raymarch3d.frag", "MJ_OPTICS 1"},
 };
 
 // Programs of the command-line tools, which build their own; validated like k_programs.

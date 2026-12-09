@@ -36,8 +36,10 @@ int main(int argc, char** argv) {
         for (const Target& target : targets)
             for (const char* file : {program.vertex, program.fragment}) {
                 const std::filesystem::path path(file);
-                auto source =
-                    mj::assemble_shader(mj::ShaderFiles::directory(root), path, target.target);
+                std::vector<std::string> defines;
+                if (program.define && file == program.fragment) defines.emplace_back(program.define);
+                auto source = mj::assemble_shader(mj::ShaderFiles::directory(root), path,
+                                                  target.target, defines);
                 const std::string label = std::format("{} {} {}", program.name, target.name, file);
                 if (!source) {
                     std::printf("FAIL %s: %s\n", label.c_str(), source.error().message.c_str());
@@ -45,7 +47,7 @@ int main(int argc, char** argv) {
                     continue;
                 }
                 // glslang infers the stage from the extension.
-                const auto assembled = out / std::format("{}.{}{}", path.stem().string(),
+                const auto assembled = out / std::format("{}.{}.{}{}", program.name, path.stem().string(),
                                                          target.name, path.extension().string());
                 std::ofstream(assembled, std::ios::binary) << source->text;
                 const std::string command =

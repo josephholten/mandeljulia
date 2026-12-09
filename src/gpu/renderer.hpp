@@ -40,6 +40,9 @@ public:
     // through error(); the running programs stay in use.
     void reload_shaders();
     void poll();
+    // Start building the programs `state` needs that are built on first use (draw() does
+    // this too, and draws without them until they are ready).
+    void prepare(const ViewState& state);
     // Block until no build is in flight (headless rendering). Returns error().
     std::string wait_for_shaders();
 
@@ -109,16 +112,27 @@ public:
         u_vignette,
         u_jitter,
         u_image,
+        u_material,
+        u_material_params,
+        u_bounces,
+        u_floor_mode,
+        u_floor_params,
+        u_floor_color,
         uniform_count
     };
 
 private:
     static constexpr int k_program_count = std::size(k_programs);
+    static constexpr int k_optics_program = 4;
+
+    void build_program(int index);
+    void request(int index);
 
     ShaderFiles shader_source_;
     GlslTarget target_;
     RenderOutput output_;
     Program programs_[k_program_count];
+    bool wanted_[k_program_count] = {}; // built (or building); variants only once used
     int build_generation_ = 0;
     GLint locations_[k_program_count][uniform_count];
     GLuint empty_vao_ = 0;

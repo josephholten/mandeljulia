@@ -41,6 +41,9 @@ inline constexpr std::string_view k_surface_palette_names[] = {
     "ice",     "icebox",   "normal", "point_distance", "travel_distance"};
 inline constexpr std::string_view k_color_mode_names[] = {"palette", "monochrome"};
 inline constexpr std::string_view k_tone_mapping_names[] = {"off", "reinhard", "aces"};
+inline constexpr std::string_view k_material_mode_names[] = {"standard", "metallic", "dielectric",
+                                                            "glass", "mirror"};
+inline constexpr std::string_view k_floor_mode_names[] = {"standard", "metallic", "mirror"};
 
 template <class Self, class T>
 concept same_or_const = std::same_as<std::remove_const_t<Self>, T>;
@@ -92,6 +95,25 @@ template <class V, same_or_const<Camera> Self> void describe(V& v, Self& c) {
     v.number("vignette", c.vignette, {0.0, 1.0});
 }
 
+template <class V, same_or_const<Material> Self> void describe(V& v, Self& m) {
+    v.enumeration("mode", m.mode, k_material_mode_names);
+    v.number("roughness", m.roughness, {0.0, 1.0});
+    v.number("ior", m.ior, {1.0, 4.0});
+    v.number("reflection", m.reflection, {0.0, 3.0});
+    v.number("transmission", m.transmission, {0.0, 1.0});
+    v.integer("bounces", m.bounces, 0, 8);
+}
+
+template <class V, same_or_const<Floor> Self> void describe(V& v, Self& f) {
+    v.boolean("enabled", f.enabled);
+    v.number("height", f.height, {-1e3, 1e3});
+    v.color("color", f.color);
+    v.enumeration("mode", f.mode, k_floor_mode_names);
+    v.number("roughness", f.roughness, {0.0, 1.0});
+    v.number("reflection", f.reflection, {0.0, 3.0});
+    v.boolean("shadows", f.shadows);
+}
+
 template <class V, same_or_const<Light> Self> void describe(V& v, Self& light) {
     v.coordinates("position", light.position);
     v.number("radius", light.radius, {0.0, 1e3});
@@ -108,6 +130,8 @@ template <class V, same_or_const<ViewState> Self> void describe(V& v, Self& stat
     v.object("raymarch", state.raymarch);
     v.object("surface", state.surface);
     v.object("camera", state.camera);
+    v.object("material", state.material);
+    v.object("floor", state.floor);
     v.object("light", state.light);
 }
 

@@ -43,6 +43,7 @@ Result<void> check_size(int width, int height) {
 }
 
 Result<void> draw(Renderer& renderer, const ViewState& state, int width, int height) {
+    renderer.prepare(state);
     if (std::string error = renderer.wait_for_shaders(); !error.empty())
         return std::unexpected(Error{error});
     prepare_reference(renderer, state);
