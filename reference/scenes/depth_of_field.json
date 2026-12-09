@@ -1,0 +1,44 @@
+{
+  "title": "Depth of field and lens effects",
+  "description": "Close oblique view with DOF, vignette, chromatic aberration and ACES tone mapping.",
+  "settings": {
+    "SMOOTH_ESCAPE_COLORING": true,
+    "CAMERA_DOF_ENABLED": true,
+    "CAMERA_FOCUS_DISTANCE": 1.9,
+    "CAMERA_APERTURE_RADIUS": 0.06,
+    "CAMERA_DOF_SAMPLES": 8,
+    "CAMERA_VIGNETTE": 0.5,
+    "CAMERA_CHROMATIC_ABERRATION": 0.3,
+    "CAMERA_TONE_MAPPING": "ACES-inspired",
+    "CAMERA_EXPOSURE_EV": 0.8
+  },
+  "camera": {
+    "distance": 2.2,
+    "rotations": [
+      [
+        0,
+        2,
+        40
+      ],
+      [
+        1,
+        2,
+        -15
+      ]
+    ],
+    "target": [
+      0.0,
+      0.0,
+      -0.9,
+      0.0
+    ]
+  },
+  "light": {
+    "camera": [
+      0.9,
+      1.2,
+      0.8,
+      0.0
+    ]
+  }
+}

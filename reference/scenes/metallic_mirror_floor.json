@@ -1,0 +1,39 @@
+{
+  "title": "Metallic object over a mirror floor",
+  "description": "Metallic material and floor reflections.",
+  "settings": {
+    "MATERIAL_MODE": "Metallic",
+    "FLOOR_ENABLED": true,
+    "FLOOR_MATERIAL_MODE": "Mirror",
+    "SMOOTH_ESCAPE_COLORING": true
+  },
+  "camera": {
+    "distance": 3.4,
+    "rotations": [
+      [
+        0,
+        2,
+        30
+      ],
+      [
+        1,
+        2,
+        -25
+      ]
+    ],
+    "target": [
+      0.0,
+      0.0,
+      -0.9,
+      0.0
+    ]
+  },
+  "light": {
+    "camera": [
+      0.9,
+      1.2,
+      0.8,
+      0.0
+    ]
+  }
+}

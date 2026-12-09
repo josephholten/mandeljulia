@@ -1,0 +1,44 @@
+{
+  "title": "Quaternion Julia set",
+  "description": "c = -0.2 + 0.36i + 0.48j; 3D slice k = 0, which contains the axis of revolution.",
+  "settings": {
+    "FRACTAL_TYPE": "Quaternion Julia",
+    "QUATERNION_C": [
+      0.36,
+      0.48,
+      0.0,
+      -0.2
+    ],
+    "SMOOTH_ESCAPE_COLORING": true,
+    "PALETTE_STYLE": "Icebox Crystal"
+  },
+  "camera": {
+    "distance": 3.0,
+    "rotations": [
+      [
+        0,
+        2,
+        30
+      ],
+      [
+        1,
+        2,
+        -15
+      ]
+    ],
+    "basis": [
+      "w",
+      "y",
+      "x",
+      "z"
+    ]
+  },
+  "light": {
+    "camera": [
+      0.9,
+      1.2,
+      0.8,
+      0.0
+    ]
+  }
+}

@@ -1,0 +1,44 @@
+{
+  "title": "Quaternion Mandelbrot set",
+  "description": "q^2 + c with q0 = 0: M rotated about the real axis. 3D slice k = 0.",
+  "settings": {
+    "FRACTAL_TYPE": "Quaternion Mandelbrot",
+    "SMOOTH_ESCAPE_COLORING": true,
+    "PALETTE_STYLE": "Electric"
+  },
+  "camera": {
+    "target": [
+      0.0,
+      0.0,
+      0.0,
+      -0.5
+    ],
+    "distance": 3.0,
+    "rotations": [
+      [
+        0,
+        2,
+        35
+      ],
+      [
+        1,
+        2,
+        -20
+      ]
+    ],
+    "basis": [
+      "w",
+      "y",
+      "x",
+      "z"
+    ]
+  },
+  "light": {
+    "camera": [
+      0.9,
+      1.2,
+      0.8,
+      0.0
+    ]
+  }
+}

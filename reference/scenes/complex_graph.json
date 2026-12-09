@@ -1,0 +1,30 @@
+{
+  "title": "Complex function graph",
+  "description": "Graph mode with Jan's default expression log(z)+z^2-x-2y.",
+  "settings": {
+    "OBJECT_MODE": "Complex Function Graph"
+  },
+  "camera": {
+    "distance": 3.4,
+    "rotations": [
+      [
+        0,
+        2,
+        35
+      ],
+      [
+        1,
+        2,
+        -25
+      ]
+    ]
+  },
+  "light": {
+    "camera": [
+      0.9,
+      1.2,
+      0.8,
+      0.0
+    ]
+  }
+}

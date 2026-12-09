@@ -1,0 +1,38 @@
+{
+  "title": "Seahorse valley",
+  "description": "Zoom into M near c = -0.7453 + 0.1127i (view height about 0.05; Jan caps CAMERA_ZOOM at 16, so the camera moves closer), Ghost mode.",
+  "settings": {
+    "DIVIDER_ENABLED": true,
+    "DIVIDER_POINT": [
+      0,
+      0,
+      0,
+      0
+    ],
+    "DIVIDER_NORMAL": [
+      1,
+      0,
+      0,
+      0
+    ],
+    "DIVIDER_KEEP_POSITIVE": true,
+    "COLOR_MODE": "Ghost",
+    "CAMERA_ZOOM": 16.0,
+    "MAX_ITERATION": 1000,
+    "SCREENSHOT_ITERATIONS": 1500
+  },
+  "camera": {
+    "position": [
+      -0.7,
+      0.0,
+      -0.7453,
+      0.1127
+    ],
+    "basis": [
+      "z",
+      "w",
+      "x",
+      "y"
+    ]
+  }
+}

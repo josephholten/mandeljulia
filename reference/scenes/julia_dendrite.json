@@ -1,0 +1,38 @@
+{
+  "title": "Dendrite (c = i, a Misiurewicz point)",
+  "description": "Cut face Re c = 0.0 of the slice Im c = 1.0: the filled Julia set of c = 0.0+1.0i. It has no interior, so Ghost mode is used.",
+  "settings": {
+    "DIVIDER_ENABLED": true,
+    "DIVIDER_POINT": [
+      0,
+      0,
+      0.0,
+      1.0
+    ],
+    "DIVIDER_NORMAL": [
+      0,
+      0,
+      1,
+      0
+    ],
+    "DIVIDER_KEEP_POSITIVE": true,
+    "CAMERA_EXPOSURE_EV": 1.0,
+    "COLOR_MODE": "Ghost"
+  },
+  "camera": {
+    "position": [
+      0.0,
+      0.0,
+      -3.0,
+      1.0
+    ]
+  },
+  "light": {
+    "camera": [
+      0.6,
+      0.8,
+      1.6,
+      0.0
+    ]
+  }
+}

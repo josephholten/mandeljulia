@@ -1,0 +1,38 @@
+{
+  "title": "Basilica",
+  "description": "Cut face Re c = -1.0 of the slice Im c = 0.0: the filled Julia set of c = -1.0+0.0i.",
+  "settings": {
+    "DIVIDER_ENABLED": true,
+    "DIVIDER_POINT": [
+      0,
+      0,
+      -1.0,
+      0.0
+    ],
+    "DIVIDER_NORMAL": [
+      0,
+      0,
+      1,
+      0
+    ],
+    "DIVIDER_KEEP_POSITIVE": true,
+    "PALETTE_STYLE": "4D Normal",
+    "CAMERA_EXPOSURE_EV": 1.0
+  },
+  "camera": {
+    "position": [
+      0.0,
+      0.0,
+      -4.0,
+      0.0
+    ]
+  },
+  "light": {
+    "camera": [
+      0.6,
+      0.8,
+      1.6,
+      0.0
+    ]
+  }
+}

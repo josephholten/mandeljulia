@@ -1,0 +1,31 @@
+{
+  "title": "Multi-object optical scene",
+  "description": "Default sphere, cube and Clifford torus with per-object materials and a floor.",
+  "settings": {
+    "OBJECT_MODE": "Multi-Object Scene",
+    "FLOOR_ENABLED": true
+  },
+  "camera": {
+    "distance": 3.0,
+    "rotations": [
+      [
+        0,
+        2,
+        20
+      ],
+      [
+        1,
+        2,
+        -20
+      ]
+    ]
+  },
+  "light": {
+    "camera": [
+      0.9,
+      1.2,
+      0.8,
+      0.0
+    ]
+  }
+}

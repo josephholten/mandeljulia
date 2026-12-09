@@ -1,0 +1,38 @@
+{
+  "title": "Siegel disk",
+  "description": "Cut face Re c = -0.390541 of the slice Im c = -0.586788: the filled Julia set with a Siegel disk (golden-mean rotation number).",
+  "settings": {
+    "DIVIDER_ENABLED": true,
+    "DIVIDER_POINT": [
+      0,
+      0,
+      -0.390541,
+      -0.586788
+    ],
+    "DIVIDER_NORMAL": [
+      0,
+      0,
+      1,
+      0
+    ],
+    "DIVIDER_KEEP_POSITIVE": true,
+    "PALETTE_STYLE": "4D Normal",
+    "CAMERA_EXPOSURE_EV": 1.0
+  },
+  "camera": {
+    "position": [
+      0.0,
+      0.0,
+      -3.390541,
+      -0.586788
+    ]
+  },
+  "light": {
+    "camera": [
+      0.6,
+      0.8,
+      1.6,
+      0.0
+    ]
+  }
+}

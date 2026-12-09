@@ -1,0 +1,32 @@
+{
+  "title": "Glass 4D Menger sponge",
+  "description": "Test geometry: generalised Menger sponge with glass material.",
+  "settings": {
+    "OBJECT_MODE": "Menger Sponge",
+    "MATERIAL_MODE": "Glass",
+    "FLOOR_ENABLED": true
+  },
+  "camera": {
+    "distance": 3.4,
+    "rotations": [
+      [
+        0,
+        2,
+        35
+      ],
+      [
+        1,
+        2,
+        -25
+      ]
+    ]
+  },
+  "light": {
+    "camera": [
+      0.9,
+      1.2,
+      0.8,
+      0.0
+    ]
+  }
+}

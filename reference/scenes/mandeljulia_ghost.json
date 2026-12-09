@@ -1,0 +1,7 @@
+{
+  "title": "Complex-pair set, Ghost mode",
+  "description": "Startup view with volumetric escape-time accumulation.",
+  "settings": {
+    "COLOR_MODE": "Ghost"
+  }
+}
