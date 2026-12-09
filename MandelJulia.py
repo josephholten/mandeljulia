@@ -26,7 +26,7 @@ quality settings.
 
 from __future__ import annotations
 
-# __version__ = "3.6.14"
+__version__ = "3.6.14"
 
 
 """TODO:
