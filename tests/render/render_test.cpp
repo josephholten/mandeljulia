@@ -63,7 +63,7 @@ ViewState load(const std::filesystem::path& scene) {
 // Scene features the CPU oracle (core/formulas) does not model: the floor hides parts of the
 // fractal from the camera, the divider cuts it.
 bool modelled_by_cpu(const ViewState& state) {
-    return !state.floor.enabled && !state.divider.enabled;
+    return !state.floor.enabled && !state.divider.enabled && state.lens == Lens{};
 }
 
 bool updating_goldens() {

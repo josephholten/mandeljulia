@@ -180,6 +180,27 @@ struct Divider {
     bool operator==(const Divider&) const = default;
 };
 
+// Jan's lens: projections, radial distortion, depth of field and chromatic aberration. His
+// depth of field blurs the finished image by depth; mj traces a thin lens (rays through a
+// disk meet on the focus plane), `samples` per pixel in mjrender and F12, one more per frame
+// while the viewer accumulates. The disk is sized so that the blur circle has Jan's radius,
+// aperture * |d - F| / d * height / 4 pixels at distance d.
+enum class Projection { perspective, orthographic, isometric, oblique, curvilinear, reverse, morph };
+
+struct Lens {
+    Projection projection = Projection::perspective;
+    double morph = 0.0;          // morph: 0 perspective, 1 parallel, 2 reverse
+    double distortion = 0.0;     // < 0 barrel, > 0 pincushion (Jan: -0.25..0.25)
+    bool depth_of_field = false;
+    double focus_distance = 3.0; // from the eye along the view axis
+    double aperture = 0.07;      // blur strength (Jan's aperture radius)
+    int samples = 4;             // lens samples per pixel (offscreen renders)
+    double chromatic_aberration = 0.0; // red/blue shift, a fraction of the image height
+                                       // (Jan: 0..0.006)
+
+    bool operator==(const Lens&) const = default;
+};
+
 struct Light {
     Vec4 position{0.0, 0.0, -1.5, 0.0}; // world coordinates
     double radius = 0.005;              // drawn as a small glowing sphere
@@ -209,6 +230,7 @@ struct ViewState {
     Material material;
     Floor floor;
     Divider divider;
+    Lens lens;
     Light light;
 
     bool operator==(const ViewState&) const = default;

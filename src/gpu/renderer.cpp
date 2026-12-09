@@ -34,6 +34,10 @@ constexpr const char* k_uniform_names[] = {
     "u_bounces",       "u_floor_mode",
     "u_floor_params",  "u_floor_color",
     "u_divider",       "u_divider_offset",
+    "u_projection",    "u_morph",
+    "u_distortion",    "u_aperture",
+    "u_focus_distance", "u_lens",
+    "u_chromatic",     "u_unblocked",
 };
 static_assert(std::size(k_uniform_names) == Renderer::uniform_count);
 
@@ -55,10 +59,23 @@ bool needs_optics(const ViewState& state) {
            (state.material.mode != MaterialMode::standard || state.floor.enabled);
 }
 
-// Rays per pixel at most, relative to the plain 3D view.
+// Jan's lens needs a raymarch3d_lens program.
+bool needs_lens(const ViewState& state) {
+    const Lens& l = state.lens;
+    return state.slice_dim == 3 && (l.projection != Projection::perspective ||
+                                    l.distortion != 0.0 || l.depth_of_field ||
+                                    l.chromatic_aberration > 0.0);
+}
+
+// The 3D program for `state`: k_programs index.
+int raymarch_program(const ViewState& state) {
+    const bool optics = needs_optics(state), lens = needs_lens(state);
+    return optics && lens ? 6 : lens ? 5 : optics ? 4 : 1;
+}
+
+// Rays per pixel at most in one pass, relative to the plain 3D view.
 double rays_per_pixel(const ViewState& state) {
-    if (!needs_optics(state)) return 1.0;
-    return 2.0 + state.material.bounces; // primary, reflections, glass path
+    return needs_optics(state) ? 2.0 + state.material.bounces : 1.0;
 }
 
 float to_float(double x) {
@@ -154,7 +171,7 @@ void Renderer::request(int index) {
 }
 
 void Renderer::prepare(const ViewState& state) {
-    if (needs_optics(state)) request(k_optics_program);
+    if (state.slice_dim == 3) request(raymarch_program(state));
 }
 
 void Renderer::poll() {
@@ -219,7 +236,8 @@ void Renderer::draw(const ViewState& state, int width, int height, DrawOptions o
     int index = state.slice_dim == 3 ? 1 : 0;
     if (with_reference && programs_[2].id()) index = 2;
     prepare(state);
-    if (needs_optics(state) && programs_[k_optics_program].id()) index = k_optics_program;
+    if (state.slice_dim == 3 && programs_[raymarch_program(state)].id())
+        index = raymarch_program(state); // else the plain one while it builds
     last_mode_ =
         index == 2 ? DrawMode::perturbation : (deep ? DrawMode::no_reference : DrawMode::float32);
     const Program& program = programs_[index];
@@ -242,6 +260,9 @@ void Renderer::draw(const ViewState& state, int width, int height, DrawOptions o
     glUniform1i(loc[u_max_iterations], state.max_iterations);
     glUniform2f(loc[u_palette], to_float(state.palette.frequency), to_float(state.palette.phase));
 
+    const int lens_samples = !state.lens.depth_of_field ? 1
+                             : options.lens_count > 0  ? options.lens_count
+                                                       : state.lens.samples;
     if (state.slice_dim == 3) {
         const Raymarch& r = state.raymarch;
         const double tan_half_fov = std::tan(0.5 * r.fov * std::numbers::pi / 180.0);
@@ -274,6 +295,9 @@ void Renderer::draw(const ViewState& state, int width, int height, DrawOptions o
                               : Vec4{0.0, d.keep_positive ? 1.0 : -1.0, 0.0, 0.0};
             uniform(loc[u_divider], n);
             glUniform1f(loc[u_divider_offset], to_float(dot(n, d.point)));
+            const bool light_kept =
+                !d.enabled || dot(n, state.light.position) - dot(n, d.point) >= -1e-5;
+            glUniform1f(loc[u_unblocked], light_kept ? 1.0f : 0.2f);
         }
         uniform(loc[u_light], state.light.position);
         glUniform1f(loc[u_light_radius], to_float(state.light.radius));
@@ -290,6 +314,17 @@ void Renderer::draw(const ViewState& state, int width, int height, DrawOptions o
         glUniform1f(loc[u_saturation], to_float(c.saturation));
         glUniform1i(loc[u_tone_mapping], static_cast<int>(c.tone_mapping));
         glUniform1f(loc[u_vignette], to_float(c.vignette));
+        const Lens& lens = state.lens;
+        glUniform1i(loc[u_projection], static_cast<int>(lens.projection));
+        glUniform1f(loc[u_morph], to_float(lens.morph));
+        glUniform1f(loc[u_distortion], to_float(lens.distortion));
+        // A lens radius of aperture * F * tan(fov / 2) / 2 blurs a point at distance d into a
+        // circle of aperture * |d - F| / d * height / 4 pixels: Jan's blur radius.
+        glUniform1f(loc[u_aperture],
+                    lens.depth_of_field ? to_float(0.5 * lens.aperture * lens.focus_distance *
+                                                   tan_half_fov)
+                                        : 0.0f);
+        glUniform1f(loc[u_focus_distance], to_float(lens.focus_distance));
         const Material& m = state.material;
         glUniform1i(loc[u_material], static_cast<int>(m.mode));
         glUniform4f(loc[u_material_params], to_float(m.roughness), to_float(m.ior),
@@ -326,18 +361,50 @@ void Renderer::draw(const ViewState& state, int width, int height, DrawOptions o
                              : rays_per_pixel(state) * width * height / k_band_rays;
     const int bands =
         std::clamp(static_cast<int>(std::ceil(worst)), 1, std::max(1, height / 16));
-    if (bands == 1) {
-        glDrawArrays(GL_TRIANGLES, 0, 3);
+    auto draw_bands = [&] {
+        if (bands == 1) {
+            glDrawArrays(GL_TRIANGLES, 0, 3);
+            return;
+        }
+        glEnable(GL_SCISSOR_TEST);
+        for (int b = 0; b < bands; ++b) {
+            const int y0 = height * b / bands, y1 = height * (b + 1) / bands;
+            glScissor(0, y0, width, y1 - y0);
+            glDrawArrays(GL_TRIANGLES, 0, 3);
+            glFlush();
+        }
+        glDisable(GL_SCISSOR_TEST);
+    };
+    if (state.slice_dim != 3) {
+        draw_bands();
         return;
     }
-    glEnable(GL_SCISSOR_TEST);
-    for (int b = 0; b < bands; ++b) {
-        const int y0 = height * b / bands, y1 = height * (b + 1) / bands;
-        glScissor(0, y0, width, y1 - y0);
-        glDrawArrays(GL_TRIANGLES, 0, 3);
-        glFlush();
+
+    // Lens samples and the colour channels of chromatic aberration are passes of their own,
+    // so the shader stays as lean as without them: each channel pass writes only its
+    // channel, from a sample shifted by Jan's chromatic_aberration * min(width, height)
+    // pixels (red outwards, blue inwards), and several lens samples blend into a running
+    // mean (the viewer's accumulator instead draws one per frame).
+    const double shift = state.lens.chromatic_aberration * std::min(width, height);
+    const bool single = output_ == RenderOutput::values || index < 5; // no lens program
+    const int passes = shift > 0.0 && !single ? 3 : 1;
+    const int samples = single ? 1 : lens_samples;
+    const int total = options.lens_total > 0 ? options.lens_total : samples;
+    if (samples > 1) {
+        glEnable(GL_BLEND);
+        glBlendFunc(GL_CONSTANT_ALPHA, GL_ONE_MINUS_CONSTANT_ALPHA);
     }
-    glDisable(GL_SCISSOR_TEST);
+    for (int i = 0; i < samples; ++i) {
+        glUniform2i(loc[u_lens], options.lens_first + i, total);
+        if (samples > 1) glBlendColor(0.0f, 0.0f, 0.0f, 1.0f / static_cast<float>(i + 1));
+        for (int pass = 0; pass < passes; ++pass) {
+            glUniform1f(loc[u_chromatic], static_cast<float>((1 - pass) * shift));
+            if (passes > 1) glColorMask(pass == 0, pass == 1, pass == 2, GL_TRUE);
+            draw_bands();
+        }
+    }
+    if (passes > 1) glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+    if (samples > 1) glDisable(GL_BLEND);
 }
 
 } // namespace mj

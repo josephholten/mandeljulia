@@ -35,6 +35,8 @@ uniform float u_contrast;
 uniform float u_saturation;
 uniform int u_tone_mapping;  // 0 off, 1 Reinhard, 2 ACES fit
 uniform float u_vignette;
+uniform float u_unblocked;      // shadow visibility of an unblocked ray: 1, 0.2 if the
+                                // divider cuts the light away
 uniform vec4 u_divider;          // divider: unit normal towards the kept side
 uniform float u_divider_offset;  // kept: dot(p, u_divider) >= u_divider_offset
 
@@ -239,6 +241,10 @@ Hit march(vec4 origin, vec4 direction, float t, float t_end, int max_steps) {
     return result;
 }
 
+// Jan clips shadow rays to the divider's kept side. Hits are kept, so with the light kept
+// too all of the ray is; with the light cut away, his clipped ray ends early: shadowed. So an
+// unblocked ray returns u_unblocked, 0.2 for a cut-away light (a branch on that here slows
+// the march down by a third on radeonsi).
 float shadow_visibility(vec4 point, vec4 normal) {
     const float shadowed = 0.2;
     vec4 to_light = u_light - point;
@@ -247,13 +253,6 @@ float shadow_visibility(vec4 point, vec4 normal) {
     vec4 direction = to_light / light_distance;
     vec4 origin = point + u_shadow_bias * normal;
     float len = max(light_distance - u_shadow_bias, 0.0);
-    if (flag(MJ_FLAG_DIVIDER)) {
-        if (!kept(point) || !kept(u_light)) return shadowed;
-        float start = 0.0;
-        if (!clip_to_divider(origin, direction, start, len)) return 1.0;
-        origin += start * direction;
-        len -= start;
-    }
     int limit = min(u_max_iterations, min(u_shading_iterations, 96));
     bool use_distance = flag(MJ_FLAG_DISTANCE);
     int steps = use_distance ? clamp(u_shadow_steps, 64, 192) : u_shadow_steps;
@@ -272,7 +271,7 @@ float shadow_visibility(vec4 point, vec4 normal) {
             travel += max(base_step, min(0.12, 3.0 / (float(escape) + 75.0)));
         }
     }
-    return 1.0;
+    return u_unblocked;
 }
 
 // --- Jan's look --------------------------------------------------------------------------
@@ -470,15 +469,23 @@ vec3 shade_ray(vec4 origin, vec4 direction, vec2 screen) {
 }
 #endif
 
+#ifdef MJ_LENS
+#include "lens.glsl"
+#endif
+
 void main() {
+#ifdef MJ_LENS
+    vec3 color = lens_color();
+#else
     vec2 screen = 2.0 * (gl_FragCoord.xy + u_jitter) / u_resolution - 1.0;
     screen.x *= u_resolution.x / u_resolution.y;
     vec4 direction =
         normalize(u_tan_half_fov * (screen.x * u_axes[0] + screen.y * u_axes[1]) + u_axes[2]);
-    vec3 color = shade_ray(u_eye, direction, screen);
+    vec3 color = camera_post(shade_ray(u_eye, direction, screen), screen);
+#endif
 #ifdef MJ_OUTPUT_VALUES
     frag_color = g_values;
 #else
-    frag_color = vec4(camera_post(color, screen), 1.0);
+    frag_color = vec4(color, 1.0);
 #endif
 }

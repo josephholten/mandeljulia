@@ -63,14 +63,17 @@ struct ProgramSpec {
 };
 
 // The renderer draws ViewState::slice_dim 2 with the first, or the third when deep (see
-// core/perturbation.hpp), and 3 with the second, or the fifth for Jan's materials and floor
-// (built on first use).
+// core/perturbation.hpp), and 3 with the second, or a variant for Jan's materials and floor
+// (optics), his lens, or both (built on first use).
 inline constexpr ProgramSpec k_programs[] = {
     {"slice2d", "fullscreen.vert", "slice2d.frag"},
     {"raymarch3d", "fullscreen.vert", "raymarch3d.frag"},
     {"slice2d_perturb", "fullscreen.vert", "slice2d_perturb.frag"},
     {"present", "fullscreen.vert", "present.frag"}, // Renderer::present
     {"raymarch3d_optics", "fullscreen.vert", "raymarch3d.frag", "MJ_OPTICS 1"},
+    {"raymarch3d_lens", "fullscreen.vert", "raymarch3d.frag", "MJ_LENS 1"},
+    {"raymarch3d_optics_lens", "fullscreen.vert", "raymarch3d.frag",
+     "MJ_OPTICS 1\n#define MJ_LENS 1"},
 };
 
 // Programs of the command-line tools, which build their own; validated like k_programs.

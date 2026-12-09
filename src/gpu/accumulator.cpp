@@ -71,6 +71,9 @@ bool Accumulator::draw(Renderer& renderer, const ViewState& state, int window_wi
         glBlendColor(0.0f, 0.0f, 0.0f, 1.0f / static_cast<float>(samples_ + 1));
         Renderer::DrawOptions options;
         options.clear = false;
+        options.lens_first = samples_; // depth of field: one lens sample more per frame
+        options.lens_count = 1;
+        options.lens_total = k_max_samples;
         if (samples_ > 0) {
             options.jitter_x = halton(samples_, 2) - 0.5f;
             options.jitter_y = halton(samples_, 3) - 0.5f;

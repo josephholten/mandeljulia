@@ -49,6 +49,9 @@ public:
     struct DrawOptions {
         float jitter_x = 0.0f, jitter_y = 0.0f; // sub-pixel sample offset, pixels
         bool clear = true;                      // false when blending into an accumulation
+        // Depth of field: lens samples first..first+count-1 of total; count 0 takes all of
+        // lens.samples in this draw (offscreen), the viewer takes one per frame.
+        int lens_first = 0, lens_count = 0, lens_total = 0;
     };
     void draw(const ViewState& state, int width, int height, DrawOptions options);
     void draw(const ViewState& state, int width, int height) { draw(state, width, height, {}); }
@@ -120,12 +123,19 @@ public:
         u_floor_color,
         u_divider,
         u_divider_offset,
+        u_projection,
+        u_morph,
+        u_distortion,
+        u_aperture,
+        u_focus_distance,
+        u_lens,
+        u_chromatic,
+        u_unblocked,
         uniform_count
     };
 
 private:
     static constexpr int k_program_count = std::size(k_programs);
-    static constexpr int k_optics_program = 4;
 
     void build_program(int index);
     void request(int index);
