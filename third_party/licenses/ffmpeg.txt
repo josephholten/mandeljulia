@@ -1,0 +1,28 @@
+FFmpeg (https://ffmpeg.org/): libavcodec, libavformat, libavutil and libswscale, used by
+mjrender --video when built with FFmpeg (MJ_FFMPEG).
+
+Most files in FFmpeg are under the GNU Lesser General Public License version 2.1 or later
+(LGPL v2.1+). Some other files have MIT/X11/BSD-style licenses. In combination the
+LGPL v2.1+ applies to FFmpeg. The licence text is in LGPL-2.1.txt.
+
+FFmpeg is free software; you can redistribute it and/or modify it under the terms of the GNU
+Lesser General Public License as published by the Free Software Foundation; either version
+2.1 of the License, or (at your option) any later version. FFmpeg is distributed in the hope
+that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU Lesser General Public
+License for more details.
+
+This software uses code of FFmpeg licensed under the LGPL v2.1.
+
+This software is based in part on the work of the Independent JPEG Group (FFmpeg's
+libavcodec/jfdctfst.c, jfdctint_template.c and jrevdct.c are taken from libjpeg).
+
+On Linux and macOS mjrender links the system's FFmpeg dynamically; its licence is whatever
+that FFmpeg was built with. The Windows build links an LGPL-only FFmpeg (no --enable-gpl,
+no x264 or x265) statically, together with SVT-AV1 (svt-av1.txt) and the NVIDIA and AMD
+encoder headers (nv-codec-headers.txt, amf.txt). mj's complete source code and build
+instructions are published with it, so mjrender can be rebuilt and relinked against a
+modified FFmpeg.
+
+The Windows build takes FFmpeg from vcpkg, at the baseline pinned in mj's vcpkg.json; that
+version's source code can be downloaded from https://ffmpeg.org/download.html.

@@ -322,8 +322,9 @@ Built: perturbation for the 2D slice, on any plane in C², down to a scale of ab
   918 ms (5141 it/px, 30000 limit); reference orbits take 1–10 ms there.
 - **Licence.** MPFR and GMP are LGPL-3.0-or-later (GMP also GPL-2.0). Linux and macOS
   builds link the system's copies dynamically. The Windows build links vcpkg's statically,
-  which the LGPL allows as long as users can relink, as for FFmpeg (see below). Still to do
-  for releases: their licence texts on the overlay's licence page.
+  which the LGPL allows as long as users can relink, as for FFmpeg (see below). Their notices
+  and the LGPL/GPL texts are in `third_party/licenses/`, compiled into the overlay's licence
+  page and installed as `licenses/` in the package.
 
 Next: BLA (bilinear approximation) to skip most iterations, and perturbation for the 3D
 raymarcher, which would work in the same delta coordinates.
@@ -415,8 +416,10 @@ Examples in `paths/`.
   A Linux or macOS build links the system's FFmpeg dynamically, with whatever that has (x264
   included). That is the user's own combination and does not touch mj's licence. Statically
   linking LGPL code into the Windows executable is fine as long as users can relink it: mj's
-  source is public and builds against any libav\*. Still to do for releases: FFmpeg's notice
-  and configure line on the overlay's licence page, as FFmpeg's legal checklist asks.
+  source is public and builds against any libav\*. FFmpeg's notice (with the IJG credit its
+  LICENSE.md asks for), SVT-AV1's, the NVIDIA/AMD headers' and the LGPL 2.1 text are in
+  `third_party/licenses/`, on the licence page and in the package's `licenses/`. Not yet:
+  printing the exact FFmpeg configure line (`avcodec_configuration()`) somewhere.
 - **In the viewer:** K appends the current view as a key, 3 s after the last one, to
   `<state file>.path.json` (or to the open path), creating it if needed. P opens that file
   and plays it in real time at preview quality; P again pauses and resumes. `mj

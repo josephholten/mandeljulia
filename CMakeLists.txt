@@ -117,6 +117,8 @@ if(MJ_BUILD_APP)
     #   cmake --install <build dir> --component app --prefix <folder>
     install(TARGETS mj RUNTIME DESTINATION . COMPONENT app)
     install(DIRECTORY states/ DESTINATION states COMPONENT app)
+    # The overlay shows these; the command-line tools have no page of their own.
+    install(DIRECTORY third_party/licenses/ DESTINATION licenses COMPONENT app)
 endif()
 
 if(MJ_BUILD_TESTS)

@@ -158,7 +158,8 @@ committing them.
 
 ### Releases
 
-`mj` is a single self-contained file: the shaders and licence texts are compiled in. In
+`mj` is a single self-contained file: the shaders and licence texts are compiled in (the zip
+also has the texts in `licenses/`, for `mjrender` and `mjmesh`). In
 development builds it reads the shaders from `shaders/` instead, so edits there are
 hot-reloaded. A packaged build can be edited the same way with
 `mj --export-shaders DIR` and then `mj --shaders DIR`.
