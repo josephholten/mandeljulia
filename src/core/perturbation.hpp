@@ -1,0 +1,99 @@
+#pragma once
+
+// Deep zoom of the 2D slice by perturbation, CPU side: reference orbits in high precision and
+// a double-precision twin of the shader (slice2d_perturb.frag) as its oracle.
+//
+// The slice is a plane in C^2 = {(z0, c)}, so a pixel is p = (z0, c) = R + d with the
+// reference point R = (Z0, C) and the offset d = (dz0, dc). With the reference orbit
+// Z_{n+1} = Z_n^2 + C and z_n = Z_n + delta_n:
+//
+//   delta_0 = dz0,   delta_{n+1} = 2 Z_n delta_n + delta_n^2 + dc.
+//
+// This holds for any two orbits of z -> z^2 + c, whatever their starting points, which is
+// what makes rebasing possible (Zhuoran): the pixel may switch to another reference orbit
+// whenever that gives a smaller delta. Glitches come from the critical point 0, where 2z
+// vanishes: when z_n passes much closer to 0 than Z_n, z_n = Z_n + delta_n cancels and the
+// pixel's own z_n^2 drowns in rounding. Hence the rule, for every plane in C^2:
+//
+//   if |z_n| < |delta_n|, or the current orbit has no next point:
+//       delta <- z_n - W_0 = z_n, and continue along W from index 0,
+//
+// where W is the critical orbit W_0 = 0, W_{k+1} = W_k^2 + C, with the reference's C. In the
+// c-plane through z0 = 0 (the Mandelbrot set), Z0 = 0 and W is the reference orbit itself:
+// this is Zhuoran's rule. Elsewhere (Julia planes, the diagonal, tilted planes) Z0 != 0 and
+// restarting the primary orbit at index 0 would compare z_n with Z0 instead of the critical
+// point, so W is computed alongside it. After a rebase the pixel stays on W.
+//
+// Precision: the reference orbit has to resolve the pixels, about -log2(scale) + 24 bits;
+// double up to 50 bits, double-double up to 100, MPFR beyond (when built with it; otherwise
+// double-double, and the view is reported as deeper than the build supports). The orbit is
+// rounded to the GPU's fp32 afterwards: that is harmless, since Z_n only enters the deltas as
+// a coefficient (relative error) and z_n = Z_n + delta_n is never fed back except at a rebase.
+
+#include "core/formulas.hpp"
+#include "core/state.hpp"
+
+#include <atomic>
+#include <string>
+#include <vector>
+
+namespace mj {
+
+// Below this scale, Precision::automatic switches to perturbation. At 1e-3 a pixel of a
+// 1080-line view spans ~30 fp32 ulps of a coordinate near 1; at 1e-4 it would be 3.
+inline constexpr double k_perturbation_scale = 1e-3;
+
+bool use_perturbation(const ViewState& state);
+
+// Bits the reference orbit needs for a view at `scale`.
+int reference_bits(double scale);
+// The most this build can compute: unlimited with MPFR, double-double's 100 without.
+int supported_bits();
+bool have_mpfr();
+// True if the view needs more precision than this build has (no MPFR).
+bool too_deep_for_build(const ViewState& state);
+
+struct ReferenceOrbit {
+    Point4 point;           // (Z0, C), where the orbits start
+    int bits = 0;           // the precision they were computed with
+    std::string arithmetic; // "double", "double-double", "MPFR 160 bits"
+    int max_iterations = 0;
+    double bailout = 0.0;
+    // Z_0, Z_1, ... (primary, from Z0) then W_0, W_1, ... (critical, from 0), as (re, im).
+    // Each runs to its first point beyond the bailout or to index max_iterations, and has at
+    // least two points. If Z0 = 0 both are the same orbit (critical_offset = 0).
+    std::vector<double> orbit;
+    int primary_length = 0;
+    int critical_offset = 0;
+    int critical_length = 0;
+    double seconds = 0.0; // to compute
+    bool cancelled = false;
+
+    int length() const { return static_cast<int>(orbit.size() / 2); }
+};
+
+// The orbits from `point` for a view at `scale` (which sets the precision). `cancel`, if
+// given, is polled; a cancelled result is marked as such and must not be used.
+ReferenceOrbit compute_reference(const Point4& point, double scale, int max_iterations,
+                                 double bailout, const std::atomic<bool>* cancel = nullptr);
+ReferenceOrbit compute_reference(const ViewState& state, const std::atomic<bool>* cancel = nullptr);
+
+// How well a reference serves a view: `exact` if it is as good as a fresh one (precision,
+// iterations, bailout, and close to the view), `usable` if it gives a correct image anyway,
+// only slower or less precise (the viewer draws with it while computing a new one).
+enum class ReferenceFit { none, usable, exact };
+ReferenceFit reference_fit(const ReferenceOrbit& reference, const ViewState& state);
+// How well compute_reference(target) will fit `state`, without computing it.
+ReferenceFit planned_fit(const ViewState& target, const ViewState& state);
+
+// The pixel at reference.point + delta, iterated by perturbation with the rebasing rule
+// above, in double (deltas down to ~1e-300 need no extra exponent on the CPU). Matches
+// escape_complex_pair's step count and smooth value.
+Escape escape_perturbed(const ReferenceOrbit& reference, const Vec4& delta, int max_iterations,
+                        double bailout);
+
+// Direct iteration of `point` in `bits` of precision (MPFR, or double-double if this build
+// has no MPFR): the slow, unambiguous oracle for deep pixels.
+Escape escape_exact(const Point4& point, int bits, int max_iterations, double bailout);
+
+} // namespace mj

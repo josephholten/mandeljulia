@@ -19,7 +19,7 @@ double seconds_since(Clock::time_point start) {
 }
 
 Vec4 world_point(const Frame& frame, const Vec3& p) {
-    return frame.origin + p[0] * frame.axes[0] + p[1] * frame.axes[1] + p[2] * frame.axes[2];
+    return to_vec4(frame.origin) + p[0] * frame.axes[0] + p[1] * frame.axes[1] + p[2] * frame.axes[2];
 }
 
 // Eight bytes, each 0 or 255, to eight bits (byte i -> bit i): the multiplication gathers the

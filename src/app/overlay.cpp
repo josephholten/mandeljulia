@@ -90,6 +90,10 @@ void section_status(const OverlayInfo& info) {
     ImGui::SeparatorText("status");
     text(info.cursor_valid ? "cursor " + vec4_string(info.cursor) : "cursor -");
     text(std::format("frame  {:.2f} ms   speed {:.3g}", info.frame_ms, info.move_speed));
+    text(info.precision);
+    ImGui::PushStyleColor(ImGuiCol_Text, info.precision_warning ? k_yellow : k_dim);
+    text(info.precision_detail); // one line, clipped, always there
+    ImGui::PopStyleColor();
     if (info.shaders_building)
         colored(k_yellow, "shaders building ...");
     else

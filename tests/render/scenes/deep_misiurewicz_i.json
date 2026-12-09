@@ -1,0 +1,8 @@
+{
+  "schema": 1,
+  "frame": {
+    "origin": ["0", "0", "0", "1"],
+    "scale": "1e-50"
+  },
+  "iterations": 1000
+}

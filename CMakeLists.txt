@@ -30,14 +30,20 @@ endif()
 
 # --- core: pure C++, no GL, no SDL --------------------------------------------------------------
 add_library(mj_core STATIC
+    src/core/decimal.cpp
     src/core/formulas.cpp
     src/core/image.cpp
     src/core/path.cpp
+    src/core/perturbation.cpp
     src/core/so4.cpp
     src/core/state.cpp
 )
 target_include_directories(mj_core PUBLIC src)
 target_link_libraries(mj_core PRIVATE mj_warnings yyjson::yyjson mj_stb)
+if(TARGET mj_mpfr)
+    target_link_libraries(mj_core PRIVATE mj_mpfr)
+    target_compile_definitions(mj_core PRIVATE MJ_HAVE_MPFR)
+endif()
 
 # --- gpu: GL 4.6 core / GLES 3.0, shader assembly and programs -----------------------------------
 add_library(mj_glad STATIC third_party/glad/src/gl.c)
@@ -98,6 +104,7 @@ if(MJ_BUILD_APP)
         src/app/file_watch.cpp
         src/app/main.cpp
         src/app/overlay.cpp
+        src/app/reference_job.cpp
     )
     target_link_libraries(mj PRIVATE mj_gpu mj_imgui SDL3::SDL3 mj_warnings)
 

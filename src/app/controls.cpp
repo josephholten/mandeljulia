@@ -34,9 +34,8 @@ double tan_half_fov(const ViewState& state) {
 void turn_to(ViewState& state, const Mat4& axes) {
     Frame& frame = state.frame;
     const double eye_distance = state.slice_dim == 3 ? frame.scale / tan_half_fov(state) : 0.0;
-    const Vec4 eye = frame.origin + (-eye_distance) * frame.axes[2];
+    frame.move(eye_distance * (axes[2] - frame.axes[2]));
     frame.axes = axes;
-    frame.origin = eye + eye_distance * axes[2];
 }
 
 } // namespace
@@ -47,8 +46,7 @@ void apply_held_keys(ViewState& state, const Controls& controls, const bool* key
     const double step = 2.0 * frame.scale * controls.move_speed * dt;
     for (const Move& move : k_moves) {
         const double direction = (keys[move.plus] ? 1.0 : 0.0) - (keys[move.minus] ? 1.0 : 0.0);
-        if (direction != 0.0)
-            frame.origin = frame.origin + (direction * step) * frame.axes[move.axis];
+        if (direction != 0.0) frame.move((direction * step) * frame.axes[move.axis]);
     }
     const double turn = k_turn_speed * dt;
     if (keys[SDL_SCANCODE_LEFT]) turn_to(state, rotate_local(frame.axes, 0, 2, turn));

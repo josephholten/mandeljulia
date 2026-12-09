@@ -29,7 +29,8 @@ constexpr const char* k_usage = R"(usage: mjbench [options] SCENE...
   --set KEY=VALUE   override a state field in every scene, e.g. --set raymarch.march=distance
                     (repeatable)
   --shaders DIR     read shaders from DIR
-  --csv             one line per scene: name,ms_median,ms_min,mpix_per_s,work,hit_fraction
+  --csv             one line per scene: name,ms_median,ms_min,mpix_per_s,work,hit_fraction,
+                    reference_s (deep 2D scenes: seconds for the reference orbit, else 0)
 )";
 
 struct Options {
@@ -131,8 +132,8 @@ int main(int argc, char** argv) {
         std::printf("%s, %dx%d, %d frames\n", (*context)->description().c_str(), o.width, o.height,
                     o.frames);
         for (const auto& setting : o.settings) std::printf("--set %s\n", setting.c_str());
-        std::printf("%-24s %9s %9s %9s %16s %6s\n", "scene", "median ms", "min ms", "Mpix/s",
-                    "work mean/p95", "hit");
+        std::printf("%-24s %9s %9s %9s %16s %6s  %s\n", "scene", "median ms", "min ms", "Mpix/s",
+                    "work mean/p95", "hit", "reference orbit");
     }
 
     int failures = 0;
@@ -142,6 +143,15 @@ int main(int argc, char** argv) {
             if (state)
                 if (auto applied = apply_setting(*state, setting); !applied)
                     state = std::unexpected(applied.error());
+        double reference_seconds = 0.0;
+        if (state) {
+            if (too_deep_for_build(*state))
+                std::fprintf(stderr, "mjbench: %s: deeper than this build supports (no MPFR)\n",
+                             scene.string().c_str());
+            renderer.set_reference(nullptr); // each scene times its own, fresh reference
+            reference_seconds = prepare_reference(renderer, *state);
+            values.set_reference(renderer.reference());
+        }
         auto times = state ? time_frames(renderer, *state, o.width, o.height, o.frames)
                            : std::unexpected(state.error());
         auto work = times ? measure_work(values, *state, o.width, o.height)
@@ -157,12 +167,18 @@ int main(int argc, char** argv) {
         const double median = sorted[sorted.size() / 2], fastest = sorted.front();
         const double mpix = o.width * double(o.height) / (median * 1e3);
         const std::string name = scene.stem().string();
+        const bool deep = use_perturbation(*state) && renderer.reference();
+        const std::string reference =
+            deep ? std::format("{:.3f} s, {} points, {}", reference_seconds,
+                               renderer.reference()->length(), renderer.reference()->arithmetic)
+                 : "";
         if (o.csv)
-            std::printf("%s,%.3f,%.3f,%.2f,%.2f,%.4f\n", name.c_str(), median, fastest, mpix,
-                        work->mean, work->hit_fraction);
+            std::printf("%s,%.3f,%.3f,%.2f,%.2f,%.4f,%.4f\n", name.c_str(), median, fastest, mpix,
+                        work->mean, work->hit_fraction, reference_seconds);
         else
-            std::printf("%-24s %9.2f %9.2f %9.1f %7.1f/%-8.0f %5.1f%%\n", name.c_str(), median,
-                        fastest, mpix, work->mean, work->p95, 100.0 * work->hit_fraction);
+            std::printf("%-24s %9.2f %9.2f %9.1f %7.1f/%-8.0f %5.1f%%  %s\n", name.c_str(), median,
+                        fastest, mpix, work->mean, work->p95, 100.0 * work->hit_fraction,
+                        reference.c_str());
     }
     return failures == 0 ? 0 : 1;
 }

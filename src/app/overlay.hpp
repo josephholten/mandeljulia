@@ -23,7 +23,10 @@ struct OverlayInfo {
     bool cursor_valid = false;
     double frame_ms = 0.0;
     double move_speed = 0.0;
-    std::string shader_source; // directory or "built in"
+    std::string shader_source;    // directory or "built in"
+    std::string precision;        // one line, e.g. "precision: perturbation, ref 1234 it, 0.4 s"
+    std::string precision_detail; // one line: arithmetic, progress or a warning
+    bool precision_warning = false;
 };
 
 // Returns true if the user edited `state`.

@@ -6,8 +6,9 @@
 //
 // A visitor provides:
 //   number(name, double&, Bounds)           JSON number
-//   coordinate(name, double&, Bounds)       decimal string (arbitrary precision later)
-//   coordinates(name, Vec4&)                four decimal strings
+//   coordinate(name, double&, Bounds)       decimal string, read as a double
+//   coordinates(name, Vec4&)                four decimal strings, read as doubles
+//   point(name, Point4&)                    four decimal strings, kept exactly
 //   columns(name, Mat4&)                    four columns of four numbers
 //   integer(name, int&, int min, int max)
 //   boolean(name, bool&)
@@ -30,6 +31,7 @@ struct Bounds {
 };
 
 inline constexpr std::string_view k_formula_names[] = {"complex_pair"};
+inline constexpr std::string_view k_precision_names[] = {"auto", "float", "perturbation"};
 inline constexpr std::string_view k_march_step_names[] = {"escape_count", "distance"};
 inline constexpr std::string_view k_hit_refine_names[] = {"none", "bisect"};
 inline constexpr std::string_view k_surface_normal_names[] = {"shading_limit", "escape"};
@@ -43,7 +45,7 @@ template <class V, same_or_const<Palette> Self> void describe(V& v, Self& palett
 }
 
 template <class V, same_or_const<Frame> Self> void describe(V& v, Self& frame) {
-    v.coordinates("origin", frame.origin);
+    v.point("origin", frame.origin);
     v.columns("axes", frame.axes);
     v.coordinate("scale", frame.scale, {std::numeric_limits<double>::min(), 1e6});
 }
@@ -75,6 +77,7 @@ template <class V, same_or_const<Light> Self> void describe(V& v, Self& light) {
 template <class V, same_or_const<ViewState> Self> void describe(V& v, Self& state) {
     v.enumeration("formula", state.formula, k_formula_names);
     v.integer("slice", state.slice_dim, 2, 3);
+    v.enumeration("precision", state.precision, k_precision_names);
     v.object("frame", state.frame);
     v.integer("iterations", state.max_iterations, 1, 100'000'000);
     v.number("bailout", state.bailout, {2.0, 1e300});

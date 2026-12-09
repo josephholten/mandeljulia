@@ -1,5 +1,6 @@
 // GPU render tests, run on Mesa llvmpipe (software) so results are reproducible:
 //   - the shader's escape values against the CPU oracle (core/formulas),
+//   - deep scenes (perturbation) against the CPU twin and direct high-precision iteration,
 //   - each scene in scenes/ against its golden image in goldens/.
 // Actual and difference images are written to MJ_RENDER_OUT for inspection (CI uploads them).
 //
@@ -8,6 +9,7 @@
 
 #include "core/formulas.hpp"
 #include "core/image.hpp"
+#include "core/perturbation.hpp"
 #include "gpu/headless.hpp"
 #include "gpu/offscreen.hpp"
 
@@ -119,6 +121,85 @@ TEST_CASE("shader escape values agree with the CPU oracle") {
     }
 }
 
+TEST_CASE("perturbation values agree with the CPU at deep zoom") {
+    Renderer renderer(shaders(), context().target(), RenderOutput::values);
+    constexpr int w = 96, h = 60;
+    int deep_scenes = 0;
+    for (const auto& scene : scenes()) {
+        CAPTURE(scene.filename());
+        const ViewState state = load(scene);
+        if (!use_perturbation(state)) continue;
+        if (too_deep_for_build(state)) {
+            MESSAGE(scene.filename().string() << ": deeper than this build supports, skipped");
+            continue;
+        }
+        ++deep_scenes;
+        auto values = render_values(renderer, state, w, h);
+        REQUIRE_MESSAGE(values, (values ? "" : values.error().message));
+        REQUIRE(renderer.last_draw_mode() == DrawMode::perturbation);
+        const ReferenceOrbit& ref = *renderer.reference();
+
+        // Every pixel against the double-precision twin (same reference, same rebasing), and
+        // every 16th against direct iteration in high precision: fp32 with rescaled deltas
+        // against double, so near the boundary a few escape counts may differ.
+        const Frame& f = state.frame;
+        const Vec4 offset = difference(f.origin, ref.point);
+        int status_mismatch = 0, iteration_mismatch = 0, exact_checked = 0, exact_mismatch = 0;
+        double cpu_iterations = 0.0;
+        std::vector<double> smooth_differences;
+        for (int y = 0; y < h; ++y)
+            for (int x = 0; x < w; ++x) {
+                const float* gpu = &(*values)[4 * (static_cast<size_t>(y) * w + x)];
+                const double u = (2.0 * (x + 0.5) - w) / h, v = (h - 2.0 * (y + 0.5)) / h;
+                const Vec4 slice = (f.scale * u) * f.axes[0] + (f.scale * v) * f.axes[1];
+                const Escape cpu =
+                    escape_perturbed(ref, offset + slice, state.max_iterations, state.bailout);
+                cpu_iterations += cpu.iterations;
+                const bool gpu_escaped = gpu[0] >= 0.0f;
+                if ((x + y * w) % 16 == 0) {
+                    const Escape exact = escape_exact(
+                        add(f.origin, slice, origin_places(f.scale) + 10),
+                        reference_bits(f.scale) + 16, state.max_iterations, state.bailout);
+                    ++exact_checked;
+                    exact_mismatch += exact.escaped != gpu_escaped ||
+                                      (exact.escaped && (exact.iterations != int(gpu[1]) ||
+                                                         std::abs(exact.smooth() - gpu[0]) > 0.01));
+                }
+                if (gpu_escaped != cpu.escaped)
+                    ++status_mismatch;
+                else if (!cpu.escaped)
+                    continue;
+                else if (static_cast<int>(gpu[1]) != cpu.iterations)
+                    ++iteration_mismatch;
+                else
+                    smooth_differences.push_back(std::abs(gpu[0] - cpu.smooth()));
+            }
+        REQUIRE(smooth_differences.size() > 100);
+        std::ranges::sort(smooth_differences);
+        auto percentile = [&](double q) {
+            return smooth_differences[static_cast<size_t>(
+                q * static_cast<double>(smooth_differences.size() - 1))];
+        };
+        const double pixels = w * h;
+        MESSAGE(scene.filename().string()
+                << " (" << ref.arithmetic << ", mean " << cpu_iterations / pixels
+                << " iterations): escape status differs " << status_mismatch
+                << ", step count differs " << iteration_mismatch << ", smooth difference median "
+                << percentile(0.5) << " p95 " << percentile(0.95) << "; against exact iteration "
+                << exact_mismatch << "/" << exact_checked << " differ");
+        CHECK(status_mismatch / pixels < 0.01);
+        // fp32 deltas gain ~2^-24 relative error per step, so after ~10^4 steps the pixel
+        // positions are off by a few hundredths of a pixel: next to a deep minibrot, where
+        // iteration bands are thinner than that, only the shape (escape status) is exact.
+        if (cpu_iterations / pixels > 5000) continue;
+        CHECK(iteration_mismatch / pixels < 0.02);
+        CHECK(percentile(0.5) < 1e-3);
+        CHECK(percentile(0.95) < 0.02);
+        CHECK(exact_mismatch <= exact_checked / 20);
+    }
+    CHECK(deep_scenes > 0);
+}
+
 TEST_CASE("raymarch values agree with the CPU oracle") {
     Renderer renderer(shaders(), context().target(), RenderOutput::values);
     constexpr int w = 96, h = 60;
@@ -180,6 +261,10 @@ TEST_CASE("scenes match their golden images") {
     for (const auto& scene : scenes()) {
         CAPTURE(scene.filename());
         const ViewState state = load(scene);
+        if (too_deep_for_build(state)) {
+            MESSAGE(scene.filename().string() << ": deeper than this build supports, skipped");
+            continue;
+        }
         auto image = render_image(renderer, state, k_width, k_height, k_supersample);
         REQUIRE_MESSAGE(image, (image ? "" : image.error().message));
         const std::string name = scene.stem().string() + ".png";

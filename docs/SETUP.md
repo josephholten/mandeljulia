@@ -68,7 +68,7 @@ macOS 13.3 (Ventura) or newer.
 3. **Install the build tools:**
 
    ```sh
-   brew install cmake ninja sdl3 yyjson doctest git
+   brew install cmake ninja sdl3 yyjson doctest git mpfr
    ```
 
 4. **Get the code and build it:**

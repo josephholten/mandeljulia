@@ -28,7 +28,8 @@ Escape escape_complex_pair(const Vec4& p, int max_iterations, double bailout) {
 Vec4 pixel_point(const Frame& frame, int width, int height, int x, int y) {
     const double u = (2.0 * (x + 0.5) - width) / height;
     const double v = (height - 2.0 * (y + 0.5)) / height;
-    return frame.origin + (frame.scale * u) * frame.axes[0] + (frame.scale * v) * frame.axes[1];
+    return to_vec4(frame.origin) + (frame.scale * u) * frame.axes[0] +
+           (frame.scale * v) * frame.axes[1];
 }
 
 } // namespace mj
@@ -69,7 +70,7 @@ Ray camera_ray(const ViewState& state, int width, int height, int x, int y) {
     // Jan: screen in [-1, 1] vertically, x scaled by the aspect ratio.
     const double sx = (2.0 * (x + 0.5) / width - 1.0) * width / height;
     const double sy = 1.0 - 2.0 * (y + 0.5) / height;
-    const Vec4 eye = f.origin + (-f.scale / tan_half_fov) * f.axes[2];
+    const Vec4 eye = to_vec4(f.origin) + (-f.scale / tan_half_fov) * f.axes[2];
     const Vec4 direction =
         (sx * tan_half_fov) * f.axes[0] + (sy * tan_half_fov) * f.axes[1] + f.axes[2];
     return {eye, normalized(direction), 2.0 * tan_half_fov / height};

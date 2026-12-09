@@ -24,7 +24,7 @@ jobs:
     steps:
       - name: Install toolchain
         run: |
-          pacman -Syu --noconfirm --needed base-devel cmake ninja git clang sdl3 yyjson doctest stb glslang mesa ffmpeg
+          pacman -Syu --noconfirm --needed base-devel cmake ninja git clang sdl3 yyjson doctest stb glslang mesa ffmpeg mpfr
       - uses: actions/checkout@v4
       - name: Configure
         run: |
@@ -47,7 +47,7 @@ jobs:
     container: archlinux:latest
     steps:
       - name: Install toolchain
-        run: pacman -Syu --noconfirm --needed base-devel cmake ninja git clang sdl3 yyjson doctest stb glslang mesa ffmpeg
+        run: pacman -Syu --noconfirm --needed base-devel cmake ninja git clang sdl3 yyjson doctest stb glslang mesa ffmpeg mpfr
       - uses: actions/checkout@v4
       - name: Configure, build, test with ASan + UBSan
         env:
@@ -108,7 +108,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Install tools
-        run: brew install ninja sdl3 glslang yyjson doctest ffmpeg
+        run: brew install ninja sdl3 glslang yyjson doctest ffmpeg mpfr
       - name: Configure, build, test
         run: |
           cmake --preset macos

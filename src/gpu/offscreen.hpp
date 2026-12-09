@@ -10,6 +10,11 @@
 
 namespace mj {
 
+// Give `renderer` a reference orbit that fits `state` exactly if the state is drawn by
+// perturbation, computing it here if needed. Returns the seconds that took (0 if nothing was
+// computed). The functions below call it.
+double prepare_reference(Renderer& renderer, const ViewState& state);
+
 // `state` at width x height, with supersample^2 samples per pixel averaged in linear light.
 Result<Image> render_image(Renderer& renderer, const ViewState& state, int width, int height,
                            int supersample);

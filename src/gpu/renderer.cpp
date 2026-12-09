@@ -21,9 +21,15 @@ constexpr const char* k_uniform_names[] = {
     "u_shadow_steps", "u_shadow_bias",
     "u_detail_scale", "u_surface_glow",
     "u_flags",        "u_light",
-    "u_light_radius",
+    "u_light_radius", "u_scale_exp",
+    "u_offset",       "u_orbit",
+    "u_orbit_shift",  "u_orbit_layout",
 };
 static_assert(std::size(k_uniform_names) == Renderer::uniform_count);
+
+// Iteration steps per GPU submission at most, counting every pixel as iterating to the limit:
+// ~0.1 s on a Radeon 780M, so a GPU ten times slower still stays below the timeouts.
+constexpr double k_band_steps = 4e9;
 
 // Bits of u_flags in raymarch3d.frag.
 constexpr int k_flag_distance = 1, k_flag_bisect = 2, k_flag_mid_guard = 4,
@@ -52,6 +58,42 @@ Renderer::Renderer(ShaderFiles shader_files, GlslTarget target, RenderOutput out
 
 Renderer::~Renderer() {
     if (empty_vao_) glDeleteVertexArrays(1, &empty_vao_);
+    if (orbit_texture_) glDeleteTextures(1, &orbit_texture_);
+}
+
+void Renderer::set_reference(std::shared_ptr<const ReferenceOrbit> reference) {
+    if (reference == reference_) return;
+    reference_ = std::move(reference);
+    orbit_uploaded_ = false;
+    if (!reference_) return;
+    // Rows of 2^shift texels: 1D textures are too short for long orbits.
+    GLint max_size = 2048;
+    glGetIntegerv(GL_MAX_TEXTURE_SIZE, &max_size);
+    orbit_shift_ = 12;
+    while ((1 << orbit_shift_) > max_size) --orbit_shift_;
+    const int width = 1 << orbit_shift_;
+    const int length = reference_->length();
+    const int height = (length + width - 1) / width;
+    if (height > max_size) return; // ~10^8 iterations: drawn in fp32
+    // (re, im, 0) as floats, or (mantissa re, mantissa im, k) for 0 < |Z| < 2^-60, which
+    // floats cannot hold to full precision deep in a minibrot (slice2d_perturb.frag).
+    std::vector<float> texels(4 * static_cast<size_t>(width) * height, 0.0f);
+    for (int i = 0; i < length; ++i) {
+        const double re = reference_->orbit[2 * i], im = reference_->orbit[2 * i + 1];
+        const double magnitude = std::max(std::abs(re), std::abs(im));
+        const int k = magnitude == 0.0 || magnitude >= 0x1p-60 ? 0 : std::ilogb(magnitude);
+        texels[4 * i] = static_cast<float>(std::ldexp(re, -k));
+        texels[4 * i + 1] = static_cast<float>(std::ldexp(im, -k));
+        texels[4 * i + 2] = static_cast<float>(k);
+    }
+    if (!orbit_texture_) glGenTextures(1, &orbit_texture_);
+    glBindTexture(GL_TEXTURE_2D, orbit_texture_);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+    glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA32F, width, height, 0, GL_RGBA, GL_FLOAT, texels.data());
+    glBindTexture(GL_TEXTURE_2D, 0);
+    orbit_uploaded_ = true;
 }
 
 void Renderer::reload_shaders() {
@@ -117,7 +159,13 @@ void Renderer::draw(const ViewState& state, int width, int height) {
     glViewport(0, 0, width, height);
     glClearColor(0.0f, 0.0f, 0.0f, 1.0f);
     glClear(GL_COLOR_BUFFER_BIT);
-    const int index = state.slice_dim == 3 ? 1 : 0;
+    const bool deep = use_perturbation(state);
+    const bool with_reference = deep && reference_ && orbit_uploaded_ &&
+                                reference_fit(*reference_, state) != ReferenceFit::none;
+    int index = state.slice_dim == 3 ? 1 : 0;
+    if (with_reference && programs_[2].id()) index = 2;
+    last_mode_ =
+        index == 2 ? DrawMode::perturbation : (deep ? DrawMode::no_reference : DrawMode::float32);
     const Program& program = programs_[index];
     if (!program.id()) return;
     const GLint* loc = locations_[index];
@@ -130,7 +178,7 @@ void Renderer::draw(const ViewState& state, int width, int height) {
 
     glUseProgram(program.id());
     // TODO(deep zoom): fp32 absolute coordinates; switch to origin-relative deltas.
-    uniform(loc[u_origin], f.origin);
+    uniform(loc[u_origin], to_vec4(f.origin));
     glUniformMatrix4fv(loc[u_axes], 1, GL_FALSE, axes);
     glUniform1f(loc[u_scale], to_float(f.scale));
     glUniform2f(loc[u_resolution], static_cast<float>(width), static_cast<float>(height));
@@ -140,7 +188,7 @@ void Renderer::draw(const ViewState& state, int width, int height) {
     if (state.slice_dim == 3) {
         const Raymarch& r = state.raymarch;
         const double tan_half_fov = std::tan(0.5 * r.fov * std::numbers::pi / 180.0);
-        uniform(loc[u_eye], f.origin + (-f.scale / tan_half_fov) * f.axes[2]);
+        uniform(loc[u_eye], to_vec4(f.origin) + (-f.scale / tan_half_fov) * f.axes[2]);
         glUniform1f(loc[u_tan_half_fov], to_float(tan_half_fov));
         glUniform1f(loc[u_bailout2], to_float(r.bailout * r.bailout));
         glUniform1f(loc[u_max_distance], to_float(r.max_distance));
@@ -162,8 +210,40 @@ void Renderer::draw(const ViewState& state, int width, int height) {
     } else {
         glUniform1f(loc[u_bailout2], to_float(state.bailout * state.bailout));
     }
+    if (index == 2) {
+        int exponent = 0;
+        const double mantissa = 2.0 * std::frexp(f.scale, &exponent); // in [1, 2)
+        glUniform1f(loc[u_scale], static_cast<float>(mantissa));
+        glUniform1i(loc[u_scale_exp], exponent - 1);
+        uniform(loc[u_offset], (1.0 / f.scale) * difference(f.origin, reference_->point));
+        glActiveTexture(GL_TEXTURE0);
+        glBindTexture(GL_TEXTURE_2D, orbit_texture_);
+        glUniform1i(loc[u_orbit], 0);
+        glUniform1i(loc[u_orbit_shift], orbit_shift_);
+        glUniform3i(loc[u_orbit_layout], reference_->primary_length, reference_->critical_offset,
+                    reference_->critical_length);
+    }
     glBindVertexArray(empty_vao_);
-    glDrawArrays(GL_TRIANGLES, 0, 3);
+    // Drivers reset the GPU when one submission runs for more than a second or two
+    // (amdgpu: 2 s), which a deep 2D view with many iterations can take at 4K. So the
+    // worst case is split into bands of rows, each flushed as a submission of its own.
+    const double worst_steps = static_cast<double>(state.max_iterations) * width * height;
+    const int bands = state.slice_dim == 2
+                          ? std::clamp(static_cast<int>(std::ceil(worst_steps / k_band_steps)), 1,
+                                       std::max(1, height / 16))
+                          : 1;
+    if (bands == 1) {
+        glDrawArrays(GL_TRIANGLES, 0, 3);
+        return;
+    }
+    glEnable(GL_SCISSOR_TEST);
+    for (int b = 0; b < bands; ++b) {
+        const int y0 = height * b / bands, y1 = height * (b + 1) / bands;
+        glScissor(0, y0, width, y1 - y0);
+        glDrawArrays(GL_TRIANGLES, 0, 3);
+        glFlush();
+    }
+    glDisable(GL_SCISSOR_TEST);
 }
 
 } // namespace mj

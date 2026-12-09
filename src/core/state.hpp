@@ -3,6 +3,7 @@
 // The complete, serialisable view state. One state file is one preset; partial files layer
 // on top of a full state (apply_json only touches the keys it contains).
 
+#include "core/decimal.hpp"
 #include "core/so4.hpp"
 
 #include <expected>
@@ -28,13 +29,24 @@ enum class Formula {
 // An affine frame in R^4. The slice is spanned by the first `slice_dim` axes through `origin`.
 // 2D: `origin` is the centre of the view. 3D: `origin` is the point looked at; the eye is at
 // origin - d * axes[2] with d = scale / tan(fov / 2), so both modes show the same region.
+// The origin is decimal, exact beyond double (deep zoom); to_vec4(origin) for everything else.
 struct Frame {
-    Vec4 origin{0.0, 0.0, -0.5, 0.0};
+    Point4 origin{0.0, 0.0, -0.5, 0.0};
     Mat4 axes = {Vec4{0, 0, 1, 0}, Vec4{0, 0, 0, 1}, Vec4{1, 0, 0, 0}, Vec4{0, 1, 0, 0}};
     double scale = 1.25; // half the view height, in world units
 
+    // Translate the origin by `offset` (world units), keeping origin_places(scale) decimals.
+    void move(const Vec4& offset);
+    // Divide the scale by 1 / factor about the slice point origin + scale (u axes[0] + v
+    // axes[1]), which stays where it is on screen (wheel zoom about the cursor).
+    void zoom(double factor, double u, double v);
+
     bool operator==(const Frame&) const = default;
 };
+
+// Decimal places an origin keeps at `scale` after navigation: 20 digits below the scale's
+// leading digit, i.e. about 1e-20 of the view height (beyond double at any depth).
+long origin_places(double scale);
 
 struct Palette {
     double frequency = 0.03; // palette cycles per smooth iteration
@@ -86,9 +98,18 @@ struct Light {
     bool operator==(const Light&) const = default;
 };
 
+// Arithmetic of the 2D slice. `automatic` uses fp32 while the pixels are well above fp32's
+// resolution and perturbation below (see perturbation.hpp); goldens are rendered with it.
+enum class Precision {
+    automatic,
+    float32,      // absolute fp32 coordinates on the GPU: fastest, fine down to scale ~1e-3
+    perturbation, // reference orbit in high precision (CPU), fp32 deltas with rescaling (GPU)
+};
+
 struct ViewState {
     Formula formula = Formula::complex_pair;
     int slice_dim = 2;
+    Precision precision = Precision::automatic;
     Frame frame;
     int max_iterations = 500;
     double bailout = 256.0; // escape radius (2D)

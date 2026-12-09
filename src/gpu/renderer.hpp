@@ -3,11 +3,13 @@
 // Draws a ViewState into the current framebuffer. Owns the shader programs; shader files are
 // re-read and rebuilt on request (hot reload) while the previous build keeps drawing.
 
+#include "core/perturbation.hpp"
 #include "core/state.hpp"
 #include "gpu/program.hpp"
 
 #include <filesystem>
 #include <iterator>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -17,6 +19,13 @@ enum class RenderOutput {
     color,  // display / PNG colours
     values, // RGBA32F, for testing against the CPU. 2D: (smooth escape count or -1, steps,
             // 0, 1); 3D: (t or -1, diffuse, shadow visibility, march steps)
+};
+
+// How the last draw of a 2D slice was computed.
+enum class DrawMode {
+    float32,      // absolute fp32 coordinates (slice2d.frag), or a 3D view
+    perturbation, // with the current reference (slice2d_perturb.frag)
+    no_reference, // perturbation wanted, but no usable reference yet: drawn in fp32
 };
 
 class Renderer {
@@ -35,6 +44,13 @@ public:
     std::string wait_for_shaders();
 
     void draw(const ViewState& state, int width, int height);
+    DrawMode last_draw_mode() const { return last_mode_; }
+
+    // The reference orbit for deep zoom (core/perturbation.hpp), uploaded as a texture. A 2D
+    // view with use_perturbation(state) is drawn with it when reference_fit is not `none`.
+    // The viewer computes references in the background; offscreen.hpp computes them on demand.
+    void set_reference(std::shared_ptr<const ReferenceOrbit> reference);
+    const std::shared_ptr<const ReferenceOrbit>& reference() const { return reference_; }
 
     // Files the current programs were built from (for the file watcher).
     const std::vector<std::filesystem::path>& shader_files() const { return shader_files_; }
@@ -67,6 +83,11 @@ public:
         u_flags,
         u_light,
         u_light_radius,
+        u_scale_exp,
+        u_offset,
+        u_orbit,
+        u_orbit_shift,
+        u_orbit_layout,
         uniform_count
     };
 
@@ -79,6 +100,11 @@ private:
     Program programs_[k_program_count];
     GLint locations_[k_program_count][uniform_count];
     GLuint empty_vao_ = 0;
+    GLuint orbit_texture_ = 0;
+    int orbit_shift_ = 0;
+    bool orbit_uploaded_ = false;
+    std::shared_ptr<const ReferenceOrbit> reference_;
+    DrawMode last_mode_ = DrawMode::float32;
     std::vector<std::filesystem::path> shader_files_;
     std::string assemble_error_;
 };

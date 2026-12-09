@@ -25,6 +25,7 @@ struct FieldAddresses {
     void number(std::string_view, const double& x, Bounds) { fields.push_back(&x); }
     void coordinate(std::string_view, const double& x, Bounds) { fields.push_back(&x); }
     void coordinates(std::string_view, const Vec4& v) { fields.push_back(&v); }
+    void point(std::string_view, const Point4& p) { fields.push_back(&p); }
     void columns(std::string_view, const Mat4& m) { fields.push_back(&m); }
     void integer(std::string_view, const int& x, int, int) { fields.push_back(&x); }
     void boolean(std::string_view, const bool& x) { fields.push_back(&x); }
@@ -55,6 +56,10 @@ struct Mix {
     void coordinates(std::string_view, Vec4& out) {
         const auto [x, y] = next<Vec4>();
         for (int k = 0; k < 4; ++k) out[k] = std::lerp(x[k], y[k], s);
+    }
+    void point(std::string_view, Point4& out) {
+        const auto [x, y] = next<Point4>();
+        out = s < 1.0 ? x : y; // the origin is handled separately
     }
     void columns(std::string_view, Mat4& out) {
         const auto [x, y] = next<Mat4>();
@@ -183,8 +188,11 @@ Result<Keyframe> parse_key(yyjson_val* key, const Keyframe& previous, size_t ind
     k.axes_before_rotations = f.axes;
     k.rotations = std::move(rotations);
     for (const PlaneRotation& r : k.rotations) f.axes = rotate_local(f.axes, r.i, r.j, r.radians);
-    if (move)
-        for (int c = 0; c < 4; ++c) f.origin = f.origin + (*move)[c] * f.axes[c];
+    if (move) {
+        Vec4 offset{};
+        for (int c = 0; c < 4; ++c) offset = offset + (*move)[c] * f.axes[c];
+        f.move(offset);
+    }
     f.scale /= zoom;
     return k;
 }
@@ -332,12 +340,26 @@ ViewState interpolate(const ViewState& a, const ViewState& b, const Mat4& b_axes
     Frame& f = out.frame;
     // Geometric zoom; the origin follows the scale, so that a zoom whose end view keeps a point
     // fixed on screen keeps it fixed all the way (exactly, for a pure zoom about that point).
-    f.scale = fa_frame.scale * std::pow(fb_frame.scale / fa_frame.scale, s);
-    const double scale_change = fb_frame.scale - fa_frame.scale;
-    const double w = std::abs(std::log(fb_frame.scale / fa_frame.scale)) > 1e-9
-                         ? (f.scale - fa_frame.scale) / scale_change
-                         : s;
-    f.origin = fa_frame.origin + w * (fb_frame.origin - fa_frame.origin);
+    // In decimal: at deep zooms the origins differ in far more digits than a double holds. The
+    // weight is measured from the end with the smaller scale, where it is small and has full
+    // relative precision, so the error stays a fraction of the current scale. The result keeps
+    // the digits the current scale needs, and at least those of both ends (exact at s = 0).
+    const double sa = fa_frame.scale, sb = fb_frame.scale;
+    f.scale = sa * std::pow(sb / sa, s);
+    const bool zooming = std::abs(std::log(sb / sa)) > 1e-9;
+    const long places = std::max(
+        {origin_places(f.scale), fa_frame.origin[0].places(), fa_frame.origin[1].places(),
+         fa_frame.origin[2].places(), fa_frame.origin[3].places(), fb_frame.origin[0].places(),
+         fb_frame.origin[1].places(), fb_frame.origin[2].places(), fb_frame.origin[3].places()});
+    const Point4 b_minus_a = add_scaled(fb_frame.origin, Decimal(-1.0), fa_frame.origin, 100000);
+    if (!zooming)
+        f.origin = add_scaled(fa_frame.origin, Decimal(s), b_minus_a, places);
+    else if (sb < sa) // origin = b + (1 - w) (a - b)
+        f.origin =
+            add_scaled(fb_frame.origin, Decimal((sb - f.scale) / (sa - sb)), b_minus_a, places);
+    else
+        f.origin =
+            add_scaled(fa_frame.origin, Decimal((f.scale - sa) / (sb - sa)), b_minus_a, places);
     f.axes = interpolate_rotation(fa_frame.axes, b_axes_before_rotations, s);
     for (const PlaneRotation& r : rotations) f.axes = rotate_local(f.axes, r.i, r.j, s * r.radians);
     return out;
