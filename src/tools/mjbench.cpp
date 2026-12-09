@@ -148,6 +148,7 @@ int main(int argc, char** argv) {
             if (too_deep_for_build(*state))
                 std::fprintf(stderr, "mjbench: %s: deeper than this build supports (no MPFR)\n",
                              scene.string().c_str());
+            renderer.set_reference(nullptr); // each scene times its own, fresh reference
             reference_seconds = prepare_reference(renderer, *state);
             values.set_reference(renderer.reference());
         }
