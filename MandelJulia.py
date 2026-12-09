@@ -14753,7 +14753,7 @@ def main():
     # These values are module-level settings updated by the settings UI.
     # OBJECT_MODE is also restored in the shader-failure fallback below, so it
     # must be declared global before its first read during startup.
-    global MULTI_BOUNCE_ENABLED, OBJECT_MODE, WIDTH, HEIGHT
+    global MULTI_BOUNCE_ENABLED, OBJECT_MODE, WIDTH, HEIGHT, FLOOR_MATERIAL_MODE
     pygame.init()
 
     program = None
