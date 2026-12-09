@@ -57,7 +57,8 @@ void Renderer::draw(const ViewState& state, int width, int height) {
     const Frame& f = state.frame;
     float axes[16];
     for (int col = 0; col < 4; ++col)
-        for (int row = 0; row < 4; ++row) axes[4 * col + row] = static_cast<float>(f.axes[col][row]);
+        for (int row = 0; row < 4; ++row)
+            axes[4 * col + row] = static_cast<float>(f.axes[col][row]);
 
     const Slice2dUniforms& u = slice2d_uniforms_;
     glUseProgram(slice2d_.id());

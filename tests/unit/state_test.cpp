@@ -1,8 +1,10 @@
+#include "core/state.hpp"
+
 #include <doctest/doctest.h>
 
+#include <cmath>
 #include <filesystem>
-
-#include "core/state.hpp"
+#include <random>
 
 using namespace mj;
 
@@ -61,7 +63,8 @@ TEST_CASE("invalid input is rejected and leaves the state unchanged") {
 
 TEST_CASE("nearly orthonormal hand-written axes are cleaned up") {
     ViewState state;
-    REQUIRE(apply_json(state, R"({"frame": {"axes": [[0.7071, 0.7071, 0, 0], [-0.7071, 0.7071, 0, 0],
+    REQUIRE(
+        apply_json(state, R"({"frame": {"axes": [[0.7071, 0.7071, 0, 0], [-0.7071, 0.7071, 0, 0],
                                                       [0, 0, 1, 0], [0, 0, 0, 1]]}})"));
     CHECK(orthonormality_error(state.frame.axes) < 1e-14);
 }
@@ -71,4 +74,35 @@ TEST_CASE("the example state files load") {
         CAPTURE(entry.path().string());
         CHECK(load_state_file(entry.path()));
     }
+}
+
+TEST_CASE("random states round-trip exactly") {
+    std::mt19937_64 rng(12345);
+    std::uniform_real_distribution<double> any(-1e3, 1e3);
+    std::uniform_real_distribution<double> angle(-3.2, 3.2);
+    for (int trial = 0; trial < 200; ++trial) {
+        ViewState state;
+        for (double& x : state.frame.origin) x = any(rng) * std::pow(10.0, -trial % 30);
+        for (int i = 0; i < 4; ++i)
+            for (int j = i + 1; j < 4; ++j)
+                state.frame.axes = rotate_local(state.frame.axes, i, j, angle(rng));
+        state.frame.scale = std::abs(any(rng)) * std::pow(10.0, -trial % 30) + 1e-300;
+        state.slice_dim = 2 + trial % 2;
+        state.max_iterations = 1 + static_cast<int>(rng() % 1'000'000);
+        state.bailout = 2.0 + std::abs(any(rng));
+        state.palette = {std::abs(any(rng)) / 10.0, any(rng)};
+        ViewState read;
+        REQUIRE(apply_json(read, to_json(state)));
+        CHECK(read == state);
+    }
+}
+
+TEST_CASE("errors name the offending field") {
+    ViewState state;
+    auto unknown = apply_json(state, R"({"palette": {"frequncy": 0.1}})");
+    REQUIRE_FALSE(unknown);
+    CHECK(unknown.error().message == "palette.frequncy: unknown key");
+    auto bad = apply_json(state, R"({"frame": {"origin": ["0", "0", "x", "0"]}})");
+    REQUIRE_FALSE(bad);
+    CHECK(bad.error().message.starts_with("frame.origin[2]:"));
 }

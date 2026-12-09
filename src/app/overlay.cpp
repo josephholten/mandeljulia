@@ -3,6 +3,7 @@
 #include <imgui.h>
 
 #include <format>
+#include <vector>
 
 namespace mj {
 namespace {
@@ -13,7 +14,9 @@ const ImVec4 k_red{1.0f, 0.45f, 0.4f, 1.0f};
 const ImVec4 k_yellow{1.0f, 0.85f, 0.35f, 1.0f};
 const ImVec4 k_dim{0.6f, 0.6f, 0.6f, 1.0f};
 
-void text(const std::string& s) { ImGui::TextUnformatted(s.c_str()); }
+void text(const std::string& s) {
+    ImGui::TextUnformatted(s.c_str());
+}
 
 void colored(const ImVec4& color, const std::string& s) {
     ImGui::PushStyleColor(ImGuiCol_Text, color);
@@ -36,32 +39,15 @@ void section_file(const OverlayInfo& info) {
 
 // Only what differs from the defaults: a state file is usually small, so is this list.
 void section_state(const ViewState& state) {
-    const ViewState defaults;
+    static const std::vector<FieldText> defaults = list_fields(ViewState{});
+    const std::vector<FieldText> fields = list_fields(state);
     ImGui::SeparatorText("state (non-default)");
     bool any = false;
-    auto row = [&](bool differs, const std::string& line) {
-        if (!differs) return;
-        text(line);
-        any = true;
-    };
-    row(state.formula != defaults.formula,
-        std::format("formula     {}", formula_name(state.formula)));
-    row(state.slice_dim != defaults.slice_dim, std::format("slice       {}D", state.slice_dim));
-    row(state.frame.origin != defaults.frame.origin,
-        std::format("origin      {}", vec4_string(state.frame.origin)));
-    row(state.frame.scale != defaults.frame.scale,
-        std::format("scale       {:.6g}", state.frame.scale));
-    if (state.frame.axes != defaults.frame.axes) {
-        text("axes        (columns)");
-        for (const Vec4& column : state.frame.axes) text("  " + vec4_string(column));
+    for (size_t i = 0; i < fields.size(); ++i) {
+        if (fields[i].value == defaults[i].value) continue;
+        text(std::format("{:<18} {}", fields[i].path, fields[i].value));
         any = true;
     }
-    row(state.max_iterations != defaults.max_iterations,
-        std::format("iterations  {}", state.max_iterations));
-    row(state.bailout != defaults.bailout, std::format("bailout     {:.6g}", state.bailout));
-    row(state.palette != defaults.palette,
-        std::format("palette     f={:.4g} phase={:.4g}", state.palette.frequency,
-                    state.palette.phase));
     if (!any) colored(k_dim, "all defaults");
 }
 
@@ -94,16 +80,21 @@ bool section_edit(ViewState& state) {
 void section_status(const OverlayInfo& info) {
     ImGui::SeparatorText("status");
     if (info.cursor_valid) text("cursor " + vec4_string(info.cursor));
-    text(std::format("frame  {:.2f} ms", info.frame_ms));
-    if (info.shaders_building) colored(k_yellow, "shaders building ...");
-    else text(std::format("shaders built in {:.0f} ms", 1000.0 * info.shader_build_seconds));
+    text(std::format("frame  {:.2f} ms   speed {:.3g}", info.frame_ms, info.move_speed));
+    if (info.shaders_building)
+        colored(k_yellow, "shaders building ...");
+    else
+        text(std::format("shaders built in {:.0f} ms", 1000.0 * info.shader_build_seconds));
     if (!info.shader_error.empty()) colored(k_red, info.shader_error);
 }
 
 void section_keys() {
     ImGui::SeparatorText("keys");
-    colored(k_dim, "drag: pan   wheel: zoom   1-6: rotate slice in 4D (shift: back)\n"
-                   "Tab: overlay   Ctrl+S: save   Ctrl+R: reload file   Home: reset view");
+    colored(k_dim, "A/D Space/C W/S E/Q: move along axes 0-3   +/-: speed\n"
+                   "arrows: turn   1-6: rotate in plane 01 02 03 12 13 23 (Shift: back)\n"
+                   "F1-F4: face x y z w (chords: diagonal)   R: reset view\n"
+                   "drag: pan   wheel: zoom   Tab/Enter: overlay   F11: fullscreen\n"
+                   "Ctrl+S: save   Ctrl+R: reload file   drop a .json: open it");
 }
 
 } // namespace

@@ -4,17 +4,18 @@
 // to the shader root. Each file gets a source-string number via `#line <n> <file>`, so driver
 // errors can be mapped back to file:line.
 
+#include "core/state.hpp"
+
 #include <filesystem>
 #include <span>
 #include <string>
 #include <vector>
 
-#include "core/state.hpp"
-
 namespace mj {
 
 enum class GlslTarget {
     gl460, // desktop OpenGL 4.6 core
+    gl410, // OpenGL 4.1 core: macOS
     es300, // OpenGL ES 3.0 / WebGL2
 };
 

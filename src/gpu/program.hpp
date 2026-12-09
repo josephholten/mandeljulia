@@ -3,10 +3,10 @@
 // A GL program that compiles in the background (KHR/ARB_parallel_shader_compile where
 // available) and keeps the last good build. A failed rebuild leaves the old program in use.
 
-#include <string>
-
 #include "gpu/gl.hpp"
 #include "gpu/shader_source.hpp"
+
+#include <string>
 
 namespace mj {
 

@@ -2,12 +2,19 @@
 //
 //   mj [state.json] [--shaders DIR]
 //
-// The state file is watched and hot-reloaded; overlay edits stay in memory until Ctrl+S.
+// Without a state file, ./state.json is used (created by Ctrl+S). The state file is watched
+// and hot-reloaded; overlay edits stay in memory until Ctrl+S. A state file can also be
+// dropped onto the window.
 
 #define SDL_MAIN_USE_CALLBACKS 1
+#include "app/controls.hpp"
+#include "app/file_watch.hpp"
+#include "app/overlay.hpp"
+#include "gpu/gl.hpp"
+#include "gpu/renderer.hpp"
+
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_main.h>
-
 #include <imgui.h>
 #include <imgui_impl_opengl3.h>
 #include <imgui_impl_sdl3.h>
@@ -15,27 +22,21 @@
 #include <cmath>
 #include <format>
 #include <memory>
-#include <numbers>
-#include <optional>
 #include <string_view>
-
-#include "app/file_watch.hpp"
-#include "app/overlay.hpp"
-#include "gpu/gl.hpp"
-#include "gpu/renderer.hpp"
 
 namespace {
 
 using namespace mj;
 
-constexpr double k_rotation_step = 5.0 * std::numbers::pi / 180.0;
 constexpr double k_zoom_per_wheel_step = 0.85;
+constexpr const char* k_default_state_file = "state.json";
 
 struct App {
     SDL_Window* window = nullptr;
     SDL_GLContext gl = nullptr;
     std::unique_ptr<Renderer> renderer;
     FileWatch watch;
+    Controls controls;
 
     std::filesystem::path state_path;
     ViewState state;      // what is drawn
@@ -48,18 +49,35 @@ struct App {
     double frame_ms = 0.0;
 };
 
-double now_seconds() { return static_cast<double>(SDL_GetTicksNS()) * 1e-9; }
+double now_seconds() {
+    return static_cast<double>(SDL_GetTicksNS()) * 1e-9;
+}
+
+// For people who start mj by double-click: there is no console to read errors from.
+SDL_AppResult fail(SDL_Window* window, const std::string& message) {
+    SDL_Log("%s", message.c_str());
+    SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "mj", message.c_str(), window);
+    return SDL_APP_FAILURE;
+}
+
+// Development builds read shaders from the source tree (hot reload); installed builds from
+// the shaders/ folder next to the executable.
+std::filesystem::path find_shader_root() {
+    if (std::filesystem::exists(std::filesystem::path(MJ_SHADER_DIR) / "slice2d.frag"))
+        return MJ_SHADER_DIR;
+    const char* base = SDL_GetBasePath();
+    return std::filesystem::path(base ? base : "") / "shaders";
+}
 
 void watch_files(App& app) {
-    std::vector<std::filesystem::path> paths;
-    if (!app.state_path.empty()) paths.push_back(app.state_path);
+    std::vector<std::filesystem::path> paths{app.state_path};
     for (const auto& file : app.renderer->shader_files())
         paths.push_back(app.renderer->shader_root() / file);
     app.watch.watch(std::move(paths));
 }
 
 void load_state(App& app) {
-    if (app.state_path.empty() || !std::filesystem::exists(app.state_path)) return;
+    if (!std::filesystem::exists(app.state_path)) return;
     auto loaded = load_state_file(app.state_path);
     if (!loaded) {
         app.state_error = loaded.error().message; // keep drawing the last good state
@@ -71,10 +89,6 @@ void load_state(App& app) {
 }
 
 void save_state(App& app) {
-    if (app.state_path.empty()) {
-        app.state_error = "no state file given on the command line";
-        return;
-    }
     if (auto saved = save_state_file(app.state_path, app.state); !saved) {
         app.state_error = saved.error().message;
         return;
@@ -97,62 +111,79 @@ Vec4 world_point(const Frame& frame, double u, double v) {
 
 void handle_key(App& app, const SDL_KeyboardEvent& key) {
     const bool ctrl = key.mod & SDL_KMOD_CTRL;
-    const bool shift = key.mod & SDL_KMOD_SHIFT;
-    Frame& frame = app.state.frame;
+    if (handle_navigation_key(app.state.frame, app.controls, key.key, key.mod,
+                              SDL_GetKeyboardState(nullptr)))
+        return;
     switch (key.key) {
-    case SDLK_TAB: app.overlay_visible = !app.overlay_visible; break;
+    case SDLK_TAB:
+    case SDLK_RETURN:
+        app.overlay_visible = !app.overlay_visible;
+        break;
+    case SDLK_F11:
+        SDL_SetWindowFullscreen(app.window,
+                                !(SDL_GetWindowFlags(app.window) & SDL_WINDOW_FULLSCREEN));
+        break;
     case SDLK_S:
         if (ctrl) save_state(app);
         break;
     case SDLK_R:
         if (ctrl) load_state(app);
         break;
-    case SDLK_HOME: frame = Frame{}; break;
     default:
-        // 1..6: rotate the frame in its local planes 01 02 03 12 13 23.
-        if (key.key >= SDLK_1 && key.key <= SDLK_6) {
-            static constexpr int planes[6][2] = {{0, 1}, {0, 2}, {0, 3}, {1, 2}, {1, 3}, {2, 3}};
-            const auto* plane = planes[key.key - SDLK_1];
-            frame.axes = rotate_local(frame.axes, plane[0], plane[1],
-                                      shift ? -k_rotation_step : k_rotation_step);
+        break;
+    }
+}
+
+// macOS stops at OpenGL 4.1; everything else gets 4.6.
+bool create_gl_context(App& app, GlslTarget& target) {
+    struct Version {
+        int major, minor;
+        GlslTarget target;
+    };
+    for (const Version version :
+         {Version{4, 6, GlslTarget::gl460}, Version{4, 1, GlslTarget::gl410}}) {
+        SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, version.major);
+        SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, version.minor);
+        SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_CORE);
+        SDL_GL_SetAttribute(SDL_GL_CONTEXT_FLAGS, SDL_GL_CONTEXT_FORWARD_COMPATIBLE_FLAG);
+        app.gl = SDL_GL_CreateContext(app.window);
+        if (app.gl) {
+            target = version.target;
+            return true;
         }
     }
+    return false;
 }
 
 } // namespace
 
 SDL_AppResult SDL_AppInit(void** appstate, int argc, char** argv) {
     auto app = std::make_unique<App>();
-    std::filesystem::path shader_root = MJ_SHADER_DIR;
+    std::filesystem::path shader_root;
     for (int i = 1; i < argc; ++i) {
         const std::string_view arg = argv[i];
-        if (arg == "--shaders" && i + 1 < argc) shader_root = argv[++i];
-        else if (!arg.starts_with("--")) app->state_path = arg;
-        else {
-            SDL_Log("usage: mj [state.json] [--shaders DIR]");
-            return SDL_APP_FAILURE;
-        }
+        if (arg == "--shaders" && i + 1 < argc)
+            shader_root = argv[++i];
+        else if (!arg.starts_with("--"))
+            app->state_path = arg;
+        else
+            return fail(nullptr, "usage: mj [state.json] [--shaders DIR]");
     }
+    if (app->state_path.empty()) app->state_path = k_default_state_file;
+    if (shader_root.empty()) shader_root = find_shader_root();
 
-    if (!SDL_Init(SDL_INIT_VIDEO)) {
-        SDL_Log("SDL_Init: %s", SDL_GetError());
-        return SDL_APP_FAILURE;
-    }
-    SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 4);
-    SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 6);
-    SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_CORE);
-    app->window = SDL_CreateWindow("mj", 1280, 800,
-                                   SDL_WINDOW_OPENGL | SDL_WINDOW_RESIZABLE |
-                                       SDL_WINDOW_HIGH_PIXEL_DENSITY);
-    if (!app->window) {
-        SDL_Log("SDL_CreateWindow: %s", SDL_GetError());
-        return SDL_APP_FAILURE;
-    }
-    app->gl = SDL_GL_CreateContext(app->window);
-    if (!app->gl || !gladLoadGL(reinterpret_cast<GLADloadfunc>(SDL_GL_GetProcAddress))) {
-        SDL_Log("OpenGL 4.6 core context: %s", SDL_GetError());
-        return SDL_APP_FAILURE;
-    }
+    if (!SDL_Init(SDL_INIT_VIDEO))
+        return fail(nullptr, std::format("SDL_Init: {}", SDL_GetError()));
+    app->window = SDL_CreateWindow(
+        "mj", 1280, 800, SDL_WINDOW_OPENGL | SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY);
+    if (!app->window) return fail(nullptr, std::format("SDL_CreateWindow: {}", SDL_GetError()));
+    GlslTarget target = GlslTarget::gl460;
+    if (!create_gl_context(*app, target) ||
+        !gladLoadGL(reinterpret_cast<GLADloadfunc>(SDL_GL_GetProcAddress)))
+        return fail(app->window,
+                    std::format("This computer's graphics driver does not provide OpenGL 4.1 or "
+                                "newer ({}). Updating the graphics driver usually helps.",
+                                SDL_GetError()));
     SDL_GL_SetSwapInterval(1);
     SDL_Log("GL %s, %s", reinterpret_cast<const char*>(glGetString(GL_VERSION)),
             reinterpret_cast<const char*>(glGetString(GL_RENDERER)));
@@ -162,9 +193,9 @@ SDL_AppResult SDL_AppInit(void** appstate, int argc, char** argv) {
     ImGui::GetIO().IniFilename = nullptr; // no hidden state next to the binary
     ImGui::StyleColorsDark();
     ImGui_ImplSDL3_InitForOpenGL(app->window, app->gl);
-    ImGui_ImplOpenGL3_Init("#version 460 core");
+    ImGui_ImplOpenGL3_Init(target == GlslTarget::gl410 ? "#version 410 core" : "#version 460 core");
 
-    app->renderer = std::make_unique<Renderer>(shader_root, GlslTarget::gl460);
+    app->renderer = std::make_unique<Renderer>(shader_root, target);
     load_state(*app);
     watch_files(*app);
     app->last_frame_ns = SDL_GetTicksNS();
@@ -180,9 +211,16 @@ SDL_AppResult SDL_AppEvent(void* appstate, SDL_Event* event) {
     Frame& frame = app.state.frame;
 
     switch (event->type) {
-    case SDL_EVENT_QUIT: return SDL_APP_SUCCESS;
+    case SDL_EVENT_QUIT:
+        return SDL_APP_SUCCESS;
     case SDL_EVENT_KEY_DOWN:
         if (!io.WantCaptureKeyboard) handle_key(app, event->key);
+        break;
+    case SDL_EVENT_DROP_FILE:
+        app.state_path = event->drop.data;
+        app.state_error.clear();
+        load_state(app);
+        watch_files(app);
         break;
     case SDL_EVENT_MOUSE_MOTION:
         if (!io.WantCaptureMouse && (event->motion.state & SDL_BUTTON_LMASK)) {
@@ -196,15 +234,16 @@ SDL_AppResult SDL_AppEvent(void* appstate, SDL_Event* event) {
     case SDL_EVENT_MOUSE_WHEEL:
         if (!io.WantCaptureMouse) {
             // Zoom about the point under the cursor.
-            const auto [u, v] = slice_coordinates(app.window, event->wheel.mouse_x,
-                                                  event->wheel.mouse_y);
+            const auto [u, v] =
+                slice_coordinates(app.window, event->wheel.mouse_x, event->wheel.mouse_y);
             const Vec4 anchor = world_point(frame, u, v);
             frame.scale *= std::pow(k_zoom_per_wheel_step, static_cast<double>(event->wheel.y));
-            frame.origin = anchor + (-frame.scale * u) * frame.axes[0] +
-                           (-frame.scale * v) * frame.axes[1];
+            frame.origin =
+                anchor + (-frame.scale * u) * frame.axes[0] + (-frame.scale * v) * frame.axes[1];
         }
         break;
-    default: break;
+    default:
+        break;
     }
     return SDL_APP_CONTINUE;
 }
@@ -213,13 +252,20 @@ SDL_AppResult SDL_AppIterate(void* appstate) {
     App& app = *static_cast<App*>(appstate);
 
     const Uint64 now_ns = SDL_GetTicksNS();
-    app.frame_ms = 0.9 * app.frame_ms + 0.1 * static_cast<double>(now_ns - app.last_frame_ns) * 1e-6;
+    const double dt = static_cast<double>(now_ns - app.last_frame_ns) * 1e-9;
+    app.frame_ms = 0.9 * app.frame_ms + 0.1 * 1000.0 * dt;
     app.last_frame_ns = now_ns;
+
+    if (!ImGui::GetIO().WantCaptureKeyboard)
+        apply_held_keys(app.state.frame, app.controls, SDL_GetKeyboardState(nullptr),
+                        std::min(dt, 0.1));
 
     for (const auto& changed : app.watch.poll(now_seconds())) {
         if (changed == app.state_path) {
-            if (app.state == app.file_state) load_state(app);
-            else app.conflict = true;
+            if (app.state == app.file_state)
+                load_state(app);
+            else
+                app.conflict = true;
         } else {
             app.renderer->reload_shaders();
             watch_files(app); // includes may have changed
@@ -249,6 +295,7 @@ SDL_AppResult SDL_AppIterate(void* appstate) {
         info.cursor = world_point(app.state.frame, u, v);
         info.cursor_valid = !ImGui::GetIO().WantCaptureMouse;
         info.frame_ms = app.frame_ms;
+        info.move_speed = app.controls.move_speed;
         draw_overlay(app.state, info);
     }
     ImGui::Render();

@@ -12,7 +12,10 @@ constexpr int k_max_include_depth = 16;
 
 std::string_view header(GlslTarget target) {
     switch (target) {
-    case GlslTarget::gl460: return "#version 460 core\n#define MJ_GL 1\n";
+    case GlslTarget::gl460:
+        return "#version 460 core\n#define MJ_GL 1\n";
+    case GlslTarget::gl410:
+        return "#version 410 core\n#define MJ_GL 1\n";
     case GlslTarget::es300:
         return "#version 300 es\nprecision highp float;\nprecision highp int;\n#define MJ_GLES 1\n";
     }
@@ -25,7 +28,8 @@ struct Assembler {
 
     Result<void> append(const std::filesystem::path& file, int depth) {
         if (depth > k_max_include_depth)
-            return std::unexpected(Error{std::format("{}: includes nested too deeply", file.string())});
+            return std::unexpected(
+                Error{std::format("{}: includes nested too deeply", file.string())});
         std::ifstream stream(root / file, std::ios::binary);
         if (!stream) return std::unexpected(Error{std::format("{}: cannot open", file.string())});
 
@@ -44,8 +48,8 @@ struct Assembler {
                 const auto open = view.find('"');
                 const auto close = view.rfind('"');
                 if (open == std::string_view::npos || close <= open)
-                    return std::unexpected(Error{std::format(
-                        "{}:{}: expected #include \"file\"", file.string(), number)});
+                    return std::unexpected(Error{
+                        std::format("{}:{}: expected #include \"file\"", file.string(), number)});
                 const std::filesystem::path included(view.substr(open + 1, close - open - 1));
                 if (auto ok = append(included, depth + 1); !ok) return ok;
                 out.text += std::format("#line {} {}\n", number + 1, index);
@@ -65,7 +69,8 @@ Result<ShaderSource> assemble_shader(const std::filesystem::path& root,
                                      std::span<const std::string> defines) {
     Assembler assembler{root, {}};
     assembler.out.text = header(target);
-    for (const std::string& define : defines) assembler.out.text += std::format("#define {}\n", define);
+    for (const std::string& define : defines)
+        assembler.out.text += std::format("#define {}\n", define);
     if (auto ok = assembler.append(file, 0); !ok) return std::unexpected(ok.error());
     return std::move(assembler.out);
 }

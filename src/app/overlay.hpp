@@ -4,9 +4,9 @@
 // file and its status, the values that differ from the defaults, the 4D cursor and timings;
 // allows a few simple edits, which stay in memory until saved.
 
-#include <string>
-
 #include "core/state.hpp"
+
+#include <string>
 
 namespace mj {
 
@@ -21,6 +21,7 @@ struct OverlayInfo {
     Vec4 cursor{};
     bool cursor_valid = false;
     double frame_ms = 0.0;
+    double move_speed = 0.0;
 };
 
 // Returns true if the user edited `state`.

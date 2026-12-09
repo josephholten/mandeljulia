@@ -3,12 +3,13 @@
 // The complete, serialisable view state. One state file is one preset; partial files layer
 // on top of a full state (apply_json only touches the keys it contains).
 
+#include "core/so4.hpp"
+
 #include <expected>
 #include <filesystem>
 #include <string>
 #include <string_view>
-
-#include "core/so4.hpp"
+#include <vector>
 
 namespace mj {
 
@@ -57,6 +58,13 @@ Result<void> apply_json(ViewState& state, std::string_view json);
 
 // Full state as JSON, with a stable key order and layout (diff-friendly).
 std::string to_json(const ViewState& state);
+
+// Every field as (dotted path, display text), in description order. For the overlay.
+struct FieldText {
+    std::string path;
+    std::string value;
+};
+std::vector<FieldText> list_fields(const ViewState& state);
 
 // Read a state file and apply it on top of `base`.
 Result<ViewState> load_state_file(const std::filesystem::path& path, ViewState base = {});

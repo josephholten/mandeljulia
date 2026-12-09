@@ -44,11 +44,26 @@ target_compile_definitions(mj_gpu PUBLIC MJ_SHADER_DIR="${PROJECT_SOURCE_DIR}/sh
 # --- app: SDL3 + Dear ImGui viewer --------------------------------------------------------------
 if(MJ_BUILD_APP)
     add_executable(mj
+        src/app/controls.cpp
         src/app/file_watch.cpp
         src/app/main.cpp
         src/app/overlay.cpp
     )
     target_link_libraries(mj PRIVATE mj_gpu mj_imgui SDL3::SDL3 mj_warnings)
+    # No console window behind the viewer on Windows; errors go to a message box.
+    set_target_properties(mj PROPERTIES WIN32_EXECUTABLE ON)
+
+    # A self-contained folder: mj, shaders/, example states, licences.
+    #   cmake --install <build dir> --component app --prefix <folder>
+    install(TARGETS mj RUNTIME DESTINATION . COMPONENT app)
+    install(DIRECTORY shaders/ DESTINATION shaders COMPONENT app)
+    install(DIRECTORY states/ DESTINATION states COMPONENT app)
+    install(FILES ${imgui_SOURCE_DIR}/LICENSE.txt DESTINATION licenses COMPONENT app RENAME imgui.txt)
+    install(FILES ${yyjson_SOURCE_DIR}/LICENSE DESTINATION licenses COMPONENT app RENAME yyjson.txt)
+    install(FILES third_party/glad/README.md DESTINATION licenses COMPONENT app RENAME glad.txt)
+    if(sdl3_SOURCE_DIR)
+        install(FILES ${sdl3_SOURCE_DIR}/LICENSE.txt DESTINATION licenses COMPONENT app RENAME SDL3.txt)
+    endif()
 endif()
 
 if(MJ_BUILD_TESTS)

@@ -44,8 +44,10 @@ std::string program_log(GLuint program) {
 void enable_parallel_shader_compile() {
 #ifndef __EMSCRIPTEN__
     // 0xFFFFFFFF lets the driver choose the number of compiler threads.
-    if (GLAD_GL_KHR_parallel_shader_compile) glMaxShaderCompilerThreadsKHR(0xFFFFFFFFu);
-    else if (GLAD_GL_ARB_parallel_shader_compile) glMaxShaderCompilerThreadsARB(0xFFFFFFFFu);
+    if (GLAD_GL_KHR_parallel_shader_compile)
+        glMaxShaderCompilerThreadsKHR(0xFFFFFFFFu);
+    else if (GLAD_GL_ARB_parallel_shader_compile)
+        glMaxShaderCompilerThreadsARB(0xFFFFFFFFu);
 #endif
 }
 
@@ -99,9 +101,9 @@ bool Program::poll() {
             GLint compiled = GL_FALSE;
             glGetShaderiv(pending_shaders_[i], GL_COMPILE_STATUS, &compiled);
             if (!compiled)
-                error_ += std::format("{} shader:\n{}\n", stage_names[i],
-                                      map_log_to_files(shader_log(pending_shaders_[i]),
-                                                       pending_sources_[i]));
+                error_ += std::format(
+                    "{} shader:\n{}\n", stage_names[i],
+                    map_log_to_files(shader_log(pending_shaders_[i]), pending_sources_[i]));
         }
         if (error_.empty()) error_ = std::format("link:\n{}\n", program_log(pending_));
         discard_pending();

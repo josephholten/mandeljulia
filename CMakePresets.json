@@ -39,8 +39,21 @@
     {
       "name": "windows",
       "displayName": "Windows, Visual Studio",
+      "description": "SDL3 and the C runtime linked statically: mj.exe runs without extra DLLs.",
       "inherits": "base",
-      "cacheVariables": { "MJ_WARNINGS_AS_ERRORS": "ON" }
+      "cacheVariables": {
+        "MJ_WARNINGS_AS_ERRORS": "ON",
+        "CMAKE_MSVC_RUNTIME_LIBRARY": "MultiThreaded$<$<CONFIG:Debug>:Debug>",
+        "SDL_SHARED": "OFF",
+        "SDL_STATIC": "ON"
+      }
+    },
+    {
+      "name": "macos",
+      "displayName": "macOS, Ninja, Release",
+      "description": "OpenGL 4.1; std::format of doubles needs macOS 13.3.",
+      "inherits": "release",
+      "cacheVariables": { "CMAKE_OSX_DEPLOYMENT_TARGET": "13.3" }
     }
   ],
   "buildPresets": [
@@ -48,13 +61,15 @@
     { "name": "release", "configurePreset": "release" },
     { "name": "asan", "configurePreset": "asan" },
     { "name": "ci", "configurePreset": "ci" },
-    { "name": "windows", "configurePreset": "windows", "configuration": "Release" }
+    { "name": "windows", "configurePreset": "windows", "configuration": "Release" },
+    { "name": "macos", "configurePreset": "macos" }
   ],
   "testPresets": [
     { "name": "dev", "configurePreset": "dev", "output": { "outputOnFailure": true } },
     { "name": "asan", "configurePreset": "asan", "output": { "outputOnFailure": true } },
     { "name": "ci", "configurePreset": "ci", "output": { "outputOnFailure": true } },
     { "name": "windows", "configurePreset": "windows", "configuration": "Release",
-      "output": { "outputOnFailure": true } }
+      "output": { "outputOnFailure": true } },
+    { "name": "macos", "configurePreset": "macos", "output": { "outputOnFailure": true } }
   ]
 }

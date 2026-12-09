@@ -17,7 +17,7 @@ this is a new, smaller program built around its fractal core, not a port.
 |---|---|---|
 | Language | C++20, CMake + presets | |
 | Window/input | SDL3 | Same code on Linux, Windows, Emscripten |
-| Graphics | Native: OpenGL 4.6 core. Web: WebGL2 | One API family. Native uses compute, SSBOs and timer queries where they pay off; web gets a capability-gated subset (see "Web build") |
+| Graphics | Native: OpenGL 4.6 core (4.1 core on macOS). Web: WebGL2 | One API family. Native uses compute, SSBOs and timer queries where they pay off; macOS and web get a capability-gated subset (see "Web build") |
 | Shaders | GLSL + small `#include`/`#define` preprocessor, version shim (`330 core` / `300 es`) | Runtime-compilable, so hot reload needs no extra toolchain. Slang remains an option later |
 | UI | Dear ImGui, inside the render window | Replaces the separate tkinter window |
 | PNG | libspng or stb_image_write, plus our own iTXt chunk | State embedded as JSON |
@@ -159,10 +159,12 @@ GitHub Actions. Every job is runnable locally with the same command.
 |---|---|---|
 | build + unit | ubuntu (gcc, clang), windows (MSVC) | configure, build, `ctest -L unit`: SO(4), JSON round-trip, CPU formulas vs known values |
 | sanitizers | ubuntu clang | ASan + UBSan on the unit tests |
-| shaders | ubuntu | `glslangValidator` on every variant, for GL 4.6 and ES 3.00 — catches web breakage on every push |
+| shaders | ubuntu | `glslangValidator` on every variant, for GL 4.6, GL 4.1 and ES 3.00 — catches web breakage on every push |
 | render regression | ubuntu, container with pinned Mesa llvmpipe | `mjrender` over `tests/scenes/*.json` at e.g. 256×192. Compared with goldens using a pixel tolerance and an outlier budget; shader values at sample points vs the CPU oracle |
 | render smoke | windows + mesa-dist-win llvmpipe | a few scenes, loose tolerance (portability check, not exact match) |
 | wasm | ubuntu + emsdk | build; later a headless-Chrome smoke test that screenshots the canvas |
+| macos | macos-15, tags and manual runs only (10× minutes) | build + unit tests on GL 4.1 / Apple libc++ |
+| windows package | windows (MSVC) | `cmake --install --component app` → `mj-windows-x64.zip` (static SDL3 + CRT) as a build artifact; on `v*` tags attached to a GitHub release |
 
 - **Artifacts:** rendered PNGs, diff images and a contact sheet on every run, so a regression can be looked at, not only read about.
 - **Goldens** are generated in the same pinned container (`tools/update-goldens`, via podman or docker), so they match CI bit for bit. Local GPU runs compare against them with a looser tolerance.

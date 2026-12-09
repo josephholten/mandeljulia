@@ -7,3 +7,10 @@ AllowShortIfStatementsOnASingleLine: WithoutElse
 AllowShortLoopsOnASingleLine: true
 AccessModifierOffset: -4
 IncludeBlocks: Regroup
+IncludeCategories:
+  - Regex: '^"'
+    Priority: 1
+  - Regex: '^<(SDL3|imgui|yyjson|doctest|glad|GLES3|EGL|KHR)'
+    Priority: 2
+  - Regex: '^<'
+    Priority: 3

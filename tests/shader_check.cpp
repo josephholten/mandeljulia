@@ -1,17 +1,18 @@
 // Assemble every shader program for each GLSL target and validate it with glslangValidator.
 //   mj_shader_check <glslangValidator> <shader root> <output dir>
 
+#include "gpu/shader_source.hpp"
+
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
 #include <format>
 #include <fstream>
 
-#include "gpu/shader_source.hpp"
-
 int main(int argc, char** argv) {
     if (argc != 4) {
-        std::fprintf(stderr, "usage: mj_shader_check <glslangValidator> <shader root> <output dir>\n");
+        std::fprintf(stderr,
+                     "usage: mj_shader_check <glslangValidator> <shader root> <output dir>\n");
         return 2;
     }
     const std::filesystem::path validator = argv[1], root = argv[2], out = argv[3];
@@ -21,7 +22,9 @@ int main(int argc, char** argv) {
         mj::GlslTarget target;
         const char* name;
     };
-    const Target targets[] = {{mj::GlslTarget::gl460, "gl460"}, {mj::GlslTarget::es300, "es300"}};
+    const Target targets[] = {{mj::GlslTarget::gl460, "gl460"},
+                              {mj::GlslTarget::gl410, "gl410"},
+                              {mj::GlslTarget::es300, "es300"}};
 
     int failures = 0;
     for (const mj::ProgramSpec& program : mj::k_programs)
@@ -39,8 +42,8 @@ int main(int argc, char** argv) {
                 const auto assembled = out / std::format("{}.{}{}", path.stem().string(),
                                                          target.name, path.extension().string());
                 std::ofstream(assembled, std::ios::binary) << source->text;
-                const std::string command = std::format("\"{}\" \"{}\"", validator.string(),
-                                                        assembled.string());
+                const std::string command =
+                    std::format("\"{}\" \"{}\"", validator.string(), assembled.string());
                 const int status = std::system(command.c_str());
                 std::printf("%s %s\n", status == 0 ? "ok  " : "FAIL", label.c_str());
                 failures += status != 0;

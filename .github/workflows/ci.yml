@@ -2,7 +2,15 @@ name: ci
 
 on:
   push:
+    branches: ["**"]
+    tags: ["v*"]
   pull_request:
+  workflow_dispatch:
+
+# A newer push to the same branch cancels the older run (saves Actions minutes).
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   linux:
@@ -44,6 +52,8 @@ jobs:
           ctest --preset asan
 
   windows:
+    # Also produces the download for Windows users: a zip with mj.exe (SDL3 and the C runtime
+    # linked in), shaders/, example states and licences.
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -53,3 +63,45 @@ jobs:
         run: cmake --build --preset windows
       - name: Test (unit; glslang is not installed here)
         run: ctest --preset windows
+      - name: Package
+        shell: pwsh
+        run: |
+          cmake --install build/windows --config Release --component app --prefix mj-windows-x64
+          Compress-Archive -Path mj-windows-x64 -DestinationPath mj-windows-x64.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mj-windows-x64
+          path: mj-windows-x64.zip
+          retention-days: 30
+
+  macos:
+    # macOS runners cost ten times the Linux minutes: only for tags and manual runs.
+    if: startsWith(github.ref, 'refs/tags/') || github.event_name == 'workflow_dispatch'
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install tools
+        run: brew install ninja sdl3 glslang
+      - name: Configure, build, test
+        run: |
+          cmake --preset macos
+          cmake --build --preset macos
+          ctest --preset macos
+
+  release:
+    # Tag vX.Y.Z and push the tag: the Windows zip is attached to a GitHub release.
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [linux, windows]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: mj-windows-x64
+      - name: Create release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: >
+          gh release create "${{ github.ref_name }}" mj-windows-x64.zip
+          --repo "${{ github.repository }}" --title "${{ github.ref_name }}" --generate-notes

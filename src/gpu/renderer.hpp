@@ -3,12 +3,12 @@
 // Draws a ViewState into the current framebuffer. Owns the shader programs; shader files are
 // re-read and rebuilt on request (hot reload) while the previous build keeps drawing.
 
+#include "core/state.hpp"
+#include "gpu/program.hpp"
+
 #include <filesystem>
 #include <string>
 #include <vector>
-
-#include "core/state.hpp"
-#include "gpu/program.hpp"
 
 namespace mj {
 

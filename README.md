@@ -1,2 +1,56 @@
-# Mandeljulia_Pygame
-Mendeljulia Fractal renderer
+# Mandeljulia
+
+Renderers for the 4D Mandelbrot/Julia set, the set of pairs (z₀, c) whose orbit under
+z ↦ z² + c stays bounded, and for quaternion variants. You view it through 2D and 3D slices.
+
+This repository holds two programs:
+
+- **`MandelJulia.py`**: Jan's original pygame/OpenGL application with a 3D raymarcher, many
+  render modes and a settings window. Run it with `python MandelJulia.py` after
+  `pip install -r requirements.txt`.
+- **`mj`**: a C++ rewrite in progress (SDL3, OpenGL 4.6/4.1, WebGL 2 later). It is driven
+  by small JSON state files that are hot-reloaded, and it can render headless. See
+  [DESIGN.md](DESIGN.md) for its goals and plan.
+
+## mj
+
+**Windows and macOS users: start with [docs/SETUP.md](docs/SETUP.md)**. It covers
+downloading the program, installing a compiler, and building.
+
+On Linux, with a C++23 compiler (GCC 14+ or Clang 18+), CMake, Ninja and SDL3 installed:
+
+```sh
+cmake --preset dev
+cmake --build --preset dev
+ctest --preset dev
+./build/dev/mj states/mandelbrot.json
+```
+
+The presets are `dev` (debug), `release`, `asan` (address and undefined-behaviour
+sanitizers), `ci` (release with warnings as errors), `windows` and `macos`.
+
+### Keys
+
+They follow Jan's application where it makes sense. Tab shows the full list on screen.
+
+| Key | Action |
+| --- | --- |
+| A/D, Space/C, W/S, E/Q | move along the view's axes 0, 1, 2, 3 |
+| +/- | movement speed |
+| arrows | turn |
+| 1–6 (Shift: back) | rotate in the planes 01 02 03 12 13 23 |
+| F1–F4 | face +x, +y, +z, +w; held together: the diagonal |
+| R | reset the view |
+| mouse drag / wheel | pan / zoom about the cursor |
+| Tab or Enter | overlay |
+| F11 | fullscreen |
+| Ctrl+S / Ctrl+R | save to / reload from the state file |
+
+### Releases
+
+CI builds a Windows zip on every push (under *Actions*, as a build artifact). When a
+`v*` tag is pushed, the zip is attached to a GitHub release:
+
+```sh
+git tag v0.1.0 && git push origin v0.1.0
+```
