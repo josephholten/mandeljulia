@@ -79,6 +79,16 @@ if(MJ_BUILD_TOOLS)
     install(TARGETS mjrender RUNTIME DESTINATION . COMPONENT app)
     add_executable(mjbench src/tools/mjbench.cpp)
     target_link_libraries(mjbench PRIVATE mj_headless mj_warnings)
+    # mjmesh: 3D slice -> STL/PLY. mj_mesh is CPU-only (voxels, marching cubes, files);
+    # mj_mesh_gpu adds the GPU field and the pipeline.
+    find_package(Threads REQUIRED)
+    add_library(mj_mesh STATIC src/mesh/marching_cubes.cpp src/mesh/mesh_io.cpp src/mesh/voxels.cpp)
+    target_link_libraries(mj_mesh PUBLIC mj_core Threads::Threads PRIVATE mj_warnings)
+    add_library(mj_mesh_gpu STATIC src/mesh/slice_mesh.cpp src/mesh/voxel_field.cpp)
+    target_link_libraries(mj_mesh_gpu PUBLIC mj_mesh mj_gpu PRIVATE mj_warnings)
+    add_executable(mjmesh src/tools/mjmesh.cpp)
+    target_link_libraries(mjmesh PRIVATE mj_mesh_gpu mj_headless mj_warnings)
+    install(TARGETS mjmesh RUNTIME DESTINATION . COMPONENT app)
 endif()
 
 # --- app: SDL3 + Dear ImGui viewer --------------------------------------------------------------

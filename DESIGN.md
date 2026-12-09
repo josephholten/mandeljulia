@@ -55,7 +55,7 @@ mj/
     video/         video files through linked FFmpeg libraries (optional)
     cli/
       mjrender.cpp   state.json -> PNG, path.json -> video/frames, no window
-      mjmesh.cpp     (later) state.json -> STL/PLY of the 3D slice, for 3D printing
+      mjmesh.cpp     state.json -> STL/PLY of the 3D slice, for 3D printing
   shaders/
     common.glsl      version/precision shim, complex & quaternion helpers
     formula_*.glsl   one per formula: iteration + Jacobian
@@ -362,38 +362,51 @@ Examples in `paths/`.
 
 ## 3D mesh export (for 3D printing)
 
-Jan's app exports only PNGs. `mjmesh` turns the 3D slice of a state (frame axes 0–2, the
-same hyperplane `raymarch3d` shows) into a printable mesh. It is CPU-only and builds on
-`core/formulas`, so it runs headless and in CI like `mjrender`.
+Jan's app exports only PNGs. `mjmesh STATE.json -o out.stl [-o out.ply]` turns the 3D slice
+of a state (frame axes 0–2, the same hyperplane `raymarch3d` shows) into a printable mesh.
+The pipeline is hybrid, GPU for the field and CPU for the topology, and handles 1024³
+(10⁹ voxels) in about 6 s and 0.4 GB on the laptop's integrated GPU (`src/mesh/`).
 
-1. **Sample.** Use a voxel grid over a box in slice coordinates (state field `mesh.box`,
-   with `mesh.resolution` around 256–1024 per side) and one of two fields:
-   - inside/outside from the escape test, which gives exactly what the raymarcher shows;
-   - the signed distance estimate (exterior DE, negative inside). That gives smoother
-     surfaces and sub-voxel placement.
-   The grid is embarrassingly parallel (threads; GPU compute later). A sparse or
-   octree grid that refines only cells near the boundary keeps 1024³ affordable.
-2. **Thicken for printability.** Threshold the distance field at ε > 0 instead of at 0, or
-   apply a morphological closing on the voxels. This sets the minimum wall or feature
-   thickness: filaments thinner than the printer's nozzle (about 0.4 mm at print scale)
-   either vanish or break. Drop small components that are not connected to the main body
-   (connected-component labelling on the grid).
-3. **Extract the surface** with marching cubes, or surface nets / dual contouring. The
-   surface-net variants give fewer, better-shaped triangles and can use the analytic
-   gradient (`Orbit::gradient_direction`) for vertex placement. The mesh is closed by
-   intersecting with the box, or with Jan's clip sphere (`bound_radius`), so it is
-   watertight with a flat cut face to stand on.
-4. **Write** binary STL (universal) or PLY (with per-vertex colour from Jan's palette, for
-   colour printers or rendering), in millimetres via `mesh.size_mm`.
-5. **Check:** the mesh is manifold and watertight (every edge shared by exactly two
-   triangles) and has a consistent orientation; report its volume, triangle count and
-   thinnest feature. Decimation and remeshing are left to MeshLab or Blender, but the
-   tool should emit a mesh that slicers accept without repair.
+1. **Field, on the GPU** (`shaders/voxel_field.frag`, slab by slab into tiled targets, read
+   back through two pixel-pack buffers so drawing and reading overlap). The field is −1
+   where the orbit stays bounded, else the distance estimate. The solid is DE ≤ ε with
+   `--thicken ε` (default one voxel), so filaments survive printing. This pass thresholds
+   in the shader and returns one byte per voxel, packed into a 1-bit grid on the CPU.
+   The escape radius is max(64, `raymarch.bailout`), since the DE is poor at Jan's 2.
+2. **Cleanup, on the CPU, on the bit grid** (row-wise flood fills with 64-bit word
+   operations, no recursion):
+   - optional closing (`--close R`), for a minimum feature size;
+   - **cavity fill:** every empty voxel not 6-connected to the box boundary becomes solid.
+     That removes trapped voids, which cannot be printed, and the hidden inner shells that
+     slicers choke on (`--no-fill` keeps them);
+   - only the largest 18-connected component is kept (`--min-component` for others).
+   Solid is 18-connected and empty 6-connected: exactly the pair the marching-cubes table
+   implements, so the number of surfaces equals the number of components.
+3. **Surface.** A second GPU pass recomputes the field only at voxels next to the surface,
+   for sub-voxel vertex placement. Voxels the cleanup changed get ±half a voxel. Then comes
+   marching cubes, with the case table generated from one face rule matching (18, 6):
+   vertices welded by grid edge, and centroid vertices where a triangulation diagonal
+   would join two edges of one face. The grid is padded with outside, so the box closes
+   the mesh with flat cut faces. The result is a closed, consistently oriented 2-manifold
+   by construction.
+4. **Write** binary STL or binary PLY (vertex colours from Jan's palette) in millimetres
+   (`--size-mm`, longest box side), standing as the 3D view shows it.
+5. **Check, every run:** watertight, manifold, oriented, volume, area, Euler
+   characteristic and size. A mesh that fails is written anyway, with exit status 1.
 
-Fractal boundaries have detail at every scale, so the voxel size *is* the print
-resolution. Choose it from the target size and the nozzle, not as large as memory
-allows. Tests: a field with a known answer (a ball) must give a watertight mesh with the
-expected volume within tolerance; fractal meshes must be manifold and watertight.
+Measured (Radeon 780M): Jan's view at 384³ gives 0.73 M triangles in 0.45 s, and at 1024³
+5.7 M triangles in 5.9 s. Cavity filling removes about 700–1700 inner shells there, 1–3%
+of the triangles.
+
+Open points:
+- **Thickening fattens dust.** Where the slice crosses c outside M, the Julia sets are
+  Cantor dust that the raymarcher never shows, but DE ≤ ε turns it into solid fins and
+  "ears" (real c > 1/4 in Jan's view). `--thicken 0` or a tighter `--box` avoids it. A
+  better policy, e.g. thickening only where the dust is near the bounded set, is undecided.
+- Mesh settings are CLI-only so far; `mesh.*` state fields would let a state file carry them.
+- The orbit code is a copy of the one in `raymarch3d.frag`; share it as `shaders/orbit.glsl`.
+- fp32 field, so zoom depth is limited as in the renderer; 32-bit indices; no decimation
+  (MeshLab or Blender).
 
 ## Order of work
 
@@ -407,4 +420,4 @@ expected volume within tolerance; fractal meshes must be manifold and watertight
 5. Emscripten build.
 6. Quaternion formulas, then Jan's extras as needed.
 7. Tan Lei; perturbation.
-8. `mjmesh`: 3D slice to STL/PLY for 3D printing (can come earlier; needs only stage 3).
+8. `mjmesh`: 3D slice to STL/PLY for 3D printing: done (hybrid GPU field + CPU cleanup).

@@ -87,6 +87,19 @@ Press K in the viewer to collect keys, P to preview them, then render:
 on Windows the `windows` preset builds them with vcpkg, LGPL parts only). Without them,
 `--out-dir` still writes PNG frames.
 
+### 3D printing
+
+`mjmesh` turns the 3D slice of a state into a watertight mesh. The GPU evaluates the
+distance estimate on a voxel grid, the CPU fills enclosed cavities and drops loose pieces,
+and marching cubes writes binary STL or PLY (with colours), in millimetres:
+
+```sh
+./build/release/mjmesh states/jan_default.json --resolution 512 --size-mm 120 -o jan.stl
+./build/release/mjmesh view.json --thicken 0.5mm --close 1 -o view.stl -o view.ply
+```
+
+Every run reports whether the mesh is watertight, manifold and oriented, and its volume.
+
 ### Benchmarks
 
 `mjbench` times scenes on the GPU (median of 10 frames, `GL_TIME_ELAPSED`) and reports the

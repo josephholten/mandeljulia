@@ -8,6 +8,8 @@
 #include <filesystem>
 #include <format>
 #include <fstream>
+#include <iterator>
+#include <vector>
 
 int main(int argc, char** argv) {
     if (argc != 4) {
@@ -26,8 +28,11 @@ int main(int argc, char** argv) {
                               {mj::GlslTarget::gl410, "gl410"},
                               {mj::GlslTarget::es300, "es300"}};
 
+    std::vector<mj::ProgramSpec> programs(std::begin(mj::k_programs), std::end(mj::k_programs));
+    programs.insert(programs.end(), std::begin(mj::k_tool_programs), std::end(mj::k_tool_programs));
+
     int failures = 0;
-    for (const mj::ProgramSpec& program : mj::k_programs)
+    for (const mj::ProgramSpec& program : programs)
         for (const Target& target : targets)
             for (const char* file : {program.vertex, program.fragment}) {
                 const std::filesystem::path path(file);

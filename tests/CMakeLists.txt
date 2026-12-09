@@ -47,3 +47,25 @@ if(MJ_RENDER_TESTS)
     set_tests_properties(render PROPERTIES LABELS render
         ENVIRONMENT "LIBGL_ALWAYS_SOFTWARE=1;GALLIUM_DRIVER=llvmpipe")
 endif()
+
+# mjmesh (src/mesh): voxel cleanup, marching cubes and mesh files on the CPU; with the render
+# tests also the GPU field and a small mesh on llvmpipe.
+if(TARGET mj_mesh)
+    add_executable(mj_mesh_tests unit/main.cpp mesh/voxels_test.cpp mesh/marching_cubes_test.cpp)
+    target_link_libraries(mj_mesh_tests PRIVATE mj_mesh doctest::doctest mj_warnings)
+    target_compile_definitions(mj_mesh_tests PRIVATE
+        MJ_MESH_TEST_OUT="${CMAKE_CURRENT_BINARY_DIR}/mesh_out")
+    add_test(NAME mesh COMMAND mj_mesh_tests)
+    set_tests_properties(mesh PROPERTIES LABELS unit)
+    if(MJ_RENDER_TESTS)
+        add_executable(mj_mesh_gpu_tests unit/main.cpp mesh/mesh_gpu_test.cpp)
+        target_link_libraries(mj_mesh_gpu_tests PRIVATE mj_mesh_gpu mj_headless doctest::doctest
+                                                        mj_warnings)
+        target_compile_definitions(mj_mesh_gpu_tests PRIVATE
+            MJ_SOURCE_SHADER_DIR="${PROJECT_SOURCE_DIR}/shaders"
+            MJ_STATES_DIR="${PROJECT_SOURCE_DIR}/states")
+        add_test(NAME mesh_gpu COMMAND mj_mesh_gpu_tests)
+        set_tests_properties(mesh_gpu PROPERTIES LABELS render
+            ENVIRONMENT "LIBGL_ALWAYS_SOFTWARE=1;GALLIUM_DRIVER=llvmpipe")
+    endif()
+endif()

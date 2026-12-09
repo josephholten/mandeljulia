@@ -67,4 +67,9 @@ inline constexpr ProgramSpec k_programs[] = {
     {"raymarch3d", "fullscreen.vert", "raymarch3d.frag"},
 };
 
+// Programs of the command-line tools, which build their own; validated like k_programs.
+inline constexpr ProgramSpec k_tool_programs[] = {
+    {"voxel_field", "fullscreen.vert", "voxel_field.frag"}, // mjmesh
+};
+
 } // namespace mj
