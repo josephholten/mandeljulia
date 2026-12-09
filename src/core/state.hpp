@@ -105,7 +105,9 @@ enum class SurfacePalette {
     point_distance,  // distance from palette_point, banded
     travel_distance, // the ray's length to the hit, banded
 };
-enum class ColorMode { palette, monochrome };
+// ghost: Jan's volumetric tint by the escape counts along the primary ray (smooth colouring off).
+enum class ColorMode { palette, monochrome, ghost };
+enum class GhostPalette { neon, fire, ocean, aurora, monochrome, ice };
 using Color = std::array<double, 3>; // linear RGB
 
 struct Surface {
@@ -117,6 +119,7 @@ struct Surface {
     double smooth_scale = 1.2;
     Color mono_color{0.30, 0.68, 1.00};
     Vec4 palette_point{0.0, 0.0, 0.0, 0.0};
+    GhostPalette ghost_palette = GhostPalette::neon;
 
     bool operator==(const Surface&) const = default;
 };

@@ -26,7 +26,7 @@ uniform int u_flags;         // MJ_FLAG_* below
 uniform vec4 u_light;
 uniform float u_light_radius;
 uniform int u_palette_style; // surface.palette, in k_surface_palette_names order
-uniform int u_color_mode;    // surface.color_mode: 0 palette, 1 monochrome
+uniform int u_color_mode;    // surface.color_mode: 0 palette, 1 monochrome, 2 ghost
 uniform float u_smooth_scale;
 uniform vec3 u_mono_color;
 uniform vec4 u_palette_point;
@@ -166,7 +166,51 @@ struct Hit {
     int steps;
 };
 
+#ifdef MJ_GHOST
+// Jan's ghost colour mode (the raymarch3d_ghost programs): each march step adds its escape
+// count, as s = (n + 1) / (n + 33) with density s^3 over the step's length; the ray is tinted
+// by a palette of the density-weighted mean signal pulled towards the peak one.
+uniform int u_ghost_palette; // surface.ghost_palette
+float g_ghost_integral, g_ghost_weighted, g_ghost_peak_signal;
+int g_ghost_peak;
+
+vec3 ghost_palette(float signal) {
+    float x = fract(signal * 0.82);
+    if (u_ghost_palette == 1) // fire
+        return mix(vec3(0.10, 0.005, 0.0), vec3(1.0, 0.18, 0.015), smoothstep(0.05, 0.60, x))
+             + vec3(1.0, 0.55, 0.12) * pow(x, 5.0) * 0.35;
+    if (u_ghost_palette == 2) // ocean
+        return mix(vec3(0.0, 0.025, 0.16), vec3(0.0, 0.85, 0.95), smoothstep(0.0, 0.8, x));
+    if (u_ghost_palette == 3) // aurora
+        return mix(vec3(0.03, 0.06, 0.18), vec3(0.24, 1.0, 0.56),
+                   0.5 + 0.5 * sin(x * 6.2831853 + 0.8));
+    if (u_ghost_palette == 4) // monochrome
+        return vec3(0.20 + 0.80 * x) * mix(vec3(1.0), u_mono_color, 0.25);
+    if (u_ghost_palette == 5) // ice
+        return mix(vec3(0.015, 0.035, 0.15), vec3(0.32, 0.82, 1.0), smoothstep(0.0, 0.72, x))
+             + vec3(0.70, 0.92, 1.0) * pow(x, 5.0) * 0.55;
+    vec3 hue = 0.5 + 0.5 * cos(signal * 18.84955592 + vec3(0.0, 2.09439510, 4.18879020));
+    return mix(hue, u_mono_color, 0.18); // neon
+}
+
+// The last march's ghost over `color`: Jan's unlit volume tint, up to 36 % opaque, into the
+// albedo of a hit, over the background of a miss.
+vec3 ghost(vec3 color, bool hit) {
+    if (g_ghost_peak < 0) return color;
+    float mean = g_ghost_weighted / max(g_ghost_integral, 1e-6);
+    float opacity = hit ? 1.0 - exp(-0.85 * g_ghost_integral)
+                        : 1.125 - exp(-0.15 * g_ghost_integral);
+    return mix(color, ghost_palette(mix(mean, g_ghost_peak_signal, 0.72)), min(0.36, opacity));
+}
+#endif
+
 Hit march(vec4 origin, vec4 direction, float t, float t_end, int max_steps) {
+#ifdef MJ_GHOST
+    g_ghost_integral = 0.0;
+    g_ghost_weighted = 0.0;
+    g_ghost_peak_signal = 0.0;
+    g_ghost_peak = -1;
+#endif
     bool use_distance = flag(MJ_FLAG_DISTANCE);
     Hit result = Hit(false, 0.0, vec4(0.0), 0);
     float t_outside = -1.0; // last sample known to escape
@@ -208,6 +252,16 @@ Hit march(vec4 origin, vec4 direction, float t, float t_end, int max_steps) {
                 break;
             }
         }
+#ifdef MJ_GHOST
+        float signal = (float(escape) + 1.0) / (float(escape) + 33.0);
+        float weight = signal * signal * signal * step_size;
+        g_ghost_integral += weight;
+        g_ghost_weighted += signal * weight;
+        if (escape > g_ghost_peak) {
+            g_ghost_peak = escape;
+            g_ghost_peak_signal = signal;
+        }
+#endif
         t_outside = t;
         t += step_size;
     }
@@ -379,7 +433,7 @@ vec3 palette_color(float z_angle, float c_angle, float c_radius, float orbit) {
 // Jan's surface colouring (MandelJulia.py, "Surface coloring"), before lighting.
 vec3 surface_color(vec4 p, float t, vec4 normal) {
     bool smooth_on = flag(MJ_FLAG_SMOOTH);
-    bool diagnostic = u_color_mode == 0 && u_palette_style >= 7; // unlit-style data palettes
+    bool diagnostic = u_color_mode != 1 && u_palette_style >= 7; // unlit-style data palettes
     vec3 color;
     if (diagnostic) {
         if (u_palette_style == 7) // the 4D normal; w folded into all channels
@@ -453,9 +507,16 @@ vec3 shade_ray(vec4 origin, vec4 direction, vec2 screen) {
         color = shade_light(origin + light_t * direction);
     } else if (!hit.hit) {
         color = background(screen) + glow;
+#ifdef MJ_GHOST
+        color = ghost(color, false);
+#endif
     } else {
         vec4 p = origin + hit.t * direction;
-        vec3 albedo = surface_color(p, hit.t, hit.normal) + 0.025 * glow;
+        vec3 albedo = surface_color(p, hit.t, hit.normal);
+#ifdef MJ_GHOST
+        albedo = ghost(albedo, true);
+#endif
+        albedo += 0.025 * glow;
         vec4 to_light = u_light - p;
         float light_distance = length(to_light);
         diffuse = max(dot(hit.normal, to_light / max(light_distance, 1e-5)), 0.0);

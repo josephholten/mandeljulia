@@ -131,6 +131,7 @@ public:
         u_lens,
         u_chromatic,
         u_unblocked,
+        u_ghost_palette,
         uniform_count
     };
 

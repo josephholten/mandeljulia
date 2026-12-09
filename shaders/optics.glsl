@@ -161,8 +161,11 @@ vec3 shade_ray(vec4 origin, vec4 direction, vec2 screen) {
         if (!primary && hit.hit && !on_floor && !seen_from_eye(origin + hit.t * direction, hit.t))
             hit.hit = false; // and, as for Jan, no look further along the ray
         if (!hit.hit && !on_floor) {
-            radiance += weight * (primary ? background(screen) + glow
-                                          : studio_environment(direction, roughness));
+            vec3 seen = primary ? background(screen) + glow : studio_environment(direction, roughness);
+#ifdef MJ_GHOST
+            if (primary) seen = ghost(seen, false);
+#endif
+            radiance += weight * seen;
             weight = vec3(0.0);
             break;
         }
@@ -179,6 +182,9 @@ vec3 shade_ray(vec4 origin, vec4 direction, vec2 screen) {
         vec4 lit_normal = primary || dot(normal, u_eye - p) >= 0.0 ? normal : -normal;
         vec3 albedo = on_floor ? u_floor_color
                                : surface_color(p, primary ? t : distance(p, u_eye), normal);
+#ifdef MJ_GHOST
+        if (primary && !on_floor) albedo = ghost(albedo, true);
+#endif
         if (primary && !on_floor) albedo += 0.025 * glow;
         vec4 to_light = u_light - p;
         float light_distance = length(to_light);

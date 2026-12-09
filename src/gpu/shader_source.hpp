@@ -70,10 +70,18 @@ inline constexpr ProgramSpec k_programs[] = {
     {"raymarch3d", "fullscreen.vert", "raymarch3d.frag"},
     {"slice2d_perturb", "fullscreen.vert", "slice2d_perturb.frag"},
     {"present", "fullscreen.vert", "present.frag"}, // Renderer::present
+    // Variants of raymarch3d, index 3 + (optics 1 | lens 2 | ghost 4):
     {"raymarch3d_optics", "fullscreen.vert", "raymarch3d.frag", "MJ_OPTICS 1"},
     {"raymarch3d_lens", "fullscreen.vert", "raymarch3d.frag", "MJ_LENS 1"},
     {"raymarch3d_optics_lens", "fullscreen.vert", "raymarch3d.frag",
      "MJ_OPTICS 1\n#define MJ_LENS 1"},
+    {"raymarch3d_ghost", "fullscreen.vert", "raymarch3d.frag", "MJ_GHOST 1"},
+    {"raymarch3d_optics_ghost", "fullscreen.vert", "raymarch3d.frag",
+     "MJ_OPTICS 1\n#define MJ_GHOST 1"},
+    {"raymarch3d_lens_ghost", "fullscreen.vert", "raymarch3d.frag",
+     "MJ_LENS 1\n#define MJ_GHOST 1"},
+    {"raymarch3d_optics_lens_ghost", "fullscreen.vert", "raymarch3d.frag",
+     "MJ_OPTICS 1\n#define MJ_LENS 1\n#define MJ_GHOST 1"},
 };
 
 // Programs of the command-line tools, which build their own; validated like k_programs.

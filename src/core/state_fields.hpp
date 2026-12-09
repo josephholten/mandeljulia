@@ -39,7 +39,9 @@ inline constexpr std::string_view k_surface_normal_names[] = {"shading_limit", "
 inline constexpr std::string_view k_surface_palette_names[] = {
     "classic", "electric", "fire",   "ocean",          "prismatic",
     "ice",     "icebox",   "normal", "point_distance", "travel_distance"};
-inline constexpr std::string_view k_color_mode_names[] = {"palette", "monochrome"};
+inline constexpr std::string_view k_color_mode_names[] = {"palette", "monochrome", "ghost"};
+inline constexpr std::string_view k_ghost_palette_names[] = {"neon",   "fire",       "ocean",
+                                                             "aurora", "monochrome", "ice"};
 inline constexpr std::string_view k_tone_mapping_names[] = {"off", "reinhard", "aces"};
 inline constexpr std::string_view k_material_mode_names[] = {"standard", "metallic", "dielectric",
                                                             "glass", "mirror"};
@@ -87,6 +89,7 @@ template <class V, same_or_const<Surface> Self> void describe(V& v, Self& s) {
     v.number("smooth_scale", s.smooth_scale, {0.0, 1e3});
     v.color("mono_color", s.mono_color);
     v.coordinates("palette_point", s.palette_point);
+    v.enumeration("ghost_palette", s.ghost_palette, k_ghost_palette_names);
 }
 
 template <class V, same_or_const<Camera> Self> void describe(V& v, Self& c) {

@@ -38,6 +38,7 @@ constexpr const char* k_uniform_names[] = {
     "u_distortion",    "u_aperture",
     "u_focus_distance", "u_lens",
     "u_chromatic",     "u_unblocked",
+    "u_ghost_palette",
 };
 static_assert(std::size(k_uniform_names) == Renderer::uniform_count);
 
@@ -59,6 +60,11 @@ bool needs_optics(const ViewState& state) {
            (state.material.mode != MaterialMode::standard || state.floor.enabled);
 }
 
+// Jan's smooth colouring; ghost colouring replaces it.
+bool smooth_colouring(const ViewState& state) {
+    return state.surface.smooth && state.surface.color_mode != ColorMode::ghost;
+}
+
 // Jan's lens needs a raymarch3d_lens program.
 bool needs_lens(const ViewState& state) {
     const Lens& l = state.lens;
@@ -69,8 +75,9 @@ bool needs_lens(const ViewState& state) {
 
 // The 3D program for `state`: k_programs index.
 int raymarch_program(const ViewState& state) {
-    const bool optics = needs_optics(state), lens = needs_lens(state);
-    return optics && lens ? 6 : lens ? 5 : optics ? 4 : 1;
+    const int variant = (needs_optics(state) ? 1 : 0) | (needs_lens(state) ? 2 : 0) |
+                        (state.surface.color_mode == ColorMode::ghost ? 4 : 0);
+    return variant == 0 ? 1 : 3 + variant;
 }
 
 // Rays per pixel at most in one pass, relative to the plain 3D view.
@@ -283,7 +290,7 @@ void Renderer::draw(const ViewState& state, int width, int height, DrawOptions o
                         (r.refine == HitRefine::bisect ? k_flag_bisect : 0) |
                         (r.mid_guard ? k_flag_mid_guard : 0) |
                         (r.normal == SurfaceNormal::escape ? k_flag_escape_normal : 0) |
-                        (state.surface.smooth ? k_flag_smooth : 0) |
+                        (smooth_colouring(state) ? k_flag_smooth : 0) |
                         (state.divider.enabled ? k_flag_divider : 0));
         {
             // The kept side as dot(p, n) >= offset, n a unit normal towards it (Jan: a
@@ -304,6 +311,7 @@ void Renderer::draw(const ViewState& state, int width, int height, DrawOptions o
         const Surface& s = state.surface;
         glUniform1i(loc[u_palette_style], static_cast<int>(s.palette));
         glUniform1i(loc[u_color_mode], static_cast<int>(s.color_mode));
+        glUniform1i(loc[u_ghost_palette], static_cast<int>(s.ghost_palette));
         glUniform1f(loc[u_smooth_scale], to_float(s.smooth_scale));
         glUniform3f(loc[u_mono_color], to_float(s.mono_color[0]), to_float(s.mono_color[1]),
                     to_float(s.mono_color[2]));
@@ -386,7 +394,8 @@ void Renderer::draw(const ViewState& state, int width, int height, DrawOptions o
     // pixels (red outwards, blue inwards), and several lens samples blend into a running
     // mean (the viewer's accumulator instead draws one per frame).
     const double shift = state.lens.chromatic_aberration * std::min(width, height);
-    const bool single = output_ == RenderOutput::values || index < 5; // no lens program
+    const bool lens_program = index >= 4 && ((index - 3) & 2) != 0;
+    const bool single = output_ == RenderOutput::values || !lens_program;
     const int passes = shift > 0.0 && !single ? 3 : 1;
     const int samples = single ? 1 : lens_samples;
     const int total = options.lens_total > 0 ? options.lens_total : samples;
