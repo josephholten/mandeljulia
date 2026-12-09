@@ -1,0 +1,74 @@
+#include <doctest/doctest.h>
+
+#include <filesystem>
+
+#include "core/state.hpp"
+
+using namespace mj;
+
+TEST_CASE("to_json / apply_json round-trips exactly") {
+    ViewState state;
+    state.frame.origin = {0.1, -1.0 / 3.0, -0.7453, 0.1127};
+    state.frame.axes = rotate_local(state.frame.axes, 0, 2, 0.123456789);
+    state.frame.scale = 1.0e-7 / 3.0;
+    state.max_iterations = 12345;
+    state.bailout = 1e3;
+    state.palette = {0.0175, 0.25};
+
+    ViewState loaded;
+    REQUIRE(apply_json(loaded, to_json(state)));
+    CHECK(loaded == state);
+}
+
+TEST_CASE("partial files layer on top of the current state") {
+    ViewState state;
+    state.max_iterations = 777;
+    REQUIRE(apply_json(state, R"({"palette": {"phase": 0.5}})"));
+    CHECK(state.max_iterations == 777);
+    CHECK(state.palette.phase == 0.5);
+    CHECK(state.palette.frequency == ViewState{}.palette.frequency);
+}
+
+TEST_CASE("coordinates accept decimal strings and numbers") {
+    ViewState state;
+    REQUIRE(apply_json(state, R"({"frame": {"origin": ["0.25", 0, "-1e-3", 2], "scale": "0.5"}})"));
+    CHECK(state.frame.origin == Vec4{0.25, 0.0, -1e-3, 2.0});
+    CHECK(state.frame.scale == 0.5);
+}
+
+TEST_CASE("invalid input is rejected and leaves the state unchanged") {
+    const ViewState original;
+    const char* cases[] = {
+        R"({"iterations": 0})",
+        R"({"iteration": 10})",
+        R"({"bailout": 1.5})",
+        R"({"frame": {"scale": "-1"}})",
+        R"({"frame": {"origin": ["0", "x", "0", "0"]}})",
+        R"({"frame": {"axes": [[1,0,0,0],[1,0,0,0],[0,0,1,0],[0,0,0,1]]}})",
+        R"({"formula": "burning_ship"})",
+        R"({"schema": 2})",
+        R"([1, 2])",
+        R"({"iterations": 10,)",
+    };
+    for (const char* json : cases) {
+        CAPTURE(json);
+        ViewState state = original;
+        auto result = apply_json(state, json);
+        CHECK_FALSE(result);
+        CHECK(state == original);
+    }
+}
+
+TEST_CASE("nearly orthonormal hand-written axes are cleaned up") {
+    ViewState state;
+    REQUIRE(apply_json(state, R"({"frame": {"axes": [[0.7071, 0.7071, 0, 0], [-0.7071, 0.7071, 0, 0],
+                                                      [0, 0, 1, 0], [0, 0, 0, 1]]}})"));
+    CHECK(orthonormality_error(state.frame.axes) < 1e-14);
+}
+
+TEST_CASE("the example state files load") {
+    for (const auto& entry : std::filesystem::directory_iterator(MJ_STATES_DIR)) {
+        CAPTURE(entry.path().string());
+        CHECK(load_state_file(entry.path()));
+    }
+}

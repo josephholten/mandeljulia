@@ -1,0 +1,55 @@
+name: ci
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  linux:
+    # Arch matches the development machine and ships current GCC/Clang, SDL3 and glslang.
+    runs-on: ubuntu-24.04
+    container: archlinux:latest
+    strategy:
+      fail-fast: false
+      matrix:
+        compiler: [gcc, clang]
+    steps:
+      - name: Install toolchain
+        run: |
+          pacman -Syu --noconfirm --needed base-devel cmake ninja git clang sdl3 glslang mesa
+      - uses: actions/checkout@v4
+      - name: Configure
+        run: |
+          if [ "${{ matrix.compiler }}" = clang ]; then export CC=clang CXX=clang++; fi
+          cmake --preset ci
+      - name: Build
+        run: cmake --build --preset ci
+      - name: Test (unit + shader validation)
+        run: ctest --preset ci
+
+  sanitizers:
+    runs-on: ubuntu-24.04
+    container: archlinux:latest
+    steps:
+      - name: Install toolchain
+        run: pacman -Syu --noconfirm --needed base-devel cmake ninja git clang sdl3 glslang mesa
+      - uses: actions/checkout@v4
+      - name: Configure, build, test with ASan + UBSan
+        env:
+          CC: clang
+          CXX: clang++
+        run: |
+          cmake --preset asan -DMJ_BUILD_APP=OFF
+          cmake --build --preset asan
+          ctest --preset asan
+
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure (SDL3 is fetched and built)
+        run: cmake --preset windows
+      - name: Build
+        run: cmake --build --preset windows
+      - name: Test (unit; glslang is not installed here)
+        run: ctest --preset windows

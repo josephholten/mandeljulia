@@ -1,0 +1,29 @@
+#pragma once
+
+// The overlay: a fixed strip along the right edge (no floating windows). Shows the state
+// file and its status, the values that differ from the defaults, the 4D cursor and timings;
+// allows a few simple edits, which stay in memory until saved.
+
+#include <string>
+
+#include "core/state.hpp"
+
+namespace mj {
+
+struct OverlayInfo {
+    std::string state_path; // empty: no file
+    bool dirty = false;     // in-memory edits not saved
+    bool conflict = false;  // file changed on disk while dirty
+    std::string state_error;
+    std::string shader_error;
+    bool shaders_building = false;
+    double shader_build_seconds = 0.0;
+    Vec4 cursor{};
+    bool cursor_valid = false;
+    double frame_ms = 0.0;
+};
+
+// Returns true if the user edited `state`.
+bool draw_overlay(ViewState& state, const OverlayInfo& info);
+
+} // namespace mj
