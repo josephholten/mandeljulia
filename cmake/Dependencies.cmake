@@ -1,32 +1,58 @@
-# Third-party dependencies, pinned by tag and hash. SDL3 is taken from the system when a
-# matching version is installed and fetched otherwise (e.g. on Windows).
+# Third-party dependencies. Each is looked for first, so whoever builds decides where it comes
+# from:
+#   Linux    system packages (pacman -S sdl3 yyjson doctest stb)
+#   Windows  vcpkg, from vcpkg.json; the windows preset turns it on (VCPKG_ROOT)
+#   macOS    Homebrew (brew install sdl3 ...), or vcpkg with the vcpkg preset
+# Whatever is not found is downloaded, pinned by hash. That fallback only exists for small
+# CMake-friendly libraries; anything heavier (GMP/MPFR later) must come from a package manager.
 include(FetchContent)
+
+# Where each dependency came from, printed at the end of configuration.
+set(MJ_DEPENDENCY_REPORT "")
+macro(mj_report name)
+    string(TOLOWER ${name} mj_lower_name)
+    if(${mj_lower_name}_SOURCE_DIR)
+        list(APPEND MJ_DEPENDENCY_REPORT "${name}: downloaded")
+    else()
+        list(APPEND MJ_DEPENDENCY_REPORT "${name}: found")
+    endif()
+endmacro()
 
 FetchContent_Declare(yyjson
     URL https://github.com/ibireme/yyjson/archive/refs/tags/0.13.0.tar.gz
     URL_HASH SHA256=34e0f62a2bc11ab20d601e8ca1cc2b2079503aa45119a19133d89d19b94a0fae
+    # yyjson's installed config has no version file, so a version here would reject it.
+    FIND_PACKAGE_ARGS CONFIG
 )
 set(YYJSON_BUILD_TESTS OFF CACHE INTERNAL "")
 FetchContent_MakeAvailable(yyjson)
 if(NOT TARGET yyjson::yyjson)
     add_library(yyjson::yyjson ALIAS yyjson)
 endif()
+mj_report(yyjson)
 
-# stb has no releases; pinned to a commit. PNG writing and reading (public domain / MIT).
-FetchContent_Declare(stb
-    URL https://github.com/nothings/stb/archive/6b5799bae8a1fe3792691ef4b72ae26434c3e799.tar.gz
-    URL_HASH SHA256=87e9ecd2d2e0cb8fa35bf5a93ea6ca3999595ea4f0a4738ed1aac0a34cbd4da9
-)
-FetchContent_MakeAvailable(stb)
+# stb: header-only, no CMake package. Arch puts the headers in include/stb/, vcpkg in include/.
+find_path(MJ_STB_INCLUDE_DIR stb_image_write.h PATH_SUFFIXES stb)
+if(NOT MJ_STB_INCLUDE_DIR)
+    FetchContent_Declare(stb
+        URL https://github.com/nothings/stb/archive/6b5799bae8a1fe3792691ef4b72ae26434c3e799.tar.gz
+        URL_HASH SHA256=87e9ecd2d2e0cb8fa35bf5a93ea6ca3999595ea4f0a4738ed1aac0a34cbd4da9
+    )
+    FetchContent_MakeAvailable(stb)
+    set(MJ_STB_INCLUDE_DIR ${stb_SOURCE_DIR})
+endif()
 add_library(mj_stb INTERFACE)
-target_include_directories(mj_stb SYSTEM INTERFACE ${stb_SOURCE_DIR})
+target_include_directories(mj_stb SYSTEM INTERFACE ${MJ_STB_INCLUDE_DIR})
+mj_report(stb)
 
 if(MJ_BUILD_TESTS)
     FetchContent_Declare(doctest
         URL https://github.com/doctest/doctest/archive/refs/tags/v2.5.3.tar.gz
         URL_HASH SHA256=174ebc4e769928959614789c5b4e9c3d0a0f81a62bb608756b127bfebfb21331
+        FIND_PACKAGE_ARGS 2.4 CONFIG
     )
     FetchContent_MakeAvailable(doctest)
+    mj_report(doctest)
 endif()
 
 if(MJ_BUILD_APP OR (MJ_BUILD_TOOLS AND NOT CMAKE_SYSTEM_NAME STREQUAL Linux))
@@ -37,24 +63,34 @@ if(MJ_BUILD_APP OR (MJ_BUILD_TOOLS AND NOT CMAKE_SYSTEM_NAME STREQUAL Linux))
     )
     set(SDL_TEST_LIBRARY OFF CACHE INTERNAL "")
     FetchContent_MakeAvailable(SDL3)
+    mj_report(SDL3)
 endif()
 
 if(MJ_BUILD_APP)
-    # Dear ImGui has no CMake build of its own.
-    FetchContent_Declare(imgui
-        URL https://github.com/ocornut/imgui/archive/refs/tags/v1.93.1.tar.gz
-        URL_HASH SHA256=ab054563b427b32d3096a1bd975813d355aaabecfeb537f13cfda9d1dedfe2af
-    )
-    FetchContent_MakeAvailable(imgui)
-    add_library(mj_imgui STATIC
-        ${imgui_SOURCE_DIR}/imgui.cpp
-        ${imgui_SOURCE_DIR}/imgui_draw.cpp
-        ${imgui_SOURCE_DIR}/imgui_tables.cpp
-        ${imgui_SOURCE_DIR}/imgui_widgets.cpp
-        ${imgui_SOURCE_DIR}/backends/imgui_impl_opengl3.cpp
-        ${imgui_SOURCE_DIR}/backends/imgui_impl_sdl3.cpp
-    )
-    target_include_directories(mj_imgui SYSTEM PUBLIC ${imgui_SOURCE_DIR} ${imgui_SOURCE_DIR}/backends)
-    target_compile_definitions(mj_imgui PUBLIC IMGUI_DISABLE_OBSOLETE_FUNCTIONS)
-    target_link_libraries(mj_imgui PUBLIC SDL3::SDL3)
+    # vcpkg's imgui port, with features sdl3-binding and opengl3-binding, includes the backends.
+    find_package(imgui CONFIG QUIET)
+    add_library(mj_imgui INTERFACE)
+    if(TARGET imgui::imgui)
+        target_link_libraries(mj_imgui INTERFACE imgui::imgui)
+    else()
+        # Dear ImGui has no CMake build of its own.
+        FetchContent_Declare(imgui
+            URL https://github.com/ocornut/imgui/archive/refs/tags/v1.93.1.tar.gz
+            URL_HASH SHA256=ab054563b427b32d3096a1bd975813d355aaabecfeb537f13cfda9d1dedfe2af
+        )
+        FetchContent_MakeAvailable(imgui)
+        add_library(mj_imgui_build STATIC
+            ${imgui_SOURCE_DIR}/imgui.cpp
+            ${imgui_SOURCE_DIR}/imgui_draw.cpp
+            ${imgui_SOURCE_DIR}/imgui_tables.cpp
+            ${imgui_SOURCE_DIR}/imgui_widgets.cpp
+            ${imgui_SOURCE_DIR}/backends/imgui_impl_opengl3.cpp
+            ${imgui_SOURCE_DIR}/backends/imgui_impl_sdl3.cpp
+        )
+        target_include_directories(mj_imgui_build SYSTEM PUBLIC ${imgui_SOURCE_DIR}
+                                                                ${imgui_SOURCE_DIR}/backends)
+        target_link_libraries(mj_imgui_build PUBLIC SDL3::SDL3)
+        target_link_libraries(mj_imgui INTERFACE mj_imgui_build)
+    endif()
+    mj_report(imgui)
 endif()

@@ -81,14 +81,8 @@ if(MJ_BUILD_APP)
     )
     target_link_libraries(mj PRIVATE mj_gpu mj_imgui SDL3::SDL3 mj_warnings)
 
-    set(licenses ${imgui_SOURCE_DIR}/LICENSE.txt ${yyjson_SOURCE_DIR}/LICENSE
-                 ${PROJECT_SOURCE_DIR}/third_party/glad/README.md)
-    set(license_names "Dear ImGui" yyjson glad)
-    if(sdl3_SOURCE_DIR) # fetched and linked in, not the system's
-        list(APPEND licenses ${sdl3_SOURCE_DIR}/LICENSE.txt)
-        list(APPEND license_names SDL3)
-    endif()
-    mj_embed(mj FUNCTION embedded_licenses FILES ${licenses} NAMES ${license_names})
+    file(GLOB licenses CONFIGURE_DEPENDS ${PROJECT_SOURCE_DIR}/third_party/licenses/*.txt)
+    mj_embed(mj FUNCTION embedded_licenses FILES ${licenses})
     # No console window behind the viewer on Windows; errors go to a message box.
     set_target_properties(mj PROPERTIES WIN32_EXECUTABLE ON)
 
@@ -102,3 +96,6 @@ if(MJ_BUILD_TESTS)
     enable_testing()
     add_subdirectory(tests)
 endif()
+
+list(JOIN MJ_DEPENDENCY_REPORT ", " report)
+message(STATUS "Dependencies: ${report}")

@@ -24,7 +24,7 @@ jobs:
     steps:
       - name: Install toolchain
         run: |
-          pacman -Syu --noconfirm --needed base-devel cmake ninja git clang sdl3 glslang mesa
+          pacman -Syu --noconfirm --needed base-devel cmake ninja git clang sdl3 yyjson doctest stb glslang mesa
       - uses: actions/checkout@v4
       - name: Configure
         run: |
@@ -47,7 +47,7 @@ jobs:
     container: archlinux:latest
     steps:
       - name: Install toolchain
-        run: pacman -Syu --noconfirm --needed base-devel cmake ninja git clang sdl3 glslang mesa
+        run: pacman -Syu --noconfirm --needed base-devel cmake ninja git clang sdl3 yyjson doctest stb glslang mesa
       - uses: actions/checkout@v4
       - name: Configure, build, test with ASan + UBSan
         env:
@@ -64,7 +64,24 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Configure (SDL3 is fetched and built; only built-in shaders, as in a release)
+      - name: vcpkg at the manifest's baseline
+        shell: pwsh
+        run: |
+          $baseline = (Get-Content vcpkg.json | ConvertFrom-Json).'builtin-baseline'
+          $root = Join-Path $env:RUNNER_TEMP vcpkg
+          git clone -q --filter=blob:none https://github.com/microsoft/vcpkg $root
+          git -C $root checkout -q $baseline
+          & "$root\bootstrap-vcpkg.bat" -disableMetrics
+          $cache = Join-Path $env:RUNNER_TEMP vcpkg-cache
+          New-Item -ItemType Directory -Force $cache | Out-Null
+          "VCPKG_ROOT=$root" >> $env:GITHUB_ENV
+          "VCPKG_BINARY_SOURCES=clear;files,$cache,readwrite" >> $env:GITHUB_ENV
+      - name: Cache built vcpkg packages
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}\vcpkg-cache
+          key: vcpkg-windows-static-${{ hashFiles('vcpkg.json') }}
+      - name: Configure (only built-in shaders, as in a release)
         run: cmake --preset windows -DMJ_SOURCE_SHADERS=OFF
       - name: Build
         run: cmake --build --preset windows
@@ -91,7 +108,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Install tools
-        run: brew install ninja sdl3 glslang
+        run: brew install ninja sdl3 glslang yyjson doctest
       - name: Configure, build, test
         run: |
           cmake --preset macos

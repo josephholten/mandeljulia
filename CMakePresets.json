@@ -5,21 +5,27 @@
       "name": "base",
       "hidden": true,
       "binaryDir": "${sourceDir}/build/${presetName}",
-      "cacheVariables": { "FETCHCONTENT_BASE_DIR": "${sourceDir}/build/_deps" }
+      "cacheVariables": {
+        "FETCHCONTENT_BASE_DIR": "${sourceDir}/build/_deps"
+      }
     },
     {
       "name": "dev",
       "displayName": "Debug, Ninja",
       "inherits": "base",
       "generator": "Ninja",
-      "cacheVariables": { "CMAKE_BUILD_TYPE": "Debug" }
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Debug"
+      }
     },
     {
       "name": "release",
       "displayName": "Release, Ninja",
       "inherits": "base",
       "generator": "Ninja",
-      "cacheVariables": { "CMAKE_BUILD_TYPE": "Release" }
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release"
+      }
     },
     {
       "name": "asan",
@@ -36,42 +42,113 @@
       "name": "ci",
       "displayName": "CI: Release, warnings as errors",
       "inherits": "release",
-      "cacheVariables": { "MJ_WARNINGS_AS_ERRORS": "ON" }
+      "cacheVariables": {
+        "MJ_WARNINGS_AS_ERRORS": "ON"
+      }
     },
     {
       "name": "windows",
       "displayName": "Windows, Visual Studio",
-      "description": "SDL3 and the C runtime linked statically: mj.exe runs without extra DLLs.",
+      "description": "Dependencies from vcpkg (VCPKG_ROOT; Visual Studio ships it), all static: mj.exe runs without extra DLLs.",
       "inherits": "base",
       "cacheVariables": {
         "MJ_WARNINGS_AS_ERRORS": "ON",
-        "CMAKE_MSVC_RUNTIME_LIBRARY": "MultiThreaded$<$<CONFIG:Debug>:Debug>",
-        "SDL_SHARED": "OFF",
-        "SDL_STATIC": "ON"
-      }
+        "VCPKG_TARGET_TRIPLET": "x64-windows-static",
+        "CMAKE_MSVC_RUNTIME_LIBRARY": "MultiThreaded$<$<CONFIG:Debug>:Debug>"
+      },
+      "toolchainFile": "$env{VCPKG_ROOT}/scripts/buildsystems/vcpkg.cmake"
     },
     {
       "name": "macos",
       "displayName": "macOS, Ninja, Release",
       "description": "OpenGL 4.1; std::format of doubles needs macOS 13.3.",
       "inherits": "release",
-      "cacheVariables": { "CMAKE_OSX_DEPLOYMENT_TARGET": "13.3" }
+      "cacheVariables": {
+        "CMAKE_OSX_DEPLOYMENT_TARGET": "13.3"
+      }
+    },
+    {
+      "name": "vcpkg",
+      "displayName": "Release, Ninja, dependencies from vcpkg",
+      "description": "For Linux or macOS without system packages; needs VCPKG_ROOT.",
+      "inherits": "release",
+      "toolchainFile": "$env{VCPKG_ROOT}/scripts/buildsystems/vcpkg.cmake"
     }
   ],
   "buildPresets": [
-    { "name": "dev", "configurePreset": "dev" },
-    { "name": "release", "configurePreset": "release" },
-    { "name": "asan", "configurePreset": "asan" },
-    { "name": "ci", "configurePreset": "ci" },
-    { "name": "windows", "configurePreset": "windows", "configuration": "Release" },
-    { "name": "macos", "configurePreset": "macos" }
+    {
+      "name": "dev",
+      "configurePreset": "dev"
+    },
+    {
+      "name": "release",
+      "configurePreset": "release"
+    },
+    {
+      "name": "asan",
+      "configurePreset": "asan"
+    },
+    {
+      "name": "ci",
+      "configurePreset": "ci"
+    },
+    {
+      "name": "windows",
+      "configurePreset": "windows",
+      "configuration": "Release"
+    },
+    {
+      "name": "macos",
+      "configurePreset": "macos"
+    },
+    {
+      "name": "vcpkg",
+      "configurePreset": "vcpkg"
+    }
   ],
   "testPresets": [
-    { "name": "dev", "configurePreset": "dev", "output": { "outputOnFailure": true } },
-    { "name": "asan", "configurePreset": "asan", "output": { "outputOnFailure": true } },
-    { "name": "ci", "configurePreset": "ci", "output": { "outputOnFailure": true } },
-    { "name": "windows", "configurePreset": "windows", "configuration": "Release",
-      "output": { "outputOnFailure": true } },
-    { "name": "macos", "configurePreset": "macos", "output": { "outputOnFailure": true } }
+    {
+      "name": "dev",
+      "configurePreset": "dev",
+      "output": {
+        "outputOnFailure": true
+      }
+    },
+    {
+      "name": "asan",
+      "configurePreset": "asan",
+      "output": {
+        "outputOnFailure": true
+      }
+    },
+    {
+      "name": "ci",
+      "configurePreset": "ci",
+      "output": {
+        "outputOnFailure": true
+      }
+    },
+    {
+      "name": "windows",
+      "configurePreset": "windows",
+      "configuration": "Release",
+      "output": {
+        "outputOnFailure": true
+      }
+    },
+    {
+      "name": "macos",
+      "configurePreset": "macos",
+      "output": {
+        "outputOnFailure": true
+      }
+    },
+    {
+      "name": "vcpkg",
+      "configurePreset": "vcpkg",
+      "output": {
+        "outputOnFailure": true
+      }
+    }
   ]
 }

@@ -1,0 +1,16 @@
+{
+  "$comment": "Used only when vcpkg is enabled (the windows and vcpkg presets); see cmake/Dependencies.cmake.",
+  "name": "mandeljulia",
+  "version-string": "0",
+  "builtin-baseline": "3c8fa990c006f2def52cccf7f7c7e9f3bcff0333",
+  "dependencies": [
+    "doctest",
+    {
+      "name": "imgui",
+      "features": ["opengl3-binding", "sdl3-binding"]
+    },
+    "sdl3",
+    "stb",
+    "yyjson"
+  ]
+}

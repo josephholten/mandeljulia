@@ -28,14 +28,16 @@ Do this only if you want to change the code, or if there is no release yet.
 
 1. **Install Visual Studio Community.** It is free; the 2022 version or newer works. Get it
    from <https://visualstudio.microsoft.com/downloads/>. While it installs, tick the workload
-   **Desktop development with C++**. Under *Individual components*, also tick **Git for
-   Windows**. The download is several gigabytes.
+   **Desktop development with C++**. In the list on the right, make sure **vcpkg package
+   manager** is ticked. It fetches the libraries mj uses. Under *Individual components*, also
+   tick **Git for Windows**. The download is several gigabytes.
 2. **Get the code.** Start Visual Studio and choose **Clone a repository**. Paste the
    repository address from GitHub (the green **Code** button) and click **Clone**. For a
    private repository, Visual Studio asks you to sign in to GitHub.
 3. **Choose the configuration.** Visual Studio finds the build setup on its own. In the
    toolbar drop-down that lists configurations, choose **Windows, Visual Studio**. The first
-   configure downloads and compiles SDL, the window library, which takes a few minutes.
+   configure downloads and compiles the libraries mj uses (SDL, Dear ImGui and a few small
+   ones), which takes about ten minutes. Later builds reuse them.
 4. **Build and run.** Choose `mj.exe` as the startup item (the green ▶ button's drop-down)
    and press **F5**.
 
@@ -66,7 +68,7 @@ macOS 13.3 (Ventura) or newer.
 3. **Install the build tools:**
 
    ```sh
-   brew install cmake ninja sdl3 git
+   brew install cmake ninja sdl3 yyjson doctest git
    ```
 
 4. **Get the code and build it:**
