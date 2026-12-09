@@ -325,6 +325,27 @@ Re z₀ = 0 is the Mandelbrot set itself. Moving z₀ along the real axis shrink
 c whose orbit stays bounded, until nothing is left at |z₀| = 2. So from the side the solid
 is a mountain with M as its core.
 
+### Jan's rendering
+
+Jan's MandelJulia has a renderer with materials, a floor, a cutaway plane, lens effects and
+projections. mj has all of it, off by default (DESIGN.md, "Jan's look", has the formulas and
+where mj differs). These views are his oblique view of his startup slice Im c = 0, with his
+key light.
+
+![](images/tour/jan_look.jpg)
+
+[`jan_look.json`](tour/jan_look.json): his reference look, smooth colouring and half a stop of
+exposure (`surface.smooth`, `camera.exposure`). The web version opens here.
+
+| | |
+|---|---|
+| ![](images/tour/metallic_mirror_floor.jpg) | ![](images/tour/glass.jpg) |
+| [`metallic_mirror_floor.json`](tour/metallic_mirror_floor.json): a metallic surface over a mirror floor, which carries the fractal's shadow. Reflections are traced against the fractal and, as in Jan's screen-space reflections, show only what the camera itself sees, hence the faint, streaky image in the floor. | [`glass.json`](tour/glass.json): glass, with the refracted ray traced through the solid and coloured by the length it travels inside. |
+| ![](images/tour/cutaway.jpg) | ![](images/tour/depth_of_field.jpg) |
+| [`cutaway.json`](tour/cutaway.json): the divider removes the half Im z₀ < 0. The flat face is the plane Im z₀ = 0 inside the slice, real starting points with real c, coloured with the prismatic palette. | [`depth_of_field.json`](tour/depth_of_field.json): a thin lens (`lens.depth_of_field`, focus distance 1.9) with chromatic aberration and lens distortion, through ACES tone mapping and a vignette. In the viewer the blur builds up while the view rests. |
+| ![](images/tour/isometric.jpg) | ![](images/tour/ghost.jpg) |
+| [`isometric.json`](tour/isometric.json): one of the parallel projections (`lens.projection`: orthographic, isometric, oblique, also curvilinear, reverse and morph), here with the ocean palette. | [`ghost.json`](tour/ghost.json): ghost mode, an unlit glow from the escape counts along each ray, as if the set were a translucent gas; Jan's neon palette. |
+
 ## Rendering all of it
 
 ```sh
@@ -333,5 +354,4 @@ is a mountain with M as its core.
 ./build/release/mjrender --path paths/mandelbrot_to_julia.path.json --size 1280x720 --video m2j.mp4
 ```
 
-The 2D views are limited to scales above about 1e-5 by single-precision floats on the GPU.
-Deep zooms (perturbation) are next.
+Deep 2D zooms switch to perturbation automatically (README, "Deep zoom").
