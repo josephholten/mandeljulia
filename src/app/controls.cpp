@@ -39,12 +39,6 @@ void turn_to(ViewState& state, const Mat4& axes) {
     frame.origin = eye + eye_distance * axes[2];
 }
 
-Frame home(const ViewState& state) {
-    if (state.slice_dim != 3) return Frame{};
-    // Jan's startup camera: at (0, 0, -3, 0) looking along +z at the origin.
-    return {.origin = {}, .axes = identity4(), .scale = 3.0 * tan_half_fov(state)};
-}
-
 } // namespace
 
 void apply_held_keys(ViewState& state, const Controls& controls, const bool* keys, double dt) {
@@ -63,8 +57,8 @@ void apply_held_keys(ViewState& state, const Controls& controls, const bool* key
     if (keys[SDL_SCANCODE_DOWN]) turn_to(state, rotate_local(frame.axes, 1, 2, -turn));
 }
 
-bool handle_navigation_key(ViewState& state, Controls& controls, SDL_Keycode key, SDL_Keymod mod,
-                           const bool* keys) {
+bool handle_navigation_key(ViewState& state, const Frame& home, Controls& controls, SDL_Keycode key,
+                           SDL_Keymod mod, const bool* keys) {
     if (mod & (SDL_KMOD_CTRL | SDL_KMOD_ALT | SDL_KMOD_GUI)) return false;
 
     if (key >= SDLK_1 && key <= SDLK_6) {
@@ -95,7 +89,7 @@ bool handle_navigation_key(ViewState& state, Controls& controls, SDL_Keycode key
         return true;
     case SDLK_R:
     case SDLK_HOME:
-        state.frame = home(state);
+        state.frame = home;
         return true;
     default:
         return false;

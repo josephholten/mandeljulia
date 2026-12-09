@@ -170,7 +170,7 @@ void open_dropped(App& app, const std::filesystem::path& path) {
 
 void handle_key(App& app, const SDL_KeyboardEvent& key) {
     const bool ctrl = key.mod & SDL_KMOD_CTRL;
-    if (handle_navigation_key(app.state, app.controls, key.key, key.mod,
+    if (handle_navigation_key(app.state, app.file_state.frame, app.controls, key.key, key.mod,
                               SDL_GetKeyboardState(nullptr)))
         return;
     switch (key.key) {

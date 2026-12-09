@@ -10,7 +10,7 @@
 //   arrows                   turn: left/right in plane 0-2, up/down in plane 1-2 (held)
 //   1-6 (Shift reverses)     rotate in local plane 01 02 03 12 13 23 by a fixed step
 //   F1-F4                    face +x, +y, +z, +w; held together: the diagonal
-//   R                        reset the view (3D: Jan's startup view)
+//   R                        back to the view in the state file
 //   mouse drag / wheel       2D: pan / zoom about the cursor; 3D: orbit / dolly about the
 //                            focus point frame.origin (Jan's wheel rotates instead)
 
@@ -27,9 +27,10 @@ struct Controls {
 // Continuous motion from held keys. `keys` is SDL_GetKeyboardState().
 void apply_held_keys(ViewState& state, const Controls& controls, const bool* keys, double dt);
 
-// One-shot keys. Returns true if the key was handled.
-bool handle_navigation_key(ViewState& state, Controls& controls, SDL_Keycode key, SDL_Keymod mod,
-                           const bool* keys);
+// One-shot keys. Returns true if the key was handled. R restores `home`, the frame in the
+// state file.
+bool handle_navigation_key(ViewState& state, const Frame& home, Controls& controls, SDL_Keycode key,
+                           SDL_Keymod mod, const bool* keys);
 
 // 3D mouse drag: orbit about the focus point by the given angles (radians; right, down).
 void orbit(Frame& frame, double right, double down);

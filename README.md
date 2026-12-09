@@ -47,7 +47,7 @@ They follow Jan's application where it makes sense. Tab shows the full list on s
 | arrows | turn (3D: about the eye, like Jan's camera) |
 | 1–6 (Shift: back) | rotate in the planes 01 02 03 12 13 23 |
 | F1–F4 | face +x, +y, +z, +w; held together: the diagonal |
-| R | reset the view (3D: Jan's startup view) |
+| R | back to the view in the state file |
 | mouse drag / wheel | 2D: pan / zoom about the cursor; 3D: orbit / dolly about the focus point |
 | Tab or Enter | overlay |
 | F11 | fullscreen |
