@@ -12,8 +12,10 @@
 // work ("fast"): a delta below 2^-126 is then negligible next to Z (>= 2^-60) and is dropped
 // where it would underflow, and rebasing is not needed while |delta| < 2^-100, since it would
 // take |Z| < 2 |delta|. Near the critical point, where the reference itself passes within
-// 2^-60 of 0 (a reference next to a nucleus, deep in a minibrot), the step works in units of
-// 2^e instead ("tiny Z"), so neither Z nor delta underflows.
+// 2^-60 of 0 (a reference next to a nucleus, deep in a minibrot), and at W_0 = 0 right after
+// a rebase, the step works in units of 2^e instead ("tiny Z"), so that neither Z, delta nor
+// delta^2 underflows. dc 2^-e is recomputed from dc whenever e changes: kept as a float it
+// would flush to 0 while |delta| is large and be missing when a rebase makes it small again.
 
 #include "complex.glsl"
 #include "palette.glsl"
@@ -60,8 +62,9 @@ void main() {
     vec2 uv = (2.0 * gl_FragCoord.xy - u_resolution) / u_resolution.y;
     vec4 d = u_scale * (u_offset + uv.x * u_axes[0] + uv.y * u_axes[1]); // delta / 2^e
     int e = u_scale_exp;
-    vec2 w = d.xy;  // delta_0 = dz0
-    vec2 wc = d.zw; // dc
+    vec2 w = d.xy;   // delta_0 = dz0
+    vec2 dcm = d.zw; // dc / 2^u_scale_exp
+    vec2 wc = dcm;   // dc / 2^e
     float s = e >= -126 ? pow2(e) : 0.0;
     float inv_s = e >= -100 ? pow2(-e) : 0.0;
 
@@ -74,7 +77,7 @@ void main() {
     float w2 = dot(w, w);
     int n = 0;
     for (; n < u_max_iterations && r2 <= u_bailout2; ++n) {
-        if (Z.z == 0.0) {
+        if (Z.z == 0.0 && (e >= -96 || Z.x != 0.0 || Z.y != 0.0)) {
             if (e >= -100) {
                 // Rebase onto the critical orbit W (W_0 = 0) if |z| < |delta|, or at the end
                 // of the current orbit. |w| < 2^26, so a larger |z / 2^e| never rebases.
@@ -93,7 +96,7 @@ void main() {
         } else {
             // Tiny Z = Zm 2^kZ. In units of 2^e: zeta = Z / 2^e, z / 2^e = zeta + w, and
             // w <- (2 zeta + w) w 2^e + wc.
-            int q = int(Z.z) - e;
+            int q = Z.z == 0.0 ? 0 : int(Z.z) - e; // Z = 0: zeta = 0
             vec2 a_term;
             int a;
             if (q <= 52) {
@@ -120,9 +123,9 @@ void main() {
                        (dot(wc, wc) > 0.0 && a + exponent_of(a_term) < exponent_of(wc) - 26)) {
                 w = wc;
             } else {
-                wc = scale2(wc, -a);
-                w = a_term + wc;
                 e += a;
+                wc = scale2(dcm, min(u_scale_exp - e, 250));
+                w = a_term + wc;
                 s = e >= -126 ? pow2(e) : 0.0;
                 inv_s = e >= -100 ? pow2(-e) : 0.0;
             }
@@ -134,8 +137,8 @@ void main() {
             int k = clamp(exponent_of(w), -126, 126);
             float f = pow2(-k);
             w *= f;
-            wc *= f;
             e += k;
+            wc = scale2(dcm, min(u_scale_exp - e, 250));
             s = e >= -126 ? pow2(e) : 0.0;
             inv_s = e >= -100 ? pow2(-e) : 0.0;
             w2 = dot(w, w);
