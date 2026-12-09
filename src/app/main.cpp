@@ -15,6 +15,7 @@
 #include "app/controls.hpp"
 #include "app/file_watch.hpp"
 #include "app/overlay.hpp"
+#include "app/reference_job.hpp"
 #include "core/embedded.hpp"
 #include "core/image.hpp"
 #include "core/path.hpp"
@@ -48,6 +49,7 @@ struct App {
     SDL_Window* window = nullptr;
     SDL_GLContext gl = nullptr;
     std::unique_ptr<Renderer> renderer;
+    ReferenceJob reference_job;
     FileWatch watch;
     Controls controls;
 
@@ -365,6 +367,46 @@ SDL_AppResult SDL_AppEvent(void* appstate, SDL_Event* event) {
     return SDL_APP_CONTINUE;
 }
 
+// Deep 2D views: hands finished reference orbits to the renderer and asks for a new one when
+// the current one no longer fits the view exactly.
+void update_reference(App& app) {
+    if (auto finished = app.reference_job.take()) app.renderer->set_reference(std::move(finished));
+    if (!use_perturbation(app.state)) return;
+    const auto& reference = app.renderer->reference();
+    if (!reference || reference_fit(*reference, app.state) != ReferenceFit::exact)
+        app.reference_job.request(app.state);
+}
+
+// The two fixed precision lines of the overlay.
+void precision_status(const App& app, OverlayInfo& info) {
+    const auto& reference = app.renderer->reference();
+    if (app.renderer->last_draw_mode() == DrawMode::float32) {
+        info.precision = "precision: float";
+        info.precision_detail =
+            app.state.slice_dim == 2 && app.state.precision == Precision::automatic
+                ? std::format("perturbation below scale {:g}", k_perturbation_scale)
+                : " ";
+    } else if (app.renderer->last_draw_mode() == DrawMode::perturbation && reference) {
+        const double seconds = reference->seconds;
+        info.precision =
+            std::format("precision: perturbation, ref {} it, {}",
+                        std::max(reference->primary_length, reference->critical_length) - 1,
+                        seconds < 1.0 ? std::format("{:.2g} ms", 1000.0 * seconds)
+                                      : std::format("{:.1f} s", seconds));
+        info.precision_detail = reference->arithmetic;
+    } else {
+        info.precision = "precision: perturbation, waiting for reference";
+        info.precision_detail = " ";
+    }
+    if (app.reference_job.running())
+        info.precision_detail =
+            std::format("computing reference ... {:.1f} s", app.reference_job.running_seconds());
+    if (too_deep_for_build(app.state)) {
+        info.precision_detail = "too deep for this build (no MPFR): blocky";
+        info.precision_warning = true;
+    }
+}
+
 SDL_AppResult SDL_AppIterate(void* appstate) {
     App& app = *static_cast<App*>(appstate);
 
@@ -401,6 +443,7 @@ SDL_AppResult SDL_AppIterate(void* appstate) {
 
     int width = 0, height = 0;
     SDL_GetWindowSizeInPixels(app.window, &width, &height);
+    update_reference(app);
     app.renderer->draw(app.state, width, height);
 
     ImGui_ImplOpenGL3_NewFrame();
@@ -425,6 +468,7 @@ SDL_AppResult SDL_AppIterate(void* appstate) {
         info.cursor_valid = app.state.slice_dim == 2 && !ImGui::GetIO().WantCaptureMouse;
         info.frame_ms = app.frame_ms;
         info.move_speed = app.controls.move_speed;
+        precision_status(app, info);
         draw_overlay(app.state, info);
     }
     ImGui::Render();

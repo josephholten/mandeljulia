@@ -221,6 +221,18 @@ int supported_bits() {
     return have_mpfr() ? INT_MAX : k_double_double_bits;
 }
 
+namespace {
+
+// The precision compute_reference works with for a view at `scale`.
+int computed_bits(double scale) {
+    const int needed = reference_bits(scale);
+    if (needed + k_headroom_bits <= k_double_bits) return k_double_bits;
+    if (needed <= k_double_double_bits || !have_mpfr()) return k_double_double_bits;
+    return needed + k_headroom_bits;
+}
+
+} // namespace
+
 bool too_deep_for_build(const ViewState& state) {
     return use_perturbation(state) && reference_bits(state.frame.scale) > supported_bits();
 }
@@ -234,18 +246,17 @@ ReferenceOrbit compute_reference(const Point4& point, double scale, int max_iter
     r.bailout = bailout;
     const int needed = reference_bits(scale);
     const double bailout2 = bailout * bailout;
+    r.bits = computed_bits(scale);
 
     // Fills the orbit from z0 = (z_re, z_im) with the chosen arithmetic.
     std::function<bool(const Decimal&, const Decimal&)> append;
-    if (needed + k_headroom_bits <= k_double_bits) {
-        r.bits = k_double_bits;
+    if (r.bits == k_double_bits) {
         r.arithmetic = "double";
         append = [&](const Decimal& re, const Decimal& im) {
             return append_orbit(re.to_double(), im.to_double(), point[2].to_double(),
                                 point[3].to_double(), max_iterations, bailout2, r.orbit, cancel);
         };
-    } else if (needed <= k_double_double_bits || !have_mpfr()) {
-        r.bits = k_double_double_bits;
+    } else if (r.bits == k_double_double_bits) {
         r.arithmetic = needed <= k_double_double_bits ? "double-double" : "double-double, too deep";
         append = [&](const Decimal& re, const Decimal& im) {
             return append_orbit(to_double_double(re), to_double_double(im),
@@ -254,7 +265,6 @@ ReferenceOrbit compute_reference(const Point4& point, double scale, int max_iter
         };
     } else {
 #ifdef MJ_HAVE_MPFR
-        r.bits = needed + k_headroom_bits;
         r.arithmetic = std::format("MPFR {} bits", r.bits);
         append = [&](const Decimal& re, const Decimal& im) {
             return append_orbit_mpfr(re, im, point, r.bits, max_iterations, bailout2, r.orbit,
@@ -296,6 +306,16 @@ ReferenceFit reference_fit(const ReferenceOrbit& reference, const ViewState& sta
     if (offset <= k_usable_offset && reference.bits >= needed - k_usable_shortfall_bits)
         return ReferenceFit::usable;
     return ReferenceFit::none;
+}
+
+ReferenceFit planned_fit(const ViewState& target, const ViewState& state) {
+    ReferenceOrbit planned;
+    planned.point = target.frame.origin;
+    planned.bits = computed_bits(target.frame.scale);
+    planned.max_iterations = target.max_iterations;
+    planned.bailout = target.bailout;
+    planned.orbit = {0.0, 0.0};
+    return reference_fit(planned, state);
 }
 
 Escape escape_perturbed(const ReferenceOrbit& reference, const Vec4& delta, int max_iterations,

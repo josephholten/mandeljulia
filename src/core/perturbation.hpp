@@ -83,6 +83,8 @@ ReferenceOrbit compute_reference(const ViewState& state, const std::atomic<bool>
 // only slower or less precise (the viewer draws with it while computing a new one).
 enum class ReferenceFit { none, usable, exact };
 ReferenceFit reference_fit(const ReferenceOrbit& reference, const ViewState& state);
+// How well compute_reference(target) will fit `state`, without computing it.
+ReferenceFit planned_fit(const ViewState& target, const ViewState& state);
 
 // The pixel at reference.point + delta, iterated by perturbation with the rebasing rule
 // above, in double (deltas down to ~1e-300 need no extra exponent on the CPU). Matches

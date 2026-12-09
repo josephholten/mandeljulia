@@ -94,6 +94,7 @@ if(MJ_BUILD_APP)
         src/app/file_watch.cpp
         src/app/main.cpp
         src/app/overlay.cpp
+        src/app/reference_job.cpp
     )
     target_link_libraries(mj PRIVATE mj_gpu mj_imgui SDL3::SDL3 mj_warnings)
 
