@@ -197,6 +197,15 @@ ViewState with_settings(ViewState state, const Options& o) {
     return state;
 }
 
+// Deep views need MPFR beyond double-double; without it the image is noise there.
+void warn_if_too_deep(const ViewState& state, std::string_view what) {
+    if (too_deep_for_build(state))
+        std::fprintf(stderr,
+                     "mjrender: warning: %s: scale %.3g is deeper than this build supports "
+                     "(built without MPFR: about 1e-23); the image will be wrong\n",
+                     std::string(what).c_str(), state.frame.scale);
+}
+
 int render_path(Renderer& renderer, const Options& o) {
     auto loaded = load_path_file(o.path);
     if (!loaded) {
@@ -204,6 +213,8 @@ int render_path(Renderer& renderer, const Options& o) {
         return 1;
     }
     Path& path = *loaded;
+    for (const Keyframe& key : path.keys)
+        warn_if_too_deep(with_settings(key.state, o), std::format("key at {:g} s", key.time));
     if (o.fps > 0.0) path.fps = o.fps;
     for (const auto& setting : o.settings) {
         ViewState probe = path.keys.front().state;
@@ -326,6 +337,7 @@ int main(int argc, char** argv) {
             if (state)
                 if (auto applied = apply_setting(*state, setting); !applied)
                     state = std::unexpected(applied.error());
+        if (state) warn_if_too_deep(*state, input.string());
         auto image = state ? render_image(renderer, *state, o.width, o.height, o.supersample)
                            : std::unexpected(state.error());
         const auto output = output_path(o, input);

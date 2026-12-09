@@ -45,6 +45,7 @@ Result<void> check_size(int width, int height) {
 Result<void> draw(Renderer& renderer, const ViewState& state, int width, int height) {
     if (std::string error = renderer.wait_for_shaders(); !error.empty())
         return std::unexpected(Error{error});
+    prepare_reference(renderer, state);
     renderer.draw(state, width, height);
     if (GLenum error = glGetError(); error != GL_NO_ERROR)
         return std::unexpected(Error{std::format("GL error 0x{:x} while rendering", error)});
@@ -61,6 +62,15 @@ template <class T> void flip_rows(std::vector<T>& pixels, size_t row_length, int
 }
 
 } // namespace
+
+double prepare_reference(Renderer& renderer, const ViewState& state) {
+    if (!use_perturbation(state)) return 0.0;
+    if (renderer.reference() && reference_fit(*renderer.reference(), state) == ReferenceFit::exact)
+        return 0.0;
+    auto reference = std::make_shared<const ReferenceOrbit>(compute_reference(state));
+    renderer.set_reference(reference);
+    return reference->seconds;
+}
 
 Result<Image> render_image(Renderer& renderer, const ViewState& state, int width, int height,
                            int supersample) {
@@ -82,6 +92,7 @@ Result<std::vector<double>> time_frames(Renderer& renderer, const ViewState& sta
     if (auto ok = check_size(width, height); !ok) return std::unexpected(ok.error());
     Target target(width, height, GL_RGBA8, GL_RGBA, GL_UNSIGNED_BYTE);
     if (!target.complete()) return std::unexpected(Error{"offscreen framebuffer incomplete"});
+    prepare_reference(renderer, state);
     for (int i = 0; i < warmup; ++i)
         if (auto ok = draw(renderer, state, width, height); !ok) return std::unexpected(ok.error());
     glFinish();

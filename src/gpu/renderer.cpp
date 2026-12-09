@@ -21,7 +21,9 @@ constexpr const char* k_uniform_names[] = {
     "u_shadow_steps", "u_shadow_bias",
     "u_detail_scale", "u_surface_glow",
     "u_flags",        "u_light",
-    "u_light_radius",
+    "u_light_radius", "u_scale_exp",
+    "u_offset",       "u_orbit",
+    "u_orbit_shift",  "u_orbit_layout",
 };
 static_assert(std::size(k_uniform_names) == Renderer::uniform_count);
 
@@ -52,6 +54,42 @@ Renderer::Renderer(ShaderFiles shader_files, GlslTarget target, RenderOutput out
 
 Renderer::~Renderer() {
     if (empty_vao_) glDeleteVertexArrays(1, &empty_vao_);
+    if (orbit_texture_) glDeleteTextures(1, &orbit_texture_);
+}
+
+void Renderer::set_reference(std::shared_ptr<const ReferenceOrbit> reference) {
+    if (reference == reference_) return;
+    reference_ = std::move(reference);
+    orbit_uploaded_ = false;
+    if (!reference_) return;
+    // Rows of 2^shift texels: 1D textures are too short for long orbits.
+    GLint max_size = 2048;
+    glGetIntegerv(GL_MAX_TEXTURE_SIZE, &max_size);
+    orbit_shift_ = 12;
+    while ((1 << orbit_shift_) > max_size) --orbit_shift_;
+    const int width = 1 << orbit_shift_;
+    const int length = reference_->length();
+    const int height = (length + width - 1) / width;
+    if (height > max_size) return; // ~10^8 iterations: drawn in fp32
+    // (re, im, 0) as floats, or (mantissa re, mantissa im, k) for 0 < |Z| < 2^-60, which
+    // floats cannot hold to full precision deep in a minibrot (slice2d_perturb.frag).
+    std::vector<float> texels(4 * static_cast<size_t>(width) * height, 0.0f);
+    for (int i = 0; i < length; ++i) {
+        const double re = reference_->orbit[2 * i], im = reference_->orbit[2 * i + 1];
+        const double magnitude = std::max(std::abs(re), std::abs(im));
+        const int k = magnitude == 0.0 || magnitude >= 0x1p-60 ? 0 : std::ilogb(magnitude);
+        texels[4 * i] = static_cast<float>(std::ldexp(re, -k));
+        texels[4 * i + 1] = static_cast<float>(std::ldexp(im, -k));
+        texels[4 * i + 2] = static_cast<float>(k);
+    }
+    if (!orbit_texture_) glGenTextures(1, &orbit_texture_);
+    glBindTexture(GL_TEXTURE_2D, orbit_texture_);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+    glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA32F, width, height, 0, GL_RGBA, GL_FLOAT, texels.data());
+    glBindTexture(GL_TEXTURE_2D, 0);
+    orbit_uploaded_ = true;
 }
 
 void Renderer::reload_shaders() {
@@ -117,7 +155,13 @@ void Renderer::draw(const ViewState& state, int width, int height) {
     glViewport(0, 0, width, height);
     glClearColor(0.0f, 0.0f, 0.0f, 1.0f);
     glClear(GL_COLOR_BUFFER_BIT);
-    const int index = state.slice_dim == 3 ? 1 : 0;
+    const bool deep = use_perturbation(state);
+    const bool with_reference = deep && reference_ && orbit_uploaded_ &&
+                                reference_fit(*reference_, state) != ReferenceFit::none;
+    int index = state.slice_dim == 3 ? 1 : 0;
+    if (with_reference && programs_[2].id()) index = 2;
+    last_mode_ =
+        index == 2 ? DrawMode::perturbation : (deep ? DrawMode::no_reference : DrawMode::float32);
     const Program& program = programs_[index];
     if (!program.id()) return;
     const GLint* loc = locations_[index];
@@ -161,6 +205,19 @@ void Renderer::draw(const ViewState& state, int width, int height) {
         glUniform1f(loc[u_light_radius], to_float(state.light.radius));
     } else {
         glUniform1f(loc[u_bailout2], to_float(state.bailout * state.bailout));
+    }
+    if (index == 2) {
+        int exponent = 0;
+        const double mantissa = 2.0 * std::frexp(f.scale, &exponent); // in [1, 2)
+        glUniform1f(loc[u_scale], static_cast<float>(mantissa));
+        glUniform1i(loc[u_scale_exp], exponent - 1);
+        uniform(loc[u_offset], (1.0 / f.scale) * difference(f.origin, reference_->point));
+        glActiveTexture(GL_TEXTURE0);
+        glBindTexture(GL_TEXTURE_2D, orbit_texture_);
+        glUniform1i(loc[u_orbit], 0);
+        glUniform1i(loc[u_orbit_shift], orbit_shift_);
+        glUniform3i(loc[u_orbit_layout], reference_->primary_length, reference_->critical_offset,
+                    reference_->critical_length);
     }
     glBindVertexArray(empty_vao_);
     glDrawArrays(GL_TRIANGLES, 0, 3);

@@ -61,10 +61,12 @@ struct ProgramSpec {
     const char* fragment;
 };
 
-// The renderer draws ViewState::slice_dim 2 with the first and 3 with the second.
+// The renderer draws ViewState::slice_dim 2 with the first, or the third when deep (see
+// core/perturbation.hpp), and 3 with the second.
 inline constexpr ProgramSpec k_programs[] = {
     {"slice2d", "fullscreen.vert", "slice2d.frag"},
     {"raymarch3d", "fullscreen.vert", "raymarch3d.frag"},
+    {"slice2d_perturb", "fullscreen.vert", "slice2d_perturb.frag"},
 };
 
 } // namespace mj
