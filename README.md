@@ -18,7 +18,8 @@ This repository holds two programs:
 downloading the program, installing a compiler, and building.
 
 On Linux you need a C++23 compiler (GCC 14+ or Clang 18+), CMake, Ninja and SDL3. On Arch
-that is `pacman -S cmake ninja sdl3 yyjson doctest stb glslang`. Libraries that aren't
+that is `pacman -S cmake ninja sdl3 yyjson doctest stb glslang`, plus `mpfr` for deep zoom
+beyond 1e-23 (see below). Libraries that aren't
 installed (yyjson, doctest, stb, Dear ImGui) are downloaded during configuration, pinned by
 hash. The configure step prints which of them were found and which were downloaded. On
 Windows the `windows` preset takes all of them from vcpkg (`vcpkg.json`), and the `vcpkg`
@@ -57,6 +58,36 @@ They follow Jan's application where it makes sense. Tab shows the full list on s
 
 Dropping a `.json` onto the window opens it; dropping a PNG from F12 or `mjrender` restores
 the view it shows.
+
+### Deep zoom
+
+In the 2D slice, keep zooming: below a scale of 1e-3 mj switches to perturbation. A
+reference orbit at the view's centre is computed in high precision on a background thread,
+and the GPU iterates each pixel as a small offset from it. The overlay's status section
+shows the mode in one line, e.g. `precision: perturbation, ref 3605 it, 1.2 ms`, and below
+it the arithmetic (double, double-double or MPFR with its bits) or the progress of a new
+reference. While a new reference is computed, the previous one keeps drawing.
+
+```sh
+./build/dev/mj states/deep_seahorse.json       # a minibrot at 5e-21
+./build/dev/mj states/deep_spiral.json         # a Misiurewicz spiral at 1e-100 (MPFR)
+./build/dev/mj states/deep_julia_spiral.json   # the Julia set at the same point, 1e-20
+./build/dev/mjrender --path paths/deep_zoom.json --size 1280x720 --video deep.mp4
+```
+
+The view's origin is stored as exact decimal strings, as many digits as the depth needs, so
+state files, PNG metadata and paths keep deep views exactly. `"precision"` in a state file
+is `"auto"` (the default), `"float"` (never perturbation) or `"perturbation"` (always, in 2D).
+
+Depth limits: with MPFR, a scale of about 1e-300 (the scale is a double). Without MPFR,
+reference orbits are computed in double-double, which is enough down to about 1e-23; deeper
+views still render, but blocky and wrong, and the overlay, `mjrender` and `mjbench` say so.
+CMake uses MPFR when it finds it (`-DMJ_MPFR=AUTO`, the default; `ON` requires it, `OFF`
+leaves it out). The `windows` preset builds it with vcpkg (feature `deepzoom`); on macOS,
+`brew install mpfr`.
+
+Deep views with many iterations are slow: the minibrot above needs 30000 iterations and
+takes about 0.9 s per 1080p frame on a Radeon 780M.
 
 ### Headless rendering
 

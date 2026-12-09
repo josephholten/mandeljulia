@@ -22,7 +22,7 @@ this is a new, smaller program built around its fractal core, not a port.
 | UI | Dear ImGui, inside the render window | Replaces the separate tkinter window |
 | PNG | libspng or stb_image_write, plus our own iTXt chunk | State embedded as JSON |
 | Tests | doctest | Small, fast compile |
-| Precision | double now; MPFR later (optional dependency) | Deep zoom |
+| Precision | double; double-double and MPFR (optional dependency) for deep-zoom reference orbits | Deep zoom |
 
 Dependencies are fetched with FetchContent and pinned. MPFR comes from `find_package`, with vcpkg on Windows.
 
@@ -41,7 +41,8 @@ mj/
                      DE, gradient/normal — the oracle the shaders are tested against
       flags.*        registry of behaviour flags (see below)
       misiurewicz.*  (later) Newton for preperiodic points, Tan Lei scale factor
-      perturb/       (later) MPFR reference orbit, BLA tables
+      decimal.*      exact decimal numbers: the view origin at any depth
+      perturbation.* deep zoom: reference orbits (double, double-double, MPFR), CPU twin
       path.*         keyframe paths: state interpolation (SO(4) geodesics, log zoom)
     gpu/           # GL 4.6 core native, ES 3.0 web; features gated by a caps struct
       caps.*         queried once: compute, SSBO, timer queries, float RT formats, fp64
@@ -247,15 +248,85 @@ Slang → WGSL). It brings compute to the web too and uses one API everywhere. T
 fp64 on native either, a heavy native dependency, and Jan's GLSL needs translating. Worth
 reconsidering if web compute becomes important (e.g. deep zoom on the web).
 
-## Deep zoom readiness (built in from day one, implemented later)
+## Deep zoom (2D slice)
 
-The shader never sees absolute coordinates. It gets the frame orientation and positions relative to a CPU-held origin (double now, MPFR later). That is exactly where perturbation plugs in:
+Built: perturbation for the 2D slice, on any plane in C², down to a scale of about 1e-300.
 
-- a reference orbit at the origin, computed on the CPU and uploaded as a float texture;
-- the shader iterates deltas, δₙ₊₁ = 2Zₙδₙ + δₙ² + δc, valid on tilted planes in C²;
-- glitch detection and rebasing, BLA, then floatexp beyond 1e-308.
+- **Origin.** `Frame::origin` is a `Point4` of `Decimal`s (`core/decimal.*`): exact decimal
+  numbers, a digit vector and an exponent, with exact +, − and ×. The digits in a state file
+  are the number, so JSON round trips are lossless at any depth. Navigation computes its
+  offsets in double, relative to the scale, adds them exactly and rounds the result to
+  `origin_places(scale) = ceil(−log10 scale) + 20` decimal places, so digits follow the zoom
+  without piling up. Paths interpolate the origin in decimal, `a + w (b − a)`, with the
+  weight measured from the deeper key, so a zoom's fixed point stays fixed to the last digit.
+  Everything else stays double, including the scale; its floor, ~1e-300, is the depth limit.
+  The GPU only sees (origin − reference) / scale.
+- **Perturbation in C².** A pixel is (z₀, c) = (Z₀, C) + (δz₀, δc), and with the reference
+  orbit Zₙ₊₁ = Zₙ² + C: δ₀ = δz₀, δₙ₊₁ = (2Zₙ + δₙ) δₙ + δc. This holds for any two orbits
+  of z ↦ z² + c, whatever their starting points.
+- **Rebasing in C²** (Zhuoran's rule, generalised). Precision is lost when zₙ passes much
+  closer to the critical point 0 than Zₙ does. The rule: if |zₙ| < |δₙ|, or the current
+  orbit has no next point, set δ ← zₙ and continue along the critical orbit W (W₀ = 0,
+  Wₖ₊₁ = Wₖ² + C) from index 0. In the c-plane through z₀ = 0, Z₀ = 0 and W is the reference
+  orbit itself, which is Zhuoran's rule. On Julia planes, the diagonal and tilted planes,
+  Z₀ ≠ 0 and restarting the primary orbit would compare zₙ with Z₀ instead of the critical
+  point, so W is computed alongside it (`ReferenceOrbit::critical_offset`). There is no
+  glitch detection: rebasing makes glitches impossible rather than detectable.
+- **Precision rule.** The reference needs `reference_bits(scale) = ceil(−log2 scale) + 24`
+  bits (pixel size plus ~14 bits). It is computed in double while that plus 16 bits of
+  headroom fits in 50, in double-double (106-bit, counted as 100) up to 100 bits, and with
+  MPFR at needed + 16 bits beyond. The headroom lets one reference serve 2¹⁶ more zoom.
+  Without MPFR the limit is 100 bits, a scale of ~1.3e-23 (`too_deep_for_build`): deeper
+  views are drawn with a double-double reference, blocky and wrong, and the overlay,
+  `mjrender` and `mjbench` say so.
+- **Which reference is good enough** (`reference_fit`): `exact` if it is within 4 scales of
+  the origin and has the precision, iterations and bailout a fresh one would have; `usable`
+  (still correct, slower or slightly less precise) within 100 scales and at most 8 bits
+  short; otherwise `none`, and the plain fp32 shader draws.
+- **GPU** (`slice2d_perturb.frag`). The orbit goes to an RGBA32F texture, 4096 texels per row
+  and read with texelFetch: no fp64 and no SSBOs, so it runs on GL 4.1 and ES 3.0. Instead
+  of a floatexp per number, each pixel keeps its delta pair rescaled: δ = 2ᵉ w with float
+  `w` and one int `e`, renormalised when |w| leaves [2⁻¹⁶, 2¹⁶]. The step is w ← (2Z + 2ᵉw) w
+  + δc 2⁻ᵉ, and while |Z| ≥ 2⁻⁶⁰ this is plain fp32 work: a δ too small for fp32 is
+  negligible next to Z, and rebasing cannot trigger while |δ| < 2⁻¹⁰⁰. Reference points
+  below 2⁻⁶⁰ (next to a nucleus, deep in a minibrot) are stored as mantissa and exponent
+  and, like W₀ = 0 right after a rebase, stepped in units of 2ᵉ, so that δ² and δc survive.
+  δc 2⁻ᵉ is recomputed from δc whenever e changes; kept as a float it would flush to 0 while
+  δ is large and be missing when a rebase makes δ small again. That bug drew minibrots
+  below ~1e-76 as discs and is what `tests/render/scenes/deep_minibrot.json` guards.
+- **Mode.** `precision`: `auto` (perturbation below scale 1e-3; at 1e-4 a pixel of a
+  1080-line view is only ~3 fp32 ulps of a coordinate near 1, at 1e-3 it is ~30), `float`
+  or `perturbation`. Shallow perturbation images match the fp32 ones; the goldens did not
+  change.
+- **Viewer.** `app/reference_job.*` computes references on a background thread whenever the
+  current one is not `exact`, and the renderer keeps drawing with a `usable` one meanwhile.
+  A running job whose result would not fit at all is cancelled and left to wind down. The
+  overlay's status section has two fixed lines: mode, reference length and time, then the
+  arithmetic, progress or a warning. Offscreen rendering computes references synchronously.
+- **GPU timeouts.** A deep view with tens of thousands of iterations takes ~1 s per 1080p
+  frame. Drivers reset the GPU when one submission runs over ~2 s (amdgpu), so the renderer
+  splits expensive 2D frames into bands of rows, each flushed on its own, at most 4e9
+  iteration steps each.
+- **Tests.** Unit: decimal arithmetic and JSON round trips, pan and zoom at 1e-40, the path
+  fixed point down to 1e-30, reference layout and fit, and CPU perturbation against direct
+  MPFR iteration at 1e-20 and 1e-50 in the c-plane, a Julia plane and a tilted plane. Render
+  (llvmpipe): every pixel of four deep scenes against the double-precision CPU twin
+  (`escape_perturbed`, same reference and rule), and every 16th against direct MPFR
+  iteration. fp32 deltas gain ~2⁻²⁴ relative error per step, so above ~5000 iterations per
+  pixel only the escape status is compared.
+- **Limits.** Scale ≳ 1e-300; 2D only (the raymarcher stays fp32, scale ≳ 1e-5). fp32
+  deltas make high-iteration pixels (≳10⁴ steps) noisy at the sub-pixel level, where the
+  image is noise anyway. No BLA or series approximation yet: each pixel iterates every step,
+  ~4.5× the fp32 shader's cost per iteration. Mean cost on the 780M at 1080p:
+  1e-10 66 ms (317 it/px), 1e-50 224 ms (1611), 1e-100 415 ms (3217), the 5e-21 minibrot
+  918 ms (5141 it/px, 30000 limit); reference orbits take 1–10 ms there.
+- **Licence.** MPFR and GMP are LGPL-3.0-or-later (GMP also GPL-2.0). Linux and macOS
+  builds link the system's copies dynamically. The Windows build links vcpkg's statically,
+  which the LGPL allows as long as users can relink, as for FFmpeg (see below). Still to do
+  for releases: their licence texts on the overlay's licence page.
 
-The 3D raymarcher works in the same delta coordinates.
+Next: BLA (bilinear approximation) to skip most iterations, and perturbation for the 3D
+raymarcher, which would work in the same delta coordinates.
 
 ## Tan Lei demo
 
@@ -350,9 +421,8 @@ Examples in `paths/`.
   `<state file>.path.json`, creating it if needed. P plays that file in real time at preview
   quality, then returns to the view from before. Timing is tuned by editing the file. Not
   yet: a timeline strip in the overlay.
-- **Limits for now:** zoom videos are bounded by fp32 (scale ≳ 1e-5 in 2D) until
-  perturbation lands. The path format already stores coordinates as decimal strings, so deep
-  zooms need no format change. Frame-to-frame coherence is a later optimisation: reusing
+- **Limits for now:** 2D zoom videos go as deep as deep zoom does (`paths/deep_zoom.json`
+  zooms 100 decades in 67 s); 3D stays fp32 (scale ≳ 1e-5). Frame-to-frame coherence is a later optimisation: reusing
   the previous frame's march distance as the starting t in 3D.
 - **Tests:** the path tests check exact endpoints, that zooms are geometric and keep their
   fixed point, that rotations of 360° work, easing, field kinds and error messages. The SO(4)
@@ -406,5 +476,5 @@ expected volume within tolerance; fractal meshes must be manifold and watertight
    Animation paths and video (`core/path`, `mjrender --path`, `--video` via linked libav*): done.
 5. Emscripten build.
 6. Quaternion formulas, then Jan's extras as needed.
-7. Tan Lei; perturbation.
+7. Tan Lei; perturbation (2D deep zoom: done; BLA and 3D not yet).
 8. `mjmesh`: 3D slice to STL/PLY for 3D printing (can come earlier; needs only stage 3).
