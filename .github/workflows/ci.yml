@@ -36,10 +36,46 @@ jobs:
         run: ctest --preset ci
       - name: Upload rendered images (and diffs, if any)
         if: always() && matrix.compiler == 'gcc'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: renders-linux
           path: build/ci/tests/render_out
+          retention-days: 14
+
+  # Each render (and diff) once more as an artifact of its own, unzipped, so it opens in the
+  # browser from the run page. upload-artifact takes one file per step when not archiving,
+  # hence one small job per image, listed from the zip above.
+  render-list:
+    needs: linux
+    if: always()
+    runs-on: ubuntu-24.04
+    outputs:
+      files: ${{ steps.list.outputs.files }}
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: renders-linux
+          path: render_out
+      - id: list
+        run: echo "files=$(cd render_out && ls *.png | jq -R -s -c 'split("\n")[:-1]')" >> "$GITHUB_OUTPUT"
+
+  render-images:
+    needs: render-list
+    if: always() && needs.render-list.outputs.files != '' && needs.render-list.outputs.files != '[]'
+    runs-on: ubuntu-24.04
+    strategy:
+      matrix:
+        file: ${{ fromJSON(needs.render-list.outputs.files) }}
+    name: render ${{ matrix.file }}
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: renders-linux
+          path: render_out
+      - uses: actions/upload-artifact@v7
+        with:
+          path: render_out/${{ matrix.file }}
+          archive: false
           retention-days: 14
 
   sanitizers:
@@ -93,7 +129,7 @@ jobs:
           cmake --install build/windows --config Release --component app --prefix mj-windows-x64
           Compress-Archive -Path mj-windows-x64 -DestinationPath mj-windows-x64.zip
           Copy-Item mj-windows-x64/mj.exe mj-windows-x64.exe
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: mj-windows-x64
           path: |
