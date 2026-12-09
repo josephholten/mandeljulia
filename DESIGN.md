@@ -303,12 +303,44 @@ Zooms, rotations and moving the slice through the other dimensions are all paths
   re-rendered or opened in `mj`.
   - Existing frames are skipped, so long renders resume after an interruption.
   - `--frames 120:240` renders a range, which also lets several machines split the work.
-  - `--video out.mp4` pipes raw RGBA frames into an `ffmpeg` *process* (H.264/H.265/AV1
-    via `--codec`, and `--crf`). ffmpeg is never linked: no licence or binary-size cost,
-    and users already have it.
+  - `--video out.mp4` encodes directly (`--codec`, `--quality`); see *Video encoding* below.
   - **Temporal supersampling** (`--shutter N`) averages N sub-frame states in linear
     light. That is motion blur, which fast 4D rotations need to avoid strobing; it works like
     the existing spatial `--ss`.
+- **Video encoding.** Frames go to a `VideoSink` with three implementations, chosen at run
+  time:
+  1. **libav\*, linked** (`MJ_FFMPEG=AUTO|ON|OFF`, default AUTO: used when found). It uses
+     libavcodec + libavformat + libswscale; RGBA → YUV 4:2:0 happens in swscale (or later
+     on the GPU). This gives one self-contained `mj.exe` that writes MP4 on Windows with
+     nothing else installed. Sources: vcpkg `ffmpeg[avcodec,avformat,swscale,openh264,svt-av1]`
+     on Windows (static, like the rest), `pacman -S ffmpeg` / `brew install ffmpeg`
+     elsewhere.
+  2. **An `ffmpeg` process** reading raw frames on stdin, when mj was built without libav\*
+     but `ffmpeg` is on PATH (`CreateProcess` with a pipe on Windows, `posix_spawn`
+     elsewhere). This is the fallback, and it can use whatever codecs the user's ffmpeg has
+     (x264 etc.) without them touching mj's licence.
+  3. **A PNG sequence**, always available.
+
+  Throughput is not the reason to link: 1080p60 RGBA is ~500 MB/s, which a pipe handles,
+  and the renderer is far slower than either path. Linking is about self-containment.
+
+  **Licence: LGPL-only FFmpeg, no GPL features.** Enabling `gpl` (x264, x265) would make
+  the distributed binary GPL. So the codecs are chosen to stay LGPL/BSD:
+
+  | Codec | Encoder | Licence / note |
+  |---|---|---|
+  | H.264 / HEVC | `h264_mf`/`hevc_mf` (Windows Media Foundation), `*_videotoolbox` (macOS), `*_vaapi`/`*_nvenc`/`*_amf`/`*_qsv` | the OS's or GPU vendor's encoder: hardware-fast, no codec library shipped; the H.264/HEVC patent licence is the OS or driver vendor's |
+  | H.264 | `libopenh264` (Cisco, BSD) | portable software fallback, modest quality. Cisco's patent coverage applies only to Cisco's prebuilt binary, not to one we compile and ship, so prefer the OS encoders or AV1 for releases |
+  | AV1 | `libsvtav1` (BSD) | best quality per bit, royalty-free; slower, x86-64/ARM64 only |
+  | VP9 | `libvpx` (BSD) | optional, for WebM |
+
+  Default: H.264 via the OS encoder if available, else AV1 (svt-av1), else openh264. `--codec av1` selects
+  archival quality. Statically linking LGPL code in a single executable is fine as long as
+  users can relink it: mj's source is public and builds against any libav\*, which meets
+  that. The licence page in the overlay (embedded licences) gains FFmpeg's notice and the
+  configure line, as FFmpeg's legal checklist asks. Size: about 5–10 MB more for the
+  static libraries with these few codecs. The vcpkg FFmpeg build takes ~20 min the first
+  time and is cached in CI like the other ports.
 - **In the viewer:** a key appends the current view as a keyframe to the open path file.
   The path file is hot-reloaded like state files, and a key plays the path back in real
   time at preview quality, so timing can be tuned before the expensive render. An edge-strip
@@ -365,7 +397,7 @@ expected volume within tolerance; fractal meshes must be manifold and watertight
    render-regression job with the first goldens.
 3. 3D raymarch of the same formula, Jan's flags at `jan`, comparison against reference PNGs.
 4. Benchmarks, then flip flags one at a time.
-   Animation paths and video (`core/path`, `mjrender --path`, `--video` via ffmpeg); this needs only stages 2–3 and can move earlier.
+   Animation paths and video (`core/path`, `mjrender --path`, `--video` via linked libav* or an ffmpeg process); this needs only stages 2–3 and can move earlier.
 5. Emscripten build.
 6. Quaternion formulas, then Jan's extras as needed.
 7. Tan Lei; perturbation.
