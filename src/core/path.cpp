@@ -27,6 +27,7 @@ struct FieldAddresses {
     void coordinates(std::string_view, const Vec4& v) { fields.push_back(&v); }
     void point(std::string_view, const Point4& p) { fields.push_back(&p); }
     void columns(std::string_view, const Mat4& m) { fields.push_back(&m); }
+    void color(std::string_view, const Color& c) { fields.push_back(&c); }
     void integer(std::string_view, const int& x, int, int) { fields.push_back(&x); }
     void boolean(std::string_view, const bool& x) { fields.push_back(&x); }
     template <class E> void enumeration(std::string_view, const E& x, auto&&) {
@@ -60,6 +61,10 @@ struct Mix {
     void point(std::string_view, Point4& out) {
         const auto [x, y] = next<Point4>();
         out = s < 1.0 ? x : y; // the origin is handled separately
+    }
+    void color(std::string_view, Color& out) {
+        const auto [x, y] = next<Color>();
+        for (int k = 0; k < 3; ++k) out[k] = std::lerp(x[k], y[k], s);
     }
     void columns(std::string_view, Mat4& out) {
         const auto [x, y] = next<Mat4>();

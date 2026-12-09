@@ -24,11 +24,22 @@ uniform float u_surface_glow;
 uniform int u_flags;         // MJ_FLAG_* below
 uniform vec4 u_light;
 uniform float u_light_radius;
+uniform int u_palette_style; // surface.palette, in k_surface_palette_names order
+uniform int u_color_mode;    // surface.color_mode: 0 palette, 1 monochrome
+uniform float u_smooth_scale;
+uniform vec3 u_mono_color;
+uniform vec4 u_palette_point;
+uniform float u_exposure;    // 2^camera.exposure
+uniform float u_contrast;
+uniform float u_saturation;
+uniform int u_tone_mapping;  // 0 off, 1 Reinhard, 2 ACES fit
+uniform float u_vignette;
 
 #define MJ_FLAG_DISTANCE 1   // march = distance
 #define MJ_FLAG_BISECT 2     // refine = bisect
 #define MJ_FLAG_MID_GUARD 4  // mid_guard
 #define MJ_FLAG_ESCAPE_NORMAL 8 // normal = escape
+#define MJ_FLAG_SMOOTH 16    // surface.smooth
 
 layout(location = 0) out vec4 frag_color;
 
@@ -265,15 +276,115 @@ vec3 shade_light(vec4 point) {
          + vec3(0.8, 0.8, 0.65) * pow(highlight, 16.0);
 }
 
-// Jan's "Classic" palette from the angles of z0 and c and the radius of c.
-vec3 surface_color(vec4 p, float t) {
-    float z_angle = atan(p.y, p.x);
-    float c_angle = atan(p.w, p.z);
+// Jan's smooth orbit value at the hit, over a fixed 96 iterations: the smooth iteration count
+// if the orbit escapes, else the mean of min(|z|^2 / R^2, 1), scaled. Continuous in p.
+float smooth_orbit_value(vec4 p) {
+    const int iterations = 96;
+    vec2 z = p.xy;
+    float magnitude_sum = 0.0;
+    for (int i = 0; i < iterations; ++i) {
+        z = cmul(z, z) + p.zw;
+        float r2 = max(dot(z, z), 1e-12);
+        if (!(r2 <= u_bailout2)) {
+            float smooth_i = float(i) + 1.0 - log(max(log(sqrt(r2)), 1e-5)) / log(2.0);
+            return max(smooth_i, 0.0) + 0.075 * magnitude_sum;
+        }
+        magnitude_sum += min(r2 / u_bailout2, 1.0);
+    }
+    return magnitude_sum / float(iterations) * 12.0;
+}
+
+// Banded cosine palette of a distance, log-compressed (Jan's scalarDistancePalette).
+vec3 distance_palette(float d) {
+    float phase = log(1.0 + max(d, 0.0)) * (2.4 + 2.0 * u_detail_scale);
+    return 0.5 + 0.5 * cos(phase + vec3(0.0, 2.0943951, 4.1887902));
+}
+
+// Jan's artistic palettes from the angles of z0 and c and the radius of c (Classic: 0).
+vec3 palette_color(float z_angle, float c_angle, float c_radius, float orbit) {
     float angular = 0.5 + 0.5 * sin((4.0 * z_angle + 3.0 * c_angle) * u_detail_scale);
-    float radial = 0.5 + 0.5 * sin(4.0 * length(p.zw) * u_detail_scale);
-    vec3 color = mix(mix(vec3(0.12, 0.55, 1.0), vec3(0.95, 0.18, 0.65), angular),
-                     vec3(1.0, 0.72, 0.24), radial);
+    float radial = 0.5 + 0.5 * sin(4.0 * c_radius * u_detail_scale);
+    if (u_palette_style == 1) // electric
+        return mix(vec3(0.015, 0.035, 0.22), vec3(0.10, 0.95, 1.0), angular) * (0.45 + 0.55 * radial)
+             + vec3(0.78, 0.05, 1.0) * pow(radial, 3.0) * 0.60;
+    if (u_palette_style == 2) // fire
+        return mix(vec3(0.07, 0.002, 0.0), vec3(1.0, 0.13, 0.005), angular)
+             + vec3(1.0, 0.64, 0.10) * pow(radial, 2.0) * 0.72;
+    if (u_palette_style == 3) // ocean
+        return mix(vec3(0.005, 0.035, 0.15), vec3(0.02, 0.92, 0.78), angular)
+             + vec3(0.23, 0.44, 1.0) * radial * 0.48;
+    if (u_palette_style == 4) { // prismatic
+        float phase = (angular + radial) * 6.2831853 + orbit * 0.22;
+        return 0.5 + 0.5 * cos(phase + vec3(0.0, 2.0943951, 4.1887902));
+    }
+    if (u_palette_style == 5) { // ice: glacial blue with luminous cyan edges
+        float band = smoothstep(0.02, 0.92, angular * 0.74 + radial * 0.26);
+        float glint = pow(max(0.0, cos((angular * 5.0 + radial * 3.0 + orbit * 0.11) * 6.2831853)), 8.0);
+        return mix(mix(vec3(0.012, 0.032, 0.15), vec3(0.055, 0.34, 0.78), band),
+                   vec3(0.66, 0.92, 1.0), 0.32 * pow(radial, 3.0))
+             + vec3(0.52, 0.82, 1.0) * glint * 0.35;
+    }
+    if (u_palette_style == 6) { // icebox crystal: faceted, high-contrast icy bands
+        float facet = pow(abs(cos(5.0 * z_angle + 3.0 * c_angle)), 7.0);
+        float layers = 0.5 + 0.5 * cos((angular * 3.0 + radial * 2.0 + orbit * 0.04) * 6.2831853);
+        vec3 crystal = mix(vec3(0.008, 0.025, 0.11), vec3(0.06, 0.42, 0.78), smoothstep(0.08, 0.90, layers));
+        crystal = mix(crystal, vec3(0.36, 0.83, 0.99), 0.40 * radial);
+        return crystal + vec3(0.73, 0.91, 1.0) * facet * pow(radial, 2.0) * 0.42;
+    }
+    return mix(mix(vec3(0.12, 0.55, 1.0), vec3(0.95, 0.18, 0.65), angular),
+               vec3(1.0, 0.72, 0.24), radial);
+}
+
+// Jan's surface colouring (MandelJulia.py, "Surface coloring"), before lighting.
+vec3 surface_color(vec4 p, float t, vec4 normal) {
+    bool smooth_on = flag(MJ_FLAG_SMOOTH);
+    bool diagnostic = u_color_mode == 0 && u_palette_style >= 7; // unlit-style data palettes
+    vec3 color;
+    if (diagnostic) {
+        if (u_palette_style == 7) // the 4D normal; w folded into all channels
+            color = clamp(0.5 + 0.5 * (normal.xyz + vec3(normal.w) * 0.5773503), 0.0, 1.0);
+        else if (u_palette_style == 8)
+            color = distance_palette(length(p - u_palette_point));
+        else
+            color = distance_palette(t);
+        return color;
+    }
+    if (u_color_mode == 1) {
+        if (smooth_on)
+            color = u_mono_color * (0.5 + 0.5 * sin(smooth_orbit_value(p) * u_smooth_scale * 2.0));
+        else
+            color = u_mono_color * (0.92 + 0.08 * (0.5 + 0.5 * sin(4.0 * length(p.zw) * u_detail_scale)));
+    } else {
+        float orbit = smooth_on ? smooth_orbit_value(p) : 0.0;
+        color = palette_color(atan(p.y, p.x), atan(p.w, p.z), length(p.zw), orbit);
+        if (smooth_on) {
+            float band = 0.5 + 0.5 * sin(orbit * u_smooth_scale * 2.0);
+            vec3 smooth_palette = mix(vec3(0.04, 0.08, 0.22), vec3(0.98, 0.40, 0.12), band);
+            smooth_palette = mix(smooth_palette, vec3(0.18, 0.85, 0.95),
+                                 0.5 + 0.5 * sin(orbit * u_smooth_scale * 0.63 + 1.2));
+            color = mix(color, smooth_palette, 0.78);
+        }
+    }
     return color * exp(-0.10 * t) * (0.88 + 0.12 * cos(12.0 * length(p.xy) * u_detail_scale));
+}
+
+// Jan's camera pipeline: exposure, saturation, contrast about 0.18, tone mapping, vignette.
+vec3 camera_post(vec3 color, vec2 screen) {
+    color = max(color, vec3(0.0)) * u_exposure;
+    float luminance = dot(color, vec3(0.2126, 0.7152, 0.0722));
+    color = mix(vec3(luminance), color, u_saturation);
+    color = max((color - vec3(0.18)) * u_contrast + vec3(0.18), vec3(0.0));
+    if (u_tone_mapping == 1)
+        color = color / (vec3(1.0) + color);
+    else if (u_tone_mapping == 2)
+        color = clamp((color * (2.51 * color + 0.03)) / (color * (2.43 * color + 0.59) + 0.14),
+                      0.0, 1.0);
+    if (u_vignette > 1e-6) {
+        float aspect = u_resolution.x / u_resolution.y;
+        float corner = length(screen) / length(vec2(aspect, 1.0));
+        color *= 1.0 - u_vignette * smoothstep(0.25, 1.0, corner);
+    }
+    return color;
 }
 
 void main() {
@@ -299,7 +410,7 @@ void main() {
         color = background(screen) + glow;
     } else {
         vec4 p = u_eye + hit.t * direction;
-        vec3 albedo = surface_color(p, hit.t) + 0.025 * glow;
+        vec3 albedo = surface_color(p, hit.t, hit.normal) + 0.025 * glow;
         vec4 to_light = u_light - p;
         float light_distance = length(to_light);
         diffuse = max(dot(hit.normal, to_light / max(light_distance, 1e-5)), 0.0);
@@ -311,6 +422,6 @@ void main() {
 #ifdef MJ_OUTPUT_VALUES
     frag_color = vec4(hit.hit ? hit.t : -1.0, diffuse, visibility, float(hit.steps));
 #else
-    frag_color = vec4(max(color, vec3(0.0)), 1.0);
+    frag_color = vec4(camera_post(color, screen), 1.0);
 #endif
 }

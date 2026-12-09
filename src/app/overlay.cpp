@@ -1,6 +1,7 @@
 #include "app/overlay.hpp"
 
 #include "core/embedded.hpp"
+#include "core/state_fields.hpp"
 
 #include <imgui.h>
 
@@ -60,6 +61,34 @@ void section_state(const ViewState& state) {
     if (!any) colored(k_dim, "all defaults");
 }
 
+template <class E, size_t N>
+bool combo(const char* label, E& value, const std::string_view (&names)[N]) {
+    int index = static_cast<int>(value);
+    bool changed = false;
+    if (ImGui::BeginCombo(label, std::string(names[index]).c_str())) {
+        for (size_t i = 0; i < N; ++i)
+            if (ImGui::Selectable(std::string(names[i]).c_str(), int(i) == index)) {
+                value = static_cast<E>(i);
+                changed = true;
+            }
+        ImGui::EndCombo();
+    }
+    return changed;
+}
+
+// Jan's surface colouring and camera pipeline (3D only).
+bool edit_look(ViewState& state) {
+    bool edited = combo("palette", state.surface.palette, k_surface_palette_names);
+    edited |= ImGui::Checkbox("smooth colouring", &state.surface.smooth);
+    float exposure = static_cast<float>(state.camera.exposure);
+    if (ImGui::SliderFloat("exposure EV", &exposure, -3.0f, 3.0f, "%.2f")) {
+        state.camera.exposure = exposure;
+        edited = true;
+    }
+    edited |= combo("tone mapping", state.camera.tone_mapping, k_tone_mapping_names);
+    return edited;
+}
+
 bool section_edit(ViewState& state) {
     ImGui::SeparatorText("edit");
     bool edited = false;
@@ -82,6 +111,7 @@ bool section_edit(ViewState& state) {
         state.palette.phase = phase;
         edited = true;
     }
+    if (state.slice_dim == 3) edited |= edit_look(state);
     ImGui::PopItemWidth();
     return edited;
 }

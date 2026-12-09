@@ -11,19 +11,24 @@ namespace mj {
 namespace {
 
 constexpr const char* k_uniform_names[] = {
-    "u_origin",       "u_eye",
-    "u_axes",         "u_scale",
-    "u_resolution",   "u_max_iterations",
-    "u_bailout2",     "u_palette",
-    "u_tan_half_fov", "u_max_distance",
-    "u_bound_radius", "u_max_steps",
-    "u_step",         "u_shading_iterations",
-    "u_shadow_steps", "u_shadow_bias",
-    "u_detail_scale", "u_surface_glow",
-    "u_flags",        "u_light",
-    "u_light_radius", "u_scale_exp",
-    "u_offset",       "u_orbit",
-    "u_orbit_shift",  "u_orbit_layout",
+    "u_origin",        "u_eye",
+    "u_axes",          "u_scale",
+    "u_resolution",    "u_max_iterations",
+    "u_bailout2",      "u_palette",
+    "u_tan_half_fov",  "u_max_distance",
+    "u_bound_radius",  "u_max_steps",
+    "u_step",          "u_shading_iterations",
+    "u_shadow_steps",  "u_shadow_bias",
+    "u_detail_scale",  "u_surface_glow",
+    "u_flags",         "u_light",
+    "u_light_radius",  "u_scale_exp",
+    "u_offset",        "u_orbit",
+    "u_orbit_shift",   "u_orbit_layout",
+    "u_palette_style", "u_color_mode",
+    "u_smooth_scale",  "u_mono_color",
+    "u_palette_point", "u_exposure",
+    "u_contrast",      "u_saturation",
+    "u_tone_mapping",  "u_vignette",
 };
 static_assert(std::size(k_uniform_names) == Renderer::uniform_count);
 
@@ -33,7 +38,7 @@ constexpr double k_band_steps = 4e9;
 
 // Bits of u_flags in raymarch3d.frag.
 constexpr int k_flag_distance = 1, k_flag_bisect = 2, k_flag_mid_guard = 4,
-              k_flag_escape_normal = 8;
+              k_flag_escape_normal = 8, k_flag_smooth = 16;
 
 float to_float(double x) {
     // Squared bailouts may exceed the float range; keep them finite.
@@ -204,9 +209,23 @@ void Renderer::draw(const ViewState& state, int width, int height) {
                     (r.march == MarchStep::distance ? k_flag_distance : 0) |
                         (r.refine == HitRefine::bisect ? k_flag_bisect : 0) |
                         (r.mid_guard ? k_flag_mid_guard : 0) |
-                        (r.normal == SurfaceNormal::escape ? k_flag_escape_normal : 0));
+                        (r.normal == SurfaceNormal::escape ? k_flag_escape_normal : 0) |
+                        (state.surface.smooth ? k_flag_smooth : 0));
         uniform(loc[u_light], state.light.position);
         glUniform1f(loc[u_light_radius], to_float(state.light.radius));
+        const Surface& s = state.surface;
+        glUniform1i(loc[u_palette_style], static_cast<int>(s.palette));
+        glUniform1i(loc[u_color_mode], static_cast<int>(s.color_mode));
+        glUniform1f(loc[u_smooth_scale], to_float(s.smooth_scale));
+        glUniform3f(loc[u_mono_color], to_float(s.mono_color[0]), to_float(s.mono_color[1]),
+                    to_float(s.mono_color[2]));
+        uniform(loc[u_palette_point], s.palette_point);
+        const Camera& c = state.camera;
+        glUniform1f(loc[u_exposure], to_float(std::exp2(c.exposure)));
+        glUniform1f(loc[u_contrast], to_float(c.contrast));
+        glUniform1f(loc[u_saturation], to_float(c.saturation));
+        glUniform1i(loc[u_tone_mapping], static_cast<int>(c.tone_mapping));
+        glUniform1f(loc[u_vignette], to_float(c.vignette));
     } else {
         glUniform1f(loc[u_bailout2], to_float(state.bailout * state.bailout));
     }

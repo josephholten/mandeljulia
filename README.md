@@ -155,6 +155,14 @@ in every scene, which is how the behaviour flags were compared
 
 `mjrender` takes the same `--set` options.
 
+Jan's colouring options for the 3D view (see DESIGN.md, "Jan's look"), e.g. his reference
+look:
+
+```sh
+./build/release/mjrender --set surface.smooth=true --set camera.exposure=0.5 states/jan_default.json
+./build/release/mjrender --set surface.palette=ice --set camera.tone_mapping=aces states/jan_default.json
+```
+
 ### Tests
 
 `ctest` runs the unit tests and, when the tools are installed, the shader validation

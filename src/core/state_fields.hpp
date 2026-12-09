@@ -10,6 +10,7 @@
 //   coordinates(name, Vec4&)                four decimal strings, read as doubles
 //   point(name, Point4&)                    four decimal strings, kept exactly
 //   columns(name, Mat4&)                    four columns of four numbers
+//   color(name, Color&)                     three numbers, linear RGB
 //   integer(name, int&, int min, int max)
 //   boolean(name, bool&)
 //   enumeration(name, E&, names)            string; names[i] is the name of value i
@@ -35,6 +36,11 @@ inline constexpr std::string_view k_precision_names[] = {"auto", "float", "pertu
 inline constexpr std::string_view k_march_step_names[] = {"escape_count", "distance"};
 inline constexpr std::string_view k_hit_refine_names[] = {"none", "bisect"};
 inline constexpr std::string_view k_surface_normal_names[] = {"shading_limit", "escape"};
+inline constexpr std::string_view k_surface_palette_names[] = {
+    "classic", "electric", "fire",   "ocean",          "prismatic",
+    "ice",     "icebox",   "normal", "point_distance", "travel_distance"};
+inline constexpr std::string_view k_color_mode_names[] = {"palette", "monochrome"};
+inline constexpr std::string_view k_tone_mapping_names[] = {"off", "reinhard", "aces"};
 
 template <class Self, class T>
 concept same_or_const = std::same_as<std::remove_const_t<Self>, T>;
@@ -69,6 +75,23 @@ template <class V, same_or_const<Raymarch> Self> void describe(V& v, Self& r) {
     v.enumeration("normal", r.normal, k_surface_normal_names);
 }
 
+template <class V, same_or_const<Surface> Self> void describe(V& v, Self& s) {
+    v.enumeration("palette", s.palette, k_surface_palette_names);
+    v.enumeration("color_mode", s.color_mode, k_color_mode_names);
+    v.boolean("smooth", s.smooth);
+    v.number("smooth_scale", s.smooth_scale, {0.0, 1e3});
+    v.color("mono_color", s.mono_color);
+    v.coordinates("palette_point", s.palette_point);
+}
+
+template <class V, same_or_const<Camera> Self> void describe(V& v, Self& c) {
+    v.number("exposure", c.exposure, {-20.0, 20.0});
+    v.number("contrast", c.contrast, {0.0, 10.0});
+    v.number("saturation", c.saturation, {0.0, 10.0});
+    v.enumeration("tone_mapping", c.tone_mapping, k_tone_mapping_names);
+    v.number("vignette", c.vignette, {0.0, 1.0});
+}
+
 template <class V, same_or_const<Light> Self> void describe(V& v, Self& light) {
     v.coordinates("position", light.position);
     v.number("radius", light.radius, {0.0, 1e3});
@@ -83,6 +106,8 @@ template <class V, same_or_const<ViewState> Self> void describe(V& v, Self& stat
     v.number("bailout", state.bailout, {2.0, 1e300});
     v.object("palette", state.palette);
     v.object("raymarch", state.raymarch);
+    v.object("surface", state.surface);
+    v.object("camera", state.camera);
     v.object("light", state.light);
 }
 

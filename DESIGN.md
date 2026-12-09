@@ -115,6 +115,28 @@ Candidates not implemented yet:
 
 Checked and correct: the Jacobian normal uses Jᵀẑ (the true gradient of \|z_n\|), and the derivative recurrences for quaternion Mandelbrot and Julia are right. Still to check: the smooth-colouring formula.
 
+### Jan's look (ported)
+
+With the same settings mj's 3D image already matched Jan's: lighting, normals, shadows,
+background, glow, light sphere and the Classic palette are the same. His images look better
+because of optional features he turns on in his scenes. Ported, all off or neutral by default
+(his defaults), checked side by side against his program on the same views:
+
+- `surface.smooth` (+ `smooth_scale` 1.2): his smooth escape colouring. A continuous orbit
+  value over 96 iterations at the hit (smooth iteration count if it escapes, else the mean of
+  min(\|z\|²/R², 1)), mixed 78 % into the palette through two sine bands. This gives the
+  teal/cyan banded surfaces of all his reference scenes.
+- `surface.palette`: Classic, Electric, Fire, Ocean, Prismatic, Ice, Icebox Crystal, and the
+  data palettes `normal` (4D normal as RGB), `point_distance` (from `palette_point`) and
+  `travel_distance`; `surface.color_mode`: `palette` or `monochrome` (`mono_color`).
+- `camera.exposure` (EV), `contrast`, `saturation`, `tone_mapping` (`off`, `reinhard`,
+  `aces`), `vignette`: his camera pipeline, at the end of the 3D shader. He applies it before
+  his temporal accumulation, mj before supersampling, so both average tone-mapped values.
+
+Not yet: materials (metallic, mirror, glass with traced reflections), the floor, the divider,
+moving the light with the mouse, accumulating jittered frames while the view rests, ghost
+mode, projections and lens effects, quaternion formulas.
+
 Deliberate deviations from Jan that are not flags, because they fix precision rather than change the method:
 
 - **fp32 derivative overflow.** dz/dz₀ grows like \|2z\|ⁿ and overflows fp32 within about 130 steps near the boundary. Jan then falls back to a finite-difference normal of the inside test. `raymarch3d.frag` instead keeps the derivatives scaled by 2⁻⁶⁴ᵏ, which is exact, and tracks k for the distance estimate. The CPU reference uses doubles and needs neither.

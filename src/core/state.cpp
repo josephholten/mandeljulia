@@ -87,6 +87,19 @@ public:
         if (!error) out = result;
     }
 
+    void color(std::string_view name, Color& out) {
+        yyjson_val* value = take(name);
+        if (!value) return;
+        const std::string path = join_path(path_, name);
+        if (!yyjson_is_arr(value) || yyjson_arr_size(value) != 3)
+            return fail(path, "expected [r, g, b]");
+        Color result{};
+        for (size_t i = 0; i < 3 && !error; ++i)
+            store_into(read_number(yyjson_arr_get(value, i), std::format("{}[{}]", path, i)),
+                       result[i]);
+        if (!error) out = result;
+    }
+
     void columns(std::string_view name, Mat4& out) {
         yyjson_val* value = take(name);
         if (!value) return;
@@ -253,6 +266,11 @@ public:
                            p[2].to_string(), p[3].to_string());
     }
 
+    void color(std::string_view name, const Color& c) {
+        key(name);
+        out += std::format("[{}, {}, {}]", json_number(c[0]), json_number(c[1]), json_number(c[2]));
+    }
+
     void columns(std::string_view name, const Mat4& m) {
         key(name);
         out += "[\n";
@@ -320,6 +338,10 @@ public:
     }
     void coordinates(std::string_view name, const Vec4& v) { add(name, vec4(v, "{:.10g}")); }
     void point(std::string_view name, const Point4& p) { add(name, vec4(to_vec4(p), "{:.10g}")); }
+
+    void color(std::string_view name, const Color& c) {
+        add(name, std::format("({:.3g}, {:.3g}, {:.3g})", c[0], c[1], c[2]));
+    }
 
     void columns(std::string_view name, const Mat4& m) {
         for (size_t col = 0; col < 4; ++col)

@@ -91,6 +91,50 @@ struct Raymarch {
     bool operator==(const Raymarch&) const = default;
 };
 
+// Surface colouring of the 3D view: Jan's palette styles and colour modes. Defaults are
+// his (Classic palette, no smooth colouring).
+enum class SurfacePalette {
+    classic,
+    electric,
+    fire,
+    ocean,
+    prismatic,
+    ice,
+    icebox,          // from the hit point's angles
+    normal,          // the 4D normal as RGB
+    point_distance,  // distance from palette_point, banded
+    travel_distance, // the ray's length to the hit, banded
+};
+enum class ColorMode { palette, monochrome };
+using Color = std::array<double, 3>; // linear RGB
+
+struct Surface {
+    SurfacePalette palette = SurfacePalette::classic;
+    ColorMode color_mode = ColorMode::palette;
+    // Jan's smooth escape colouring: a continuous orbit value over 96 iterations at the hit
+    // (escaped: smooth iteration count; bounded: mean |z|^2 / R^2), mixed into the palette.
+    bool smooth = false;
+    double smooth_scale = 1.2;
+    Color mono_color{0.30, 0.68, 1.00};
+    Vec4 palette_point{0.0, 0.0, 0.0, 0.0};
+
+    bool operator==(const Surface&) const = default;
+};
+
+// Jan's camera colour pipeline, applied to the 3D image: exposure, saturation, contrast
+// about 0.18, tone mapping, vignette. The defaults leave the image unchanged.
+enum class ToneMapping { off, reinhard, aces };
+
+struct Camera {
+    double exposure = 0.0; // EV: the image is multiplied by 2^exposure
+    double contrast = 1.0;
+    double saturation = 1.0;
+    ToneMapping tone_mapping = ToneMapping::off;
+    double vignette = 0.0;
+
+    bool operator==(const Camera&) const = default;
+};
+
 struct Light {
     Vec4 position{0.0, 0.0, -1.5, 0.0}; // world coordinates
     double radius = 0.005;              // drawn as a small glowing sphere
@@ -115,6 +159,8 @@ struct ViewState {
     double bailout = 256.0; // escape radius (2D)
     Palette palette;
     Raymarch raymarch;
+    Surface surface;
+    Camera camera;
     Light light;
 
     bool operator==(const ViewState&) const = default;

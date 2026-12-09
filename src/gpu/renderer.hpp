@@ -88,6 +88,16 @@ public:
         u_orbit,
         u_orbit_shift,
         u_orbit_layout,
+        u_palette_style,
+        u_color_mode,
+        u_smooth_scale,
+        u_mono_color,
+        u_palette_point,
+        u_exposure,
+        u_contrast,
+        u_saturation,
+        u_tone_mapping,
+        u_vignette,
         uniform_count
     };
 

@@ -1,0 +1,53 @@
+{
+  "schema": 1,
+  "slice": 3,
+  "iterations": 200,
+  "frame": {
+    "origin": [
+      "0",
+      "0",
+      "0",
+      "0"
+    ],
+    "axes": [
+      [
+        1.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      [
+        0.0,
+        1.0,
+        0.0,
+        0.0
+      ],
+      [
+        0.0,
+        0.0,
+        1.0,
+        0.0
+      ],
+      [
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ]
+    ],
+    "scale": "1.7320508075688772"
+  },
+  "surface": {
+    "color_mode": "monochrome",
+    "smooth": true,
+    "mono_color": [
+      0.9,
+      0.6,
+      0.3
+    ]
+  },
+  "camera": {
+    "exposure": 1.0,
+    "tone_mapping": "reinhard"
+  }
+}
