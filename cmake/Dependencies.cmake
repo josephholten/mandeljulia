@@ -4,7 +4,7 @@
 #   Windows  vcpkg, from vcpkg.json; the windows preset turns it on (VCPKG_ROOT)
 #   macOS    Homebrew (brew install sdl3 ...), or vcpkg with the vcpkg preset
 # Whatever is not found is downloaded, pinned by hash. That fallback only exists for small
-# CMake-friendly libraries; anything heavier (GMP/MPFR later) must come from a package manager.
+# CMake-friendly libraries; anything heavier (GMP/MPFR, FFmpeg) must come from a package manager.
 include(FetchContent)
 
 # Where each dependency came from, printed at the end of configuration.
@@ -124,5 +124,38 @@ if(MJ_BUILD_TOOLS AND NOT MJ_FFMPEG STREQUAL OFF)
                             "libavutil, libswscale) were not found")
     else()
         list(APPEND MJ_DEPENDENCY_REPORT "FFmpeg: not found (no --video, PNG frames only)")
+    endif()
+endif()
+
+# MPFR (with GMP) for deep-zoom reference orbits beyond double-double, i.e. views deeper than
+# about 1e-23. Optional: without it mj zooms that far and reports deeper views as unsupported.
+# Sources: pacman -S mpfr / brew install mpfr / the vcpkg feature `deepzoom` on Windows.
+set(MJ_MPFR AUTO CACHE STRING "Use MPFR for deep zoom beyond 1e-23: AUTO (if found), ON, OFF")
+set_property(CACHE MJ_MPFR PROPERTY STRINGS AUTO ON OFF)
+if(NOT MJ_MPFR STREQUAL OFF)
+    find_package(PkgConfig QUIET)
+    if(PKG_CONFIG_FOUND)
+        pkg_check_modules(MPFR QUIET IMPORTED_TARGET mpfr)
+    endif()
+    if(TARGET PkgConfig::MPFR)
+        add_library(mj_mpfr INTERFACE)
+        target_link_libraries(mj_mpfr INTERFACE PkgConfig::MPFR)
+    else()
+        # vcpkg on Windows: no pkg-config, but its prefix is searched.
+        find_path(MJ_MPFR_INCLUDE_DIR mpfr.h)
+        find_library(MJ_MPFR_LIBRARY mpfr)
+        find_library(MJ_GMP_LIBRARY gmp)
+        if(MJ_MPFR_INCLUDE_DIR AND MJ_MPFR_LIBRARY AND MJ_GMP_LIBRARY)
+            add_library(mj_mpfr INTERFACE)
+            target_include_directories(mj_mpfr SYSTEM INTERFACE ${MJ_MPFR_INCLUDE_DIR})
+            target_link_libraries(mj_mpfr INTERFACE ${MJ_MPFR_LIBRARY} ${MJ_GMP_LIBRARY})
+        endif()
+    endif()
+    if(TARGET mj_mpfr)
+        list(APPEND MJ_DEPENDENCY_REPORT "MPFR: found")
+    elseif(MJ_MPFR STREQUAL ON)
+        message(FATAL_ERROR "MJ_MPFR=ON but MPFR (and GMP) were not found")
+    else()
+        list(APPEND MJ_DEPENDENCY_REPORT "MPFR: not found (deep zoom down to about 1e-23)")
     endif()
 endif()

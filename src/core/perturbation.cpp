@@ -1,0 +1,353 @@
+#include "core/perturbation.hpp"
+
+#include <algorithm>
+#include <chrono>
+#include <climits>
+#include <cmath>
+#include <format>
+#include <functional>
+
+#ifdef MJ_HAVE_MPFR
+#include <mpfr.h>
+#endif
+
+namespace mj {
+namespace {
+
+constexpr int k_margin_bits = 24;   // below the scale: log2 of ~1000 lines plus ~14 bits
+constexpr int k_headroom_bits = 16; // a fresh reference stays exact for 2^16 more zoom
+constexpr int k_double_bits = 50, k_double_double_bits = 100;
+constexpr int k_usable_shortfall_bits = 8; // pixel errors stay ~2^-6 pixel
+constexpr double k_exact_offset = 4.0;     // reference within this many scales of the origin
+constexpr double k_usable_offset = 100.0;
+
+// --- double-double: unevaluated sums hi + lo with |lo| <= ulp(hi) / 2 ----------------------
+
+struct DoubleDouble {
+    double hi = 0.0, lo = 0.0;
+};
+
+DoubleDouble quick_two_sum(double a, double b) {
+    const double s = a + b;
+    return {s, b - (s - a)};
+}
+
+DoubleDouble two_sum(double a, double b) {
+    const double s = a + b, v = s - a;
+    return {s, (a - (s - v)) + (b - v)};
+}
+
+DoubleDouble two_product(double a, double b) {
+    const double p = a * b;
+#ifdef FP_FAST_FMA
+    return {p, std::fma(a, b, -p)};
+#else
+    // Dekker: split each factor into 26-bit halves, whose products are exact.
+    auto split = [](double x) {
+        const double t = 134217729.0 * x; // 2^27 + 1
+        const double hi = t - (t - x);
+        return DoubleDouble{hi, x - hi};
+    };
+    const DoubleDouble x = split(a), y = split(b);
+    return {p, ((x.hi * y.hi - p) + x.hi * y.lo + x.lo * y.hi) + x.lo * y.lo};
+#endif
+}
+
+DoubleDouble operator+(DoubleDouble a, DoubleDouble b) {
+    DoubleDouble s = two_sum(a.hi, b.hi);
+    const DoubleDouble t = two_sum(a.lo, b.lo);
+    s = quick_two_sum(s.hi, s.lo + t.hi);
+    return quick_two_sum(s.hi, s.lo + t.lo);
+}
+
+DoubleDouble operator-(DoubleDouble a) {
+    return {-a.hi, -a.lo};
+}
+DoubleDouble operator-(DoubleDouble a, DoubleDouble b) {
+    return a + (-b);
+}
+
+DoubleDouble operator*(DoubleDouble a, DoubleDouble b) {
+    const DoubleDouble p = two_product(a.hi, b.hi);
+    return quick_two_sum(p.hi, p.lo + (a.hi * b.lo + a.lo * b.hi));
+}
+
+DoubleDouble twice(DoubleDouble a) {
+    return {2.0 * a.hi, 2.0 * a.lo};
+}
+double twice(double a) {
+    return 2.0 * a;
+}
+double to_double(DoubleDouble a) {
+    return a.hi;
+}
+double to_double(double a) {
+    return a;
+}
+
+DoubleDouble to_double_double(const Decimal& x) {
+    const double hi = x.to_double();
+    return {hi, (x - Decimal::exact(hi)).to_double()};
+}
+
+template <class T> T from_decimal(const Decimal& x) {
+    if constexpr (std::is_same_v<T, double>)
+        return x.to_double();
+    else
+        return to_double_double(x);
+}
+
+// --- orbits in double or double-double -------------------------------------------------------
+
+// Appends z_0 = (zr, zi), z_1, ... under z -> z^2 + (cr, ci), up to the first point beyond the
+// bailout or index max_iterations, at least two points. Returns false if cancelled.
+template <class T>
+bool append_orbit(T zr, T zi, T cr, T ci, int max_iterations, double bailout2,
+                  std::vector<double>& out, const std::atomic<bool>* cancel) {
+    out.push_back(to_double(zr));
+    out.push_back(to_double(zi));
+    for (int n = 1; n <= max_iterations; ++n) {
+        const T next_r = (zr + zi) * (zr - zi) + cr;
+        zi = twice(zr * zi) + ci;
+        zr = next_r;
+        const double x = to_double(zr), y = to_double(zi);
+        out.push_back(x);
+        out.push_back(y);
+        if (x * x + y * y > bailout2) break;
+        if ((n & 4095) == 0 && cancel && cancel->load(std::memory_order_relaxed)) return false;
+    }
+    return true;
+}
+
+template <class T> Escape escape_in(const Point4& p, int max_iterations, double bailout2) {
+    T zr = from_decimal<T>(p[0]), zi = from_decimal<T>(p[1]);
+    const T cr = from_decimal<T>(p[2]), ci = from_decimal<T>(p[3]);
+    Escape e;
+    e.r2 = to_double(zr) * to_double(zr) + to_double(zi) * to_double(zi);
+    for (; e.iterations < max_iterations && e.r2 <= bailout2; ++e.iterations) {
+        const T next_r = (zr + zi) * (zr - zi) + cr;
+        zi = twice(zr * zi) + ci;
+        zr = next_r;
+        e.r2 = to_double(zr) * to_double(zr) + to_double(zi) * to_double(zi);
+    }
+    e.escaped = e.r2 > bailout2;
+    return e;
+}
+
+// --- the same in MPFR ------------------------------------------------------------------------
+
+#ifdef MJ_HAVE_MPFR
+class MpfrComplexOrbit {
+public:
+    MpfrComplexOrbit(const Decimal& z_re, const Decimal& z_im, const Decimal& c_re,
+                     const Decimal& c_im, int bits) {
+        for (mpfr_ptr x : {zr_, zi_, cr_, ci_, t_, u_}) mpfr_init2(x, bits);
+        set(zr_, z_re);
+        set(zi_, z_im);
+        set(cr_, c_re);
+        set(ci_, c_im);
+    }
+    MpfrComplexOrbit(const MpfrComplexOrbit&) = delete;
+    MpfrComplexOrbit& operator=(const MpfrComplexOrbit&) = delete;
+    ~MpfrComplexOrbit() {
+        for (mpfr_ptr x : {zr_, zi_, cr_, ci_, t_, u_}) mpfr_clear(x);
+    }
+
+    void step() {
+        mpfr_add(t_, zr_, zi_, MPFR_RNDN);
+        mpfr_sub(u_, zr_, zi_, MPFR_RNDN);
+        mpfr_mul(t_, t_, u_, MPFR_RNDN); // zr^2 - zi^2
+        mpfr_mul(zi_, zr_, zi_, MPFR_RNDN);
+        mpfr_mul_2ui(zi_, zi_, 1, MPFR_RNDN);
+        mpfr_add(zi_, zi_, ci_, MPFR_RNDN);
+        mpfr_add(zr_, t_, cr_, MPFR_RNDN);
+    }
+    double re() const { return mpfr_get_d(zr_, MPFR_RNDN); }
+    double im() const { return mpfr_get_d(zi_, MPFR_RNDN); }
+
+private:
+    static void set(mpfr_ptr x, const Decimal& value) {
+        mpfr_set_str(x, value.to_string().c_str(), 10, MPFR_RNDN);
+    }
+    mpfr_t zr_, zi_, cr_, ci_, t_, u_;
+};
+
+bool append_orbit_mpfr(const Decimal& z_re, const Decimal& z_im, const Point4& point, int bits,
+                       int max_iterations, double bailout2, std::vector<double>& out,
+                       const std::atomic<bool>* cancel) {
+    MpfrComplexOrbit z(z_re, z_im, point[2], point[3], bits);
+    out.push_back(z.re());
+    out.push_back(z.im());
+    for (int n = 1; n <= max_iterations; ++n) {
+        z.step();
+        const double x = z.re(), y = z.im();
+        out.push_back(x);
+        out.push_back(y);
+        if (x * x + y * y > bailout2) break;
+        if ((n & 1023) == 0 && cancel && cancel->load(std::memory_order_relaxed)) return false;
+    }
+    return true;
+}
+#endif
+
+} // namespace
+
+bool use_perturbation(const ViewState& state) {
+    if (state.slice_dim != 2) return false;
+    switch (state.precision) {
+    case Precision::float32:
+        return false;
+    case Precision::perturbation:
+        return true;
+    case Precision::automatic:
+        break;
+    }
+    return state.frame.scale < k_perturbation_scale;
+}
+
+int reference_bits(double scale) {
+    return std::max(1, static_cast<int>(std::ceil(-std::log2(scale)))) + k_margin_bits;
+}
+
+bool have_mpfr() {
+#ifdef MJ_HAVE_MPFR
+    return true;
+#else
+    return false;
+#endif
+}
+
+int supported_bits() {
+    return have_mpfr() ? INT_MAX : k_double_double_bits;
+}
+
+bool too_deep_for_build(const ViewState& state) {
+    return use_perturbation(state) && reference_bits(state.frame.scale) > supported_bits();
+}
+
+ReferenceOrbit compute_reference(const Point4& point, double scale, int max_iterations,
+                                 double bailout, const std::atomic<bool>* cancel) {
+    const auto start = std::chrono::steady_clock::now();
+    ReferenceOrbit r;
+    r.point = point;
+    r.max_iterations = max_iterations;
+    r.bailout = bailout;
+    const int needed = reference_bits(scale);
+    const double bailout2 = bailout * bailout;
+
+    // Fills the orbit from z0 = (z_re, z_im) with the chosen arithmetic.
+    std::function<bool(const Decimal&, const Decimal&)> append;
+    if (needed + k_headroom_bits <= k_double_bits) {
+        r.bits = k_double_bits;
+        r.arithmetic = "double";
+        append = [&](const Decimal& re, const Decimal& im) {
+            return append_orbit(re.to_double(), im.to_double(), point[2].to_double(),
+                                point[3].to_double(), max_iterations, bailout2, r.orbit, cancel);
+        };
+    } else if (needed <= k_double_double_bits || !have_mpfr()) {
+        r.bits = k_double_double_bits;
+        r.arithmetic = needed <= k_double_double_bits ? "double-double" : "double-double, too deep";
+        append = [&](const Decimal& re, const Decimal& im) {
+            return append_orbit(to_double_double(re), to_double_double(im),
+                                to_double_double(point[2]), to_double_double(point[3]),
+                                max_iterations, bailout2, r.orbit, cancel);
+        };
+    } else {
+#ifdef MJ_HAVE_MPFR
+        r.bits = needed + k_headroom_bits;
+        r.arithmetic = std::format("MPFR {} bits", r.bits);
+        append = [&](const Decimal& re, const Decimal& im) {
+            return append_orbit_mpfr(re, im, point, r.bits, max_iterations, bailout2, r.orbit,
+                                     cancel);
+        };
+#endif
+    }
+
+    bool done = append(point[0], point[1]);
+    r.primary_length = r.length();
+    if (done && (point[0].is_zero() && point[1].is_zero())) {
+        r.critical_offset = 0;
+        r.critical_length = r.primary_length;
+    } else if (done) {
+        r.critical_offset = r.primary_length;
+        done = append(Decimal(), Decimal());
+        r.critical_length = r.length() - r.critical_offset;
+    }
+    r.cancelled = !done;
+    r.seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
+    return r;
+}
+
+ReferenceOrbit compute_reference(const ViewState& state, const std::atomic<bool>* cancel) {
+    return compute_reference(state.frame.origin, state.frame.scale, state.max_iterations,
+                             state.bailout, cancel);
+}
+
+ReferenceFit reference_fit(const ReferenceOrbit& reference, const ViewState& state) {
+    if (reference.orbit.empty() || reference.cancelled) return ReferenceFit::none;
+    const double scale = state.frame.scale;
+    double offset = 0.0;
+    for (double x : difference(state.frame.origin, reference.point))
+        offset = std::max(offset, std::abs(x) / scale);
+    const int needed = std::min(reference_bits(scale), supported_bits());
+    if (offset <= k_exact_offset && reference.bits >= needed &&
+        reference.max_iterations >= state.max_iterations && reference.bailout == state.bailout)
+        return ReferenceFit::exact;
+    if (offset <= k_usable_offset && reference.bits >= needed - k_usable_shortfall_bits)
+        return ReferenceFit::usable;
+    return ReferenceFit::none;
+}
+
+Escape escape_perturbed(const ReferenceOrbit& reference, const Vec4& delta, int max_iterations,
+                        double bailout) {
+    const double bailout2 = bailout * bailout;
+    const double* orbit = reference.orbit.data();
+    int base = 0, length = reference.primary_length, m = 0;
+    double dr = delta[0], di = delta[1];
+    const double dcr = delta[2], dci = delta[3];
+    double zr = orbit[0] + dr, zi = orbit[1] + di;
+    Escape e;
+    e.r2 = zr * zr + zi * zi;
+    for (; e.iterations < max_iterations && e.r2 <= bailout2; ++e.iterations) {
+        if (e.r2 < dr * dr + di * di || m == length - 1) { // rebase onto W_0 = 0
+            dr = zr;
+            di = zi;
+            base = reference.critical_offset;
+            length = reference.critical_length;
+            m = 0;
+        }
+        // delta <- (2 Z + delta) delta + dc
+        const double tr = 2.0 * orbit[2 * (base + m)] + dr,
+                     ti = 2.0 * orbit[2 * (base + m) + 1] + di;
+        const double next_r = tr * dr - ti * di + dcr;
+        di = tr * di + ti * dr + dci;
+        dr = next_r;
+        ++m;
+        zr = orbit[2 * (base + m)] + dr;
+        zi = orbit[2 * (base + m) + 1] + di;
+        e.r2 = zr * zr + zi * zi;
+    }
+    e.escaped = e.r2 > bailout2;
+    return e;
+}
+
+Escape escape_exact(const Point4& point, int bits, int max_iterations, double bailout) {
+    const double bailout2 = bailout * bailout;
+#ifdef MJ_HAVE_MPFR
+    if (bits > k_double_double_bits) {
+        MpfrComplexOrbit z(point[0], point[1], point[2], point[3], bits);
+        Escape e;
+        e.r2 = z.re() * z.re() + z.im() * z.im();
+        for (; e.iterations < max_iterations && e.r2 <= bailout2; ++e.iterations) {
+            z.step();
+            e.r2 = z.re() * z.re() + z.im() * z.im();
+        }
+        e.escaped = e.r2 > bailout2;
+        return e;
+    }
+#endif
+    (void)bits;
+    return escape_in<DoubleDouble>(point, max_iterations, bailout2);
+}
+
+} // namespace mj
