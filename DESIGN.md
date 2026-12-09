@@ -305,7 +305,7 @@ Examples in `paths/`.
     axes), to avoid kinks at keys that are not eased.
 - **Moves through the other dimensions** need no new machinery. Translating the origin along
   axis 3 sweeps the 2D plane or the 3D hyperplane through the fourth dimension. Rotating in
-  the planes 03, 13 and 23 tilts the slice into it. `paths/mandelbrot_to_julia.json` turns the
+  the planes 03, 13 and 23 tilts the slice into it. `paths/mandelbrot_to_julia.path.json` turns the
   c-plane into the z₀-plane, which is the Tan Lei demo's turn in its simplest form.
 - **Rendering:** `mjrender --path anim.json --video out.mp4` encodes directly.
   - `--out-dir frames/` also writes `frame_00000.png`, …, each carrying its exact state.
@@ -347,9 +347,13 @@ Examples in `paths/`.
   source is public and builds against any libav\*. Still to do for releases: FFmpeg's notice
   and configure line on the overlay's licence page, as FFmpeg's legal checklist asks.
 - **In the viewer:** K appends the current view as a key, 3 s after the last one, to
-  `<state file>.path.json`, creating it if needed. P plays that file in real time at preview
-  quality, then returns to the view from before. Timing is tuned by editing the file. Not
-  yet: a timeline strip in the overlay.
+  `<state file>.path.json` (or to the open path), creating it if needed. P opens that file
+  and plays it in real time at preview quality; P again pauses and resumes. `mj
+  anim.path.json`, or dropping a path file, opens it directly, with `anim.json` as its state
+  file. With a path open, R restarts, `,`/`.` step a second (Shift: a frame), and Esc
+  returns to the view from before. While paused, the view can be moved freely and appended
+  with K. The path file is hot-reloaded and keeps the current time; a broken file keeps the
+  last good path playing and shows its error. Not yet: a timeline strip in the overlay.
 - **Limits for now:** zoom videos are bounded by fp32 (scale ≳ 1e-5 in 2D) until
   perturbation lands. The path format already stores coordinates as decimal strings, so deep
   zooms need no format change. Frame-to-frame coherence is a later optimisation: reusing

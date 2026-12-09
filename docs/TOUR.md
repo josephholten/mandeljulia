@@ -36,6 +36,9 @@ is a gallery of views worth knowing, with the mathematics behind each.
 - **Screenshots remember their view.** F12 writes a PNG next to the state file, 2×2
   supersampled, with the state embedded in it. Dropping that PNG, or any state file, onto
   the window opens its view.
+- **Errors go to stderr too.** A state or path file that doesn't load, a failed save or
+  screenshot and shader compile errors appear in the overlay and are printed, so they can
+  be read in the terminal mj was started from.
 - **Shaders are hot-reloaded too.** A development build reads the GLSL from its source tree
   and recompiles on save, keeping the last working program while a broken one shows its
   error in the overlay. A release build does the same with
@@ -85,7 +88,11 @@ it a candidate for the preview while moving.
 ## Animations and video
 
 Press K in the viewer to append the current view as a keyframe to `<state>.path.json`, and
-P to play it back in real time. The path file is plain JSON. Each key builds on the one
+P to play it back in real time. P pauses and resumes, R restarts, `,` and `.` step a second
+back or forward (Shift: one frame), and Esc leaves the path and returns to the view from
+before. While paused, you can move the view and append it with K. `mj anim.path.json`
+opens a path directly, and so does dropping one onto the window. The file is hot-reloaded,
+so retiming a key in the editor shows up at once. The path file is plain JSON. Each key builds on the one
 before, with any partial state or relative steps:
 
 ```json
@@ -116,8 +123,8 @@ works), and other fields interpolate by kind. Then:
   need to avoid strobing.
 
 `paths/` has three examples: a 3D turntable followed by a turn through the fourth dimension
-(`jan_turntable.json`), the rotation from the Mandelbrot set into a Julia set
-(`mandelbrot_to_julia.json`), and the Tan Lei demo (`tan_lei.json`). The last two appear in
+(`jan_turntable.path.json`), the rotation from the Mandelbrot set into a Julia set
+(`mandelbrot_to_julia.path.json`), and the Tan Lei demo (`tan_lei.path.json`). The last two appear in
 the gallery below.
 
 ## 3D printing
@@ -234,7 +241,7 @@ set K_c. In mj that is the default axes (identity), with the origin's c-coordina
 | ![](images/tour/siegel_disk.jpg) | ![](images/tour/seahorse_julia.jpg) |
 | [`siegel_disk.json`](tour/siegel_disk.json): c = e^{2πiθ}/2 − e^{4πiθ}/4 with θ the golden mean, so the fixed point's multiplier is e^{2πiθ}. Siegel's theorem gives a disk around it on which f is conjugate to that irrational rotation: the big black regions are the disk and its preimages, foliated by invariant circles on which orbits rotate forever. | [`seahorse_julia.json`](tour/seahorse_julia.json): c from seahorse valley (−0.7453 + 0.1127i). The Julia set repeats the spirals of the parameter plane around c. |
 
-The path [`paths/mandelbrot_to_julia.json`](../paths/mandelbrot_to_julia.json) makes the
+The path [`paths/mandelbrot_to_julia.path.json`](../paths/mandelbrot_to_julia.path.json) makes the
 link visible. It zooms into seahorse valley, then rotates the screen plane by 90° in the
 planes 0–2 and 1–3, from the c-plane into the z₀-plane, ending on the Julia set of the
 point it zoomed into:
@@ -265,7 +272,7 @@ In ℂ² both sets are planes through the single point (c₀, c₀): the diagona
 M, see below) and the vertical c = c₀ (J_{c₀}). The same linearisation works for every
 complex line through that point, (c₀ + αt, c₀ + βt). The point is roughly bounded iff
 κt ∈ J − a with κ = 2iα + (4 − 2i)β/5, so every such plane shows the same picture up to
-a similarity. [`paths/tan_lei.json`](../paths/tan_lei.json) zooms into i on the diagonal,
+a similarity. [`paths/tan_lei.path.json`](../paths/tan_lei.path.json) zooms into i on the diagonal,
 turns the plane 90° into the Julia plane, and zooms out. The rotation between the two
 planes is unitary, so the SO(4) geodesic stays among complex lines all the way. During the
 turn the picture hardly changes:
@@ -320,8 +327,8 @@ is a mountain with M as its core.
 
 ```sh
 ./build/release/mjrender --size 1920x1080 --ss 3 --out-dir tour docs/tour/*.json
-./build/release/mjrender --path paths/tan_lei.json --size 1280x720 --video tan_lei.mp4
-./build/release/mjrender --path paths/mandelbrot_to_julia.json --size 1280x720 --video m2j.mp4
+./build/release/mjrender --path paths/tan_lei.path.json --size 1280x720 --video tan_lei.mp4
+./build/release/mjrender --path paths/mandelbrot_to_julia.path.json --size 1280x720 --video m2j.mp4
 ```
 
 The 2D views are limited to scales above about 1e-5 by single-precision floats on the GPU.

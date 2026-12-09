@@ -102,7 +102,8 @@ void section_keys() {
     colored(k_dim, "A/D Space/C W/S E/Q: move along axes 0-3   +/-: speed\n"
                    "arrows: turn   1-6: rotate in plane 01 02 03 12 13 23 (Shift: back)\n"
                    "F1-F4: face x y z w (chords: diagonal)   R: back to the file's view\n"
-                   "K: append keyframe to <state>.path.json   P: play it\n"
+                   "K: append keyframe to <state>.path.json   P: play/pause it\n"
+                   "path open: R: restart  ,/.: step 1 s (Shift: 1 frame)  Esc: leave\n"
                    "drag/wheel: 2D pan/zoom, 3D orbit/dolly   F11: fullscreen\n"
                    "Tab/Enter: overlay   Ctrl+S: save   Ctrl+R: reload   F12: screenshot\n"
                    "drop a .json: open it   drop a PNG from F12/mjrender: its view");

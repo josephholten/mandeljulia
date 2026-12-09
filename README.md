@@ -56,10 +56,12 @@ They follow Jan's application where it makes sense. Tab shows the full list on s
 | F11 | fullscreen |
 | Ctrl+S / Ctrl+R | save to / reload from the state file |
 | F12 | screenshot next to the state file (2×2 supersampled), carrying its state |
-| K / P | append the view as a keyframe to `<state>.path.json` / play that path |
+| K | append the view as a keyframe to `<state>.path.json` (or to the open path) |
+| P | play / pause / resume that path; `mj anim.path.json` or dropping one opens it |
+| with a path open: R, `,` / `.`, Esc | restart; step 1 s back / forward (Shift: one frame); leave |
 
 Dropping a `.json` onto the window opens it; dropping a PNG from F12 or `mjrender` restores
-the view it shows.
+the view it shows. Errors and warnings appear in the overlay and on stderr.
 
 ### Headless rendering
 
@@ -78,8 +80,8 @@ A path file lists keyframes: views built on each other with relative `rotate`, `
 Press K in the viewer to collect keys, P to preview them, then render:
 
 ```sh
-./build/dev/mjrender --path paths/mandelbrot_to_julia.json --video m2j.mp4
-./build/dev/mjrender --path paths/jan_turntable.json --size 1280x720 --shutter 4 \
+./build/dev/mjrender --path paths/mandelbrot_to_julia.path.json --video m2j.mp4
+./build/dev/mjrender --path paths/jan_turntable.path.json --size 1280x720 --shutter 4 \
     --codec av1 --out-dir frames --video turntable.webm   # frames/ makes it resumable
 ```
 

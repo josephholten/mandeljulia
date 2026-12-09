@@ -1,11 +1,13 @@
 // mj: interactive viewer. SDL3 callback main loop (also the shape the browser needs).
 //
-//   mj [state.json] [--shaders DIR]
+//   mj [state.json | anim.path.json] [--shaders DIR]
 //   mj --export-shaders DIR       write the built-in shaders to DIR, for editing with --shaders
 //
 // Without a state file, ./state.json is used (created by Ctrl+S). The state file is watched
 // and hot-reloaded; overlay edits stay in memory until Ctrl+S. A state file can also be
 // dropped onto the window, or a PNG saved by F12 or mjrender to restore its view.
+// A path file (core/path.hpp) plays; its state file is the one next to it without ".path".
+// Errors and warnings go to stderr as well as to the overlay.
 //
 // Shaders come from, in order: --shaders DIR; the source tree this binary was built from,
 // if it still exists (development builds, MJ_SOURCE_SHADERS); the copies built into the
@@ -28,6 +30,7 @@
 #include <imgui_impl_opengl3.h>
 #include <imgui_impl_sdl3.h>
 
+#include <algorithm>
 #include <cmath>
 #include <format>
 #include <fstream>
@@ -63,43 +66,101 @@ struct App {
     std::string logged_shader_error;
     std::string message; // last screenshot / dropped file
 
-    // Path playback (P): the path, when it started, and the view to return to.
-    std::optional<Path> playing;
-    double play_start = 0.0;
-    ViewState before_playing;
+    // An open path: P plays and pauses, R restarts, Esc leaves it. While paused the view can
+    // be moved freely; playing overrides it.
+    struct Playback {
+        Path path;
+        std::filesystem::path file;
+        double time = 0.0;
+        bool running = true;
+        ViewState before; // the view to return to on Esc
+    };
+    std::optional<Playback> playback;
+    std::string path_error; // the open path file does not load; the last good one plays
 };
 
 double now_seconds() {
     return static_cast<double>(SDL_GetTicksNS()) * 1e-9;
 }
 
-// K appends to, and P plays, <state file stem>.path.json next to the state file.
-std::filesystem::path path_file(const App& app) {
-    std::filesystem::path file = app.state_path;
+// Shown in the overlay's message line and printed to stderr.
+void report_error(App& app, std::string text) {
+    SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "%s", text.c_str());
+    app.message = std::move(text);
+}
+
+void watch_files(App& app);
+
+bool is_path_file(const std::filesystem::path& file) {
+    return file.filename().string().ends_with(".path.json");
+}
+
+// <stem>.path.json belongs to <stem>.json, and the other way round.
+std::filesystem::path path_file_for(const std::filesystem::path& state_file) {
+    std::filesystem::path file = state_file;
     return file.replace_extension(".path.json");
 }
 
-void append_key(App& app) {
-    auto time = append_keyframe(path_file(app), app.state);
-    app.message = time ? std::format("key at {:g} s in {}", *time, path_file(app).string())
-                       : time.error().message;
+std::filesystem::path state_file_for(const std::filesystem::path& path_file) {
+    std::filesystem::path file = path_file;
+    return file.replace_extension().replace_extension(".json"); // drop .json, then .path
 }
 
-void toggle_playback(App& app) {
-    if (app.playing) {
-        app.playing.reset();
-        app.state = app.before_playing;
-        app.message.clear();
-        return;
+// K appends to the open path, or else to the state file's path.
+void append_key(App& app) {
+    const auto file = app.playback ? app.playback->file : path_file_for(app.state_path);
+    auto time = append_keyframe(file, app.state);
+    if (!time) return report_error(app, time.error().message);
+    app.message = std::format("key at {:g} s in {}", *time, file.string());
+    if (app.playback && app.playback->file == file)
+        if (auto reloaded = load_path_file(file)) app.playback->path = std::move(*reloaded);
+}
+
+void open_path(App& app, const std::filesystem::path& file) {
+    auto path = load_path_file(file);
+    if (!path) return report_error(app, path.error().message);
+    const ViewState before = app.playback ? app.playback->before : app.state;
+    const double start = path->start();
+    app.playback = App::Playback{std::move(*path), file, start, true, before};
+    app.path_error.clear();
+    app.message.clear();
+    watch_files(app);
+}
+
+void close_path(App& app) {
+    if (!app.playback) return;
+    app.state = app.playback->before;
+    app.playback.reset();
+    app.path_error.clear();
+    app.message.clear();
+    watch_files(app);
+}
+
+// P: open the state file's path, or pause and resume (at the end: from the start).
+void play_pause(App& app) {
+    if (!app.playback) return open_path(app, path_file_for(app.state_path));
+    auto& p = *app.playback;
+    if (!p.running && p.time >= p.path.end()) p.time = p.path.start();
+    p.running = !p.running;
+}
+
+void step_path(App& app, double seconds) {
+    auto& p = *app.playback;
+    p.running = false;
+    p.time = std::clamp(p.time + seconds, p.path.start(), p.path.end());
+    app.state = state_at(p.path, p.time);
+}
+
+void advance_playback(App& app, double dt) {
+    auto& p = *app.playback;
+    if (p.running) {
+        p.time = std::min(p.time + dt, p.path.end());
+        app.state = state_at(p.path, p.time);
+        if (p.time >= p.path.end()) p.running = false; // hold the last view
     }
-    auto path = load_path_file(path_file(app));
-    if (!path) {
-        app.message = path.error().message;
-        return;
-    }
-    app.before_playing = app.state;
-    app.playing = std::move(*path);
-    app.play_start = now_seconds();
+    app.message = std::format("{} {:.1f} / {:g} s {}   P: {}  R: restart  ,/.: step  Esc: leave",
+                              p.file.filename().string(), p.time, p.path.end(),
+                              p.running ? "playing" : "paused", p.running ? "pause" : "play");
 }
 
 // For people who start mj by double-click: there is no console to read errors from.
@@ -124,6 +185,7 @@ Result<void> export_shaders(const std::filesystem::path& directory) {
 
 void watch_files(App& app) {
     std::vector<std::filesystem::path> paths{app.state_path};
+    if (app.playback) paths.push_back(app.playback->file);
     for (const auto& file : app.renderer->shader_files())
         if (auto path = app.renderer->shader_source().disk_path(file)) paths.push_back(*path);
     app.watch.watch(std::move(paths));
@@ -134,6 +196,7 @@ void load_state(App& app) {
     auto loaded = load_state_file(app.state_path);
     if (!loaded) {
         app.state_error = loaded.error().message; // keep drawing the last good state
+        SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "%s", app.state_error.c_str());
         return;
     }
     app.state = app.file_state = *loaded;
@@ -144,6 +207,7 @@ void load_state(App& app) {
 void save_state(App& app) {
     if (auto saved = save_state_file(app.state_path, app.state); !saved) {
         app.state_error = saved.error().message;
+        SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "%s", app.state_error.c_str());
         return;
     }
     app.file_state = app.state;
@@ -177,26 +241,26 @@ void screenshot(App& app) {
                                       t.hour, t.minute, t.second));
     auto written = image ? write_png(path, *image, to_json(app.state))
                          : Result<void>(std::unexpected(image.error()));
-    app.message = written ? std::format("saved {}", path.string())
-                          : std::format("screenshot failed: {}", written.error().message);
+    if (!written)
+        return report_error(app, std::format("screenshot failed: {}", written.error().message));
+    app.message = std::format("saved {}", path.string());
     SDL_Log("%s", app.message.c_str());
 }
 
-// A state file becomes the watched file. A PNG from F12 or mjrender only restores its view;
-// the watched file stays (Ctrl+S writes the view into it).
+// A state file becomes the watched file, a path file plays. A PNG from F12 or mjrender only
+// restores its view; the watched file stays (Ctrl+S writes the view into it).
 void open_dropped(App& app, const std::filesystem::path& path) {
+    if (is_path_file(path)) return open_path(app, path);
     if (path.extension() == ".png") {
         auto json = read_png_state(path);
         ViewState state;
         auto applied = json ? apply_json(state, *json) : std::unexpected(json.error());
-        if (!applied) {
-            app.message = applied.error().message;
-            return;
-        }
+        if (!applied) return report_error(app, applied.error().message);
         app.state = state;
         app.message = std::format("view from {}", path.filename().string());
         return;
     }
+    close_path(app);
     app.state_path = path;
     app.state_error.clear();
     app.message.clear();
@@ -206,8 +270,27 @@ void open_dropped(App& app, const std::filesystem::path& path) {
 
 void handle_key(App& app, const SDL_KeyboardEvent& key) {
     const bool ctrl = key.mod & SDL_KMOD_CTRL;
-    if (key.key == SDLK_P) return toggle_playback(app);
-    if (app.playing) return; // the path drives the view
+    if (key.key == SDLK_P) return play_pause(app);
+    if (app.playback) {
+        const double step = key.mod & SDL_KMOD_SHIFT ? 1.0 / app.playback->path.fps : 1.0;
+        switch (key.key) {
+        case SDLK_R:
+            if (ctrl) break; // reload the state file, below
+            app.playback->time = app.playback->path.start();
+            app.playback->running = true;
+            return;
+        case SDLK_ESCAPE:
+            return close_path(app);
+        case SDLK_COMMA:
+            return step_path(app, -step);
+        case SDLK_PERIOD:
+            return step_path(app, step);
+        default:
+            if (app.playback->running && key.key != SDLK_K && key.key != SDLK_F12 &&
+                key.key != SDLK_F11 && key.key != SDLK_TAB && key.key != SDLK_RETURN)
+                return; // the path drives the view
+        }
+    }
     if (handle_navigation_key(app.state, app.file_state.frame, app.controls, key.key, key.mod,
                               SDL_GetKeyboardState(nullptr)))
         return;
@@ -274,11 +357,16 @@ SDL_AppResult SDL_AppInit(void** appstate, int argc, char** argv) {
         } else if (!arg.starts_with("--")) {
             app->state_path = arg;
         } else {
-            return fail(nullptr,
-                        "usage: mj [state.json] [--shaders DIR]\n       mj --export-shaders DIR");
+            return fail(nullptr, "usage: mj [state.json | anim.path.json] [--shaders DIR]\n"
+                                 "       mj --export-shaders DIR");
         }
     }
     if (app->state_path.empty()) app->state_path = k_default_state_file;
+    std::filesystem::path open_path_file;
+    if (is_path_file(app->state_path)) {
+        open_path_file = app->state_path;
+        app->state_path = state_file_for(open_path_file);
+    }
 
     if (!SDL_Init(SDL_INIT_VIDEO))
         return fail(nullptr, std::format("SDL_Init: {}", SDL_GetError()));
@@ -307,6 +395,7 @@ SDL_AppResult SDL_AppInit(void** appstate, int argc, char** argv) {
     SDL_Log("shaders: %s", app->renderer->shader_source().description().c_str());
     load_state(*app);
     watch_files(*app);
+    if (!open_path_file.empty()) open_path(*app, open_path_file);
     app->last_frame_ns = SDL_GetTicksNS();
 
     *appstate = app.release();
@@ -375,21 +464,33 @@ SDL_AppResult SDL_AppIterate(void* appstate) {
     app.frame_ms = 0.9 * app.frame_ms + 0.1 * 1000.0 * dt;
     app.last_frame_ns = now_ns;
 
-    if (app.playing) {
-        const double t = app.playing->start() + now_seconds() - app.play_start;
-        app.state = state_at(*app.playing, t);
-        app.message = std::format("playing {} {:.1f} / {:g} s   P: stop", path_file(app).string(),
-                                  t, app.playing->end());
-        if (t > app.playing->end() + 1.0) toggle_playback(app); // hold the last view a second
-    } else if (!ImGui::GetIO().WantCaptureKeyboard)
+    if (app.playback) advance_playback(app, std::min(dt, 0.1));
+    if ((!app.playback || !app.playback->running) && !ImGui::GetIO().WantCaptureKeyboard)
         apply_held_keys(app.state, app.controls, SDL_GetKeyboardState(nullptr), std::min(dt, 0.1));
 
     for (const auto& changed : app.watch.poll(now_seconds())) {
         if (changed == app.state_path) {
-            if (app.state == app.file_state)
+            if (app.state == app.file_state) {
                 load_state(app);
-            else
+            } else if (!app.conflict) {
                 app.conflict = true;
+                SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION,
+                            "%s changed on disk while edited here: Ctrl+S keeps these edits, "
+                            "Ctrl+R takes the file",
+                            app.state_path.string().c_str());
+            }
+        } else if (app.playback && changed == app.playback->file) {
+            auto reloaded = load_path_file(changed); // keeps the time; a broken file keeps the last
+            if (!reloaded) {
+                app.path_error = reloaded.error().message;
+                SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "%s", app.path_error.c_str());
+            } else {
+                app.path_error.clear();
+                app.playback->path = std::move(*reloaded);
+                app.playback->time = std::clamp(app.playback->time, app.playback->path.start(),
+                                                app.playback->path.end());
+                app.state = state_at(app.playback->path, app.playback->time);
+            }
         } else {
             app.renderer->reload_shaders();
             watch_files(app); // includes may have changed
@@ -397,7 +498,7 @@ SDL_AppResult SDL_AppIterate(void* appstate) {
     }
     app.renderer->poll();
     if (std::string error = app.renderer->error(); error != app.logged_shader_error) {
-        if (!error.empty()) SDL_Log("%s", error.c_str());
+        if (!error.empty()) SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "%s", error.c_str());
         app.logged_shader_error = std::move(error);
     }
 
@@ -413,7 +514,9 @@ SDL_AppResult SDL_AppIterate(void* appstate) {
         info.state_path = app.state_path.string();
         info.dirty = app.state != app.file_state;
         info.conflict = app.conflict;
-        info.state_error = app.state_error;
+        info.state_error = app.state_error.empty() || app.path_error.empty()
+                               ? app.state_error + app.path_error
+                               : app.state_error + "\n" + app.path_error;
         info.message = app.message;
         info.shader_error = app.renderer->error();
         info.shaders_building = app.renderer->building();
