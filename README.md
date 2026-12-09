@@ -166,6 +166,15 @@ look:
 ./build/release/mjrender --set surface.palette=ice --set camera.tone_mapping=aces states/jan_default.json
 ```
 
+and his materials, floor, cutaway, lens and ghost mode:
+
+```sh
+./build/release/mjrender --set material.mode=metallic --set floor.enabled=true --set floor.mode=mirror states/jan_look.json
+./build/release/mjrender --set divider.enabled=true --set 'divider.normal=[0,1,0,0]' states/jan_look.json
+./build/release/mjrender --set lens.depth_of_field=true --set lens.focus_distance=2 --set lens.chromatic_aberration=0.004 states/jan_look.json
+./build/release/mjrender --set lens.projection=curvilinear --set surface.color_mode=ghost states/jan_default.json
+```
+
 ### Tests
 
 `ctest` runs the unit tests and, when the tools are installed, the shader validation

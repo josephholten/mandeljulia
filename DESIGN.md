@@ -128,7 +128,12 @@ because of optional features he turns on in his scenes. Ported, all off or neutr
   teal/cyan banded surfaces of all his reference scenes.
 - `surface.palette`: Classic, Electric, Fire, Ocean, Prismatic, Ice, Icebox Crystal, and the
   data palettes `normal` (4D normal as RGB), `point_distance` (from `palette_point`) and
-  `travel_distance`; `surface.color_mode`: `palette` or `monochrome` (`mono_color`).
+  `travel_distance`; `surface.color_mode`: `palette`, `monochrome` (`mono_color`) or `ghost`.
+- `surface.color_mode: ghost` (+ `ghost_palette`: neon, fire, ocean, aurora, monochrome,
+  ice): his volumetric escape-time tint. Each primary march step adds s = (n+1)/(n+33) with
+  density s³ times its length; the palette of the weighted mean signal, mixed 72 % towards
+  the peak, goes up to 36 % opaque into the albedo of a hit (1 − e^(−0.85∫)) or over the
+  background of a miss (1.125 − e^(−0.15∫)). Smooth colouring is off, as in his.
 - `camera.exposure` (EV), `contrast`, `saturation`, `tone_mapping` (`off`, `reinhard`,
   `aces`), `vignette`: his camera pipeline, at the end of the 3D shader. He applies it before
   his temporal accumulation, mj before supersampling, so both average tone-mapped values.
@@ -162,8 +167,62 @@ keys (held), the rotations 1–6 and speed (repeating while held); touches that 
 overlay or a button do not move the view. Windows narrower than 700 points start with the
 overlay hidden.
 
-Not yet: materials (metallic, mirror, glass with traced reflections), the floor, the divider,
-ghost mode, projections and lens effects, quaternion formulas.
+Materials, floor, divider and lens (`material.*`, `floor.*`, `divider.*`, `lens.*`, all off
+by default):
+
+- `material.mode`: `standard`, `metallic`, `dielectric`, `glass`, `mirror`, with
+  `roughness`, `ior`, `reflection` (strength), `transmission`, `bounces`. His deferred
+  composite, per mode: Blinn specular (exponent mix(96, 5, r), × strength × 0.35, lit side
+  only); a reflected share of metallic clamp((0.28 + 0.55 F) s, 0, 0.96) tinted
+  mix((0.92, 0.95, 1), albedo, 0.78), dielectric clamp(F s, 0, 0.9), mirror clamp(s/3)
+  tinted by the albedo, glass its transmitted colour and then clamp(s/3 · mix(F, 0.92, s/3),
+  0, 0.92) of reflection; F is Schlick's. Rays that miss see his camera-fixed studio
+  environment (a sky gradient, a soft key band and a side fill, all widened by roughness).
+  Deeper bounces use the reflectances of his traced reflection, up to `bounces` (his 3).
+- `floor.*`: his plane y = `height` with `color`, `mode` (`standard`, `metallic`, `mirror`:
+  reflected share s/3, metallic 0.86 s/3 with a greyed tint), `roughness`, `reflection` and
+  the set's shadow on it (`shadows`).
+- `divider.*`: his half-space cutaway (`point`, `normal`, `keep_positive`): marches, shadow
+  rays, the light sphere and its glow are clipped to the kept side, nudged 0.00025 off the
+  plane. As in his deferred lighting, a cut-away light still lights the surface (its shadow
+  test then gives 0.2).
+- `lens.*`: his projections (`perspective`, `orthographic`, `isometric`, `oblique`,
+  `curvilinear`, `reverse`, `morph` with `morph` 0–2), radial `distortion` (screen ×
+  1 + k\|s\|² · 0.18), `depth_of_field` (`focus_distance`, `aperture`, `samples`) and
+  `chromatic_aberration` (red and blue from samples shifted by ±k · min(w, h) pixels along
+  the radius).
+
+The optics, the lens and ghost colouring are variants of `raymarch3d.frag` (`MJ_OPTICS` →
+`optics.glsl`, `MJ_LENS` → `lens.glsl`, `MJ_GHOST`), built on first use, so the plain view
+runs exactly the code it ran before (mjbench unchanged). Banding for the GPU timeout counts
+each traced ray (2 + bounces per pixel with optics); lens samples and colour channels are
+draws of their own.
+
+Deviations, deliberate:
+
+- **Traced reflections, seen as Jan's screen-space ones.** His default (deferred) renderer
+  finds reflected surfaces in its G-buffer: only where the camera sees a surface within
+  max(0.045, 0.018 t) of the reflected ray, with the colour the camera sees there; elsewhere
+  the environment. mj traces the reflected ray against the set (so it also finds what is off
+  screen), keeps a hit only if the eye sees it from that distance on (a second march), and
+  lights it as seen from the eye. That reproduces his look (a faint, light reflection of the
+  set's thin sheets in a mirror floor, not its dark underside) without his screen-edge
+  artefacts.
+- **Glass** is traced (into the set, along the inside until the ray leaves, refracted out
+  into the environment) rather than his screen-space refraction; the exit sees only the
+  environment.
+- **Depth of field** is a thin lens (rays from a disk meet on the focus plane) instead of his
+  depth-weighted blur of the finished image, sized so the blur circle has his radius,
+  aperture · \|d − F\|/d · height/4 pixels. Lens samples follow his golden-angle disk
+  (rotated per pixel): `samples` per pixel offscreen (blended passes in RGBA8), and in the
+  viewer one more per accumulated frame (up to 64), so a resting view sharpens into the
+  blurred image.
+- **Parallel projections** frame a window of half-height `frame.scale` (what the perspective
+  view shows at the origin) rather than his tan(fov/2)/zoom, which in mj's units would zoom
+  in far.
+
+Not yet: Jan's ghost-ray overlay (rays tilted along the missing 4D axis), quaternion
+formulas.
 
 Deliberate deviations from Jan that are not flags, because they fix precision rather than change the method:
 

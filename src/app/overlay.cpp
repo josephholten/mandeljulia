@@ -89,6 +89,16 @@ bool edit_look(ViewState& state) {
         edited = true;
     }
     edited |= combo("tone mapping", state.camera.tone_mapping, k_tone_mapping_names);
+    edited |= combo("colour mode", state.surface.color_mode, k_color_mode_names);
+    edited |= combo("projection", state.lens.projection, k_projection_names);
+    edited |= ImGui::Checkbox("depth of field", &state.lens.depth_of_field);
+    if (state.lens.depth_of_field) {
+        float focus = static_cast<float>(state.lens.focus_distance);
+        if (ImGui::SliderFloat("focus", &focus, 0.1f, 20.0f, "%.2f", ImGuiSliderFlags_Logarithmic)) {
+            state.lens.focus_distance = focus;
+            edited = true;
+        }
+    }
     edited |= combo("material", state.material.mode, k_material_mode_names);
     edited |= ImGui::Checkbox("floor", &state.floor.enabled);
     if (state.floor.enabled) {
