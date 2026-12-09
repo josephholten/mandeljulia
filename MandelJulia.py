@@ -4668,7 +4668,8 @@ class SettingsWindow:
         global ESCAPE_THRESHOLD_MODE, PALETTE_STYLE, PALETTE_POINT, GHOST_PALETTE_STYLE, WORLD_UP_LOCK
         global USER_SPHERE_ENABLED, USER_SPHERE_COLOR, USER_SPHERE_RADIUS, USER_SPHERE_DISTANCE
         global DIVIDER_ENABLED, DIVIDER_POINT, DIVIDER_NORMAL, DIVIDER_KEEP_POSITIVE
-        global SCREENSHOT_RELATIVE_RESOLUTION_ENABLED
+        global SCREENSHOT_RELATIVE_RESOLUTION_ENABLED, GHOST_OVERLAY_ENABLED
+        global SCENE_AXIS_DISPLAY, COMPLEX_GRAPH_INPUT_LINES, COMPLEX_GRAPH_LINE_DETAIL
         settings = bookmark.get("settings", {})
         if not isinstance(settings, dict):
             raise ValueError("This bookmark does not contain valid settings.")
@@ -4684,6 +4685,7 @@ class SettingsWindow:
             "DIVIDER_ENABLED", "DIVIDER_POINT", "DIVIDER_NORMAL", "DIVIDER_KEEP_POSITIVE",
             "SCREENSHOT_RELATIVE_RESOLUTION_ENABLED", "COMPLEX_FUNCTION_EXPRESSION", "COMPLEX_GRAPH_COLORING_MODE",
             "SCENE_AXIS_DISPLAY", "COMPLEX_GRAPH_INPUT_LINES", "COMPLEX_GRAPH_LINE_DETAIL",
+            "GHOST_OVERLAY_ENABLED",
         }
         updates = {}
         for name in numeric_names:
@@ -4795,6 +4797,7 @@ class SettingsWindow:
         SCENE_AXIS_DISPLAY = axis_display if axis_display in SCENE_AXIS_DISPLAY_IDS else "Off"
         COMPLEX_GRAPH_INPUT_LINES = bool(settings.get("COMPLEX_GRAPH_INPUT_LINES", COMPLEX_GRAPH_INPUT_LINES))
         COMPLEX_GRAPH_LINE_DETAIL = max(1.0, min(30.0, float(settings.get("COMPLEX_GRAPH_LINE_DETAIL", COMPLEX_GRAPH_LINE_DETAIL))))
+        GHOST_OVERLAY_ENABLED = bool(settings.get("GHOST_OVERLAY_ENABLED", GHOST_OVERLAY_ENABLED))
         self.complex_function_var.set(COMPLEX_FUNCTION_EXPRESSION)
         if hasattr(self, "complex_graph_coloring_var"):
             self.complex_graph_coloring_var.set(COMPLEX_GRAPH_COLORING_MODE)
