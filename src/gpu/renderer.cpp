@@ -27,6 +27,10 @@ constexpr const char* k_uniform_names[] = {
 };
 static_assert(std::size(k_uniform_names) == Renderer::uniform_count);
 
+// Iteration steps per GPU submission at most, counting every pixel as iterating to the limit:
+// ~0.1 s on a Radeon 780M, so a GPU ten times slower still stays below the timeouts.
+constexpr double k_band_steps = 4e9;
+
 // Bits of u_flags in raymarch3d.frag.
 constexpr int k_flag_distance = 1, k_flag_bisect = 2, k_flag_mid_guard = 4,
               k_flag_escape_normal = 8;
@@ -220,7 +224,26 @@ void Renderer::draw(const ViewState& state, int width, int height) {
                     reference_->critical_length);
     }
     glBindVertexArray(empty_vao_);
-    glDrawArrays(GL_TRIANGLES, 0, 3);
+    // Drivers reset the GPU when one submission runs for more than a second or two
+    // (amdgpu: 2 s), which a deep 2D view with many iterations can take at 4K. So the
+    // worst case is split into bands of rows, each flushed as a submission of its own.
+    const double worst_steps = static_cast<double>(state.max_iterations) * width * height;
+    const int bands = state.slice_dim == 2
+                          ? std::clamp(static_cast<int>(std::ceil(worst_steps / k_band_steps)), 1,
+                                       std::max(1, height / 16))
+                          : 1;
+    if (bands == 1) {
+        glDrawArrays(GL_TRIANGLES, 0, 3);
+        return;
+    }
+    glEnable(GL_SCISSOR_TEST);
+    for (int b = 0; b < bands; ++b) {
+        const int y0 = height * b / bands, y1 = height * (b + 1) / bands;
+        glScissor(0, y0, width, y1 - y0);
+        glDrawArrays(GL_TRIANGLES, 0, 3);
+        glFlush();
+    }
+    glDisable(GL_SCISSOR_TEST);
 }
 
 } // namespace mj
