@@ -7,3 +7,6 @@ Screenshots/
 reference/images/
 reference/contact_sheet.jpg
 build/
+
+# 4K renders of the tour and other local output (mjrender --out-dir renders)
+renders/
