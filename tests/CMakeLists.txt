@@ -2,6 +2,7 @@ add_executable(mj_unit_tests
     unit/main.cpp
     unit/formulas_test.cpp
     unit/image_test.cpp
+    unit/path_test.cpp
     unit/shader_source_test.cpp
     unit/so4_test.cpp
     unit/state_test.cpp
@@ -23,6 +24,14 @@ if(GLSLANG_VALIDATOR)
     set_tests_properties(shaders PROPERTIES LABELS shaders)
 else()
     message(STATUS "glslangValidator not found: shader validation test disabled")
+endif()
+
+# Video encoding (src/video), with FFmpeg's libraries if this build links them.
+if(TARGET mj_video)
+    add_executable(mj_video_tests unit/main.cpp video/video_test.cpp)
+    target_link_libraries(mj_video_tests PRIVATE mj_video doctest::doctest mj_warnings)
+    add_test(NAME video COMMAND mj_video_tests)
+    set_tests_properties(video PROPERTIES LABELS unit)
 endif()
 
 # GPU render tests on Mesa llvmpipe: CPU oracle and golden images (see render/render_test.cpp).

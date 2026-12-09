@@ -36,6 +36,19 @@ double determinant(const Mat4& m);
 // rotation_looking_toward, and column 3 is flipped if needed so the determinant is +1.
 Mat4 looking_toward(const Vec4& direction);
 
+// The rotation x -> p x q of R^4 = H (coordinates 0-3 = 1, i, j, k) as a pair of unit
+// quaternions; every rotation has exactly two such pairs, (p, q) and (-p, -q).
+struct QuaternionPair {
+    Vec4 p, q;
+};
+QuaternionPair to_quaternion_pair(const Mat4& rotation);
+Mat4 from_quaternion_pair(const QuaternionPair& pair);
+
+// The shortest rotation path from a to b (both rotations), at s in [0, 1]: slerp of both
+// quaternion factors, which is the geodesic of SO(4)'s bi-invariant metric. A rotation in a
+// single plane comes out as that plane's rotation with the angle growing linearly.
+Mat4 interpolate_rotation(const Mat4& a, const Mat4& b, double s);
+
 // Rotate a camera frame in its own (local) i-j plane.
 inline Mat4 rotate_local(const Mat4& axes, int i, int j, double angle) {
     return axes * givens(i, j, angle);

@@ -120,6 +120,27 @@ Image downsample(const Image& image, int factor) {
     return out;
 }
 
+Image average(std::span<const Image> images) {
+    if (images.size() <= 1) return images.empty() ? Image{} : images.front();
+    std::array<double, 256> to_linear{};
+    for (int i = 0; i < 256; ++i) to_linear[i] = srgb_to_linear(i / 255.0);
+    Image out{images.front().width, images.front().height, {}};
+    out.rgba.resize(images.front().rgba.size());
+    const double weight = 1.0 / static_cast<double>(images.size());
+    for (size_t i = 0; i < out.rgba.size(); i += 4) {
+        double sum[4] = {};
+        for (const Image& image : images) {
+            for (int c = 0; c < 3; ++c) sum[c] += to_linear[image.rgba[i + c]];
+            sum[3] += image.rgba[i + 3];
+        }
+        for (int c = 0; c < 3; ++c)
+            out.rgba[i + c] =
+                static_cast<std::uint8_t>(std::lround(255.0 * linear_to_srgb(sum[c] * weight)));
+        out.rgba[i + 3] = static_cast<std::uint8_t>(std::lround(sum[3] * weight));
+    }
+    return out;
+}
+
 Result<void> write_png(const std::filesystem::path& path, const Image& image,
                        std::string_view state_json) {
     int length = 0;

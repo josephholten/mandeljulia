@@ -42,7 +42,7 @@ mj/
       flags.*        registry of behaviour flags (see below)
       misiurewicz.*  (later) Newton for preperiodic points, Tan Lei scale factor
       perturb/       (later) MPFR reference orbit, BLA tables
-      path.*         (later) keyframe paths: state interpolation (SO(4) geodesics, log zoom)
+      path.*         keyframe paths: state interpolation (SO(4) geodesics, log zoom)
     gpu/           # GL 4.6 core native, ES 3.0 web; features gated by a caps struct
       caps.*         queried once: compute, SSBO, timer queries, float RT formats, fp64
       program.*      compile with includes/defines, capture log, keep last good program
@@ -52,8 +52,9 @@ mj/
       timer.*        GPU timer queries for frame/pass timings
     app/           # SDL3 + ImGui, thin
       main.cpp  input.cpp  ui.cpp  hotreload.cpp
+    video/         video files through linked FFmpeg libraries (optional)
     cli/
-      mjrender.cpp   state.json -> PNG + timings, no window (tests, benchmarks, batch renders)
+      mjrender.cpp   state.json -> PNG, path.json -> video/frames, no window
       mjmesh.cpp     (later) state.json -> STL/PLY of the 3D slice, for 3D printing
   shaders/
     common.glsl      version/precision shim, complex & quaternion helpers
@@ -269,90 +270,95 @@ The demo picks a Misiurewicz point c₀ (Newton on f^{k+p}(c) = f^k(c)), zooms i
 ## Animations and video
 
 Zooms, rotations and moving the slice through the other dimensions are all paths through
-`ViewState`. A **path file** is a list of keyframes, each a (partial) state with a time:
+`ViewState` (`core/path.*`). A **path file** is a list of keyframes, each built on the one
+before (the first on `base`, a state file):
 
 ```json
-{"schema": 1, "fps": 60, "base": "jan_default.json",
+{"schema": 1, "fps": 30, "base": "../states/jan_default.json",
  "keys": [
-   {"t": 0,  "state": {}},
-   {"t": 8,  "state": {"frame": {"axes": "rotate 0 3 90"}}, "ease": "in_out"},
-   {"t": 12, "state": {"frame": {"origin": ["0", "0", "0", "0.4"]}}},
-   {"t": 20, "state": {"frame": {"scale": "1e-4"}}}
+   {"t": 0},
+   {"t": 8,  "rotate": [[0, 3, 90]], "ease": "in_out"},
+   {"t": 12, "move": [0, 0, 0, 0.4]},
+   {"t": 20, "zoom": 1000, "state": {"iterations": 2000}}
  ]}
 ```
 
-- **Interpolation per field kind:**
-  - Scale is geometric (log-linear), so a zoom runs at a constant speed through the
-    magnitudes.
-  - The origin is linear in world units, or optionally relative to the scale so that a zoom
-    towards a point keeps it fixed on screen.
-  - Axes follow the SO(4) geodesic R(s) = R₀ exp(s · log(R₀ᵀR₁)), computed from the real
-    Schur form of R₀ᵀR₁ (two angles in two invariant planes). Simple rotations in one plane
-    then come out exactly, and double rotations are handled too.
+A key applies, in order: `state` (any partial state), `rotate` (rotations in the frame's
+local planes, in degrees), `move` (along the local axes) and `zoom` (scale divided by it).
+Examples in `paths/`.
+
+- **Interpolation per field kind** (`interpolate` in `core/path.cpp`):
+  - Scale is geometric, so a zoom runs at a constant speed through the magnitudes.
+  - The origin moves in proportion to the change of scale when the scale changes, so a
+    zoom towards a point keeps that point fixed on screen all the way (exactly, for a pure
+    zoom), otherwise linearly.
+  - Axes follow the SO(4) geodesic to the key's axes, followed by the key's own `rotate`
+    angles growing linearly. The geodesic comes from the isoclinic factorisation
+    R(x) = p·x·q with unit quaternions p, q (read off the rank-one matrix
+    (p_a q_b) = ⟨R, C_ab⟩/4, where C_ab is the matrix of x ↦ e_a x e_b), and slerps p and q
+    together, taking the sign of (p, q) that is closer. Single-plane and double rotations
+    come out exactly. The relative `rotate` part is what makes turns of 180° or more
+    possible, since a geodesic always takes the short way.
   - Other numbers are linear and integers are rounded. Enums and booleans switch at the key.
-- **Splines.** Centripetal Catmull–Rom on the origin and the log scale, and an
-  SO(4)-cubic (squad-like) on the axes, avoid kinks at keys. Linear and eased segments
-  are available per key. Each key may carry an optional `ease`.
+  - `ease` (`linear`, `in`, `out`, `in_out`) shapes the time of the segment ending at the key.
+  - Not yet: splines through the keys (Catmull–Rom on origin and log scale, squad on the
+    axes), to avoid kinks at keys that are not eased.
 - **Moves through the other dimensions** need no new machinery. Translating the origin along
   axis 3 sweeps the 2D plane or the 3D hyperplane through the fourth dimension. Rotating in
-  the planes 03, 13 and 23 tilts the slice into it. The diagonal-to-vertical turn of the Tan
-  Lei demo is one such path. Shorthands like `"rotate 0 3 90"` (relative to the previous
-  key) keep the path files writable by hand.
-- **Rendering:** `mjrender --path anim.json --out-dir frames/` writes
-  `frame_00000.png`, …, each PNG carrying its exact state, so any single frame can be
-  re-rendered or opened in `mj`.
-  - Existing frames are skipped, so long renders resume after an interruption.
-  - `--frames 120:240` renders a range, which also lets several machines split the work.
-  - `--video out.mp4` encodes directly (`--codec`, `--quality`); see *Video encoding* below.
-  - **Temporal supersampling** (`--shutter N`) averages N sub-frame states in linear
-    light. That is motion blur, which fast 4D rotations need to avoid strobing; it works like
-    the existing spatial `--ss`.
-- **Video encoding.** Frames go to a `VideoSink` with three implementations, chosen at run
-  time:
-  1. **libav\*, linked** (`MJ_FFMPEG=AUTO|ON|OFF`, default AUTO: used when found). It uses
-     libavcodec + libavformat + libswscale; RGBA → YUV 4:2:0 happens in swscale (or later
-     on the GPU). This gives one self-contained `mj.exe` that writes MP4 on Windows with
-     nothing else installed. Sources: vcpkg `ffmpeg[avcodec,avformat,swscale,openh264,svt-av1]`
-     on Windows (static, like the rest), `pacman -S ffmpeg` / `brew install ffmpeg`
-     elsewhere.
-  2. **An `ffmpeg` process** reading raw frames on stdin, when mj was built without libav\*
-     but `ffmpeg` is on PATH (`CreateProcess` with a pipe on Windows, `posix_spawn`
-     elsewhere). This is the fallback, and it can use whatever codecs the user's ffmpeg has
-     (x264 etc.) without them touching mj's licence.
-  3. **A PNG sequence**, always available.
+  the planes 03, 13 and 23 tilts the slice into it. `paths/mandelbrot_to_julia.json` turns the
+  c-plane into the z₀-plane, which is the Tan Lei demo's turn in its simplest form.
+- **Rendering:** `mjrender --path anim.json --video out.mp4` encodes directly.
+  - `--out-dir frames/` also writes `frame_00000.png`, …, each carrying its exact state.
+    Frames already there are reused, so an interrupted render continues where it stopped.
+  - `--frames 120:240` renders a range, so several machines can split the work.
+  - `--shutter N` averages N moments of each frame in linear light. That is motion blur,
+    which fast 4D rotations need to avoid strobing, and it works like the spatial `--ss`.
+- **Video encoding** (`video/*`) uses FFmpeg's libraries, linked (`MJ_FFMPEG=AUTO|ON|OFF`,
+  default AUTO: used when found): libavcodec + libavformat + libswscale. RGBA becomes
+  BT.709 limited-range YUV 4:2:0 in swscale, tagged as such. Sources: `pacman -S ffmpeg` /
+  `brew install ffmpeg`, and the vcpkg feature `video` on Windows (static, like the rest). So
+  `mjrender.exe` writes MP4 with nothing else installed.
 
-  Throughput is not the reason to link: 1080p60 RGBA is ~500 MB/s, which a pipe handles,
-  and the renderer is far slower than either path. Linking is about self-containment.
+  Without the libraries, `--video` is unavailable and `--out-dir` writes PNG frames, from
+  which `ffmpeg -framerate 30 -i frame_%05d.png -pix_fmt yuv420p out.mp4` makes a video.
+  An `ffmpeg` process fed on stdin was planned as a middle fallback and dropped. Every
+  platform has the libraries, and the process only added shell quoting and pipe handling.
 
-  **Licence: LGPL-only FFmpeg, no GPL features.** Enabling `gpl` (x264, x265) would make
-  the distributed binary GPL. So the codecs are chosen to stay LGPL/BSD:
+  Encoders are tried best first, and the first that opens wins: software (`libx264`,
+  `libsvtav1`, …), then the OS encoders (`*_videotoolbox`, `*_mf`), then the GPU vendors'
+  (`*_nvenc`, `*_amf`, `*_qsv`). VAAPI and Vulkan encoders are not used, since they need
+  frames uploaded to GPU surfaces. `--encoder` picks one, and `--crf` / `--bitrate` set the
+  quality. The default CRF is 18 for x264 and 30 for SVT-AV1; encoders without a CRF get
+  0.2 bits per pixel.
+
+  **Licence: LGPL-only FFmpeg in what we distribute.** Enabling `gpl` (x264, x265) would make
+  the distributed binary GPL, so the vcpkg feature asks only for LGPL/BSD parts:
 
   | Codec | Encoder | Licence / note |
   |---|---|---|
-  | H.264 / HEVC | `h264_mf`/`hevc_mf` (Windows Media Foundation), `*_videotoolbox` (macOS), `*_vaapi`/`*_nvenc`/`*_amf`/`*_qsv` | the OS's or GPU vendor's encoder: hardware-fast, no codec library shipped; the H.264/HEVC patent licence is the OS or driver vendor's |
-  | H.264 | `libopenh264` (Cisco, BSD) | portable software fallback, modest quality. Cisco's patent coverage applies only to Cisco's prebuilt binary, not to one we compile and ship, so prefer the OS encoders or AV1 for releases |
-  | AV1 | `libsvtav1` (BSD) | best quality per bit, royalty-free; slower, x86-64/ARM64 only |
-  | VP9 | `libvpx` (BSD) | optional, for WebM |
+  | H.264 / HEVC | `h264_mf`/`hevc_mf` (Windows Media Foundation), `*_videotoolbox` (macOS), `*_nvenc`/`*_amf` | the OS's or GPU vendor's encoder: no codec library shipped; the H.264/HEVC patent licence is the OS or driver vendor's |
+  | AV1 | `libsvtav1` (BSD) | best quality per bit, royalty-free; x86-64/ARM64 |
+  | VP9 | `libvpx` (BSD) | not in the vcpkg feature yet; for WebM |
+  | H.264 | `libopenh264` (Cisco, BSD) | left out: Cisco's patent coverage applies only to Cisco's prebuilt binary, not to one we compile and ship |
 
-  Default: H.264 via the OS encoder if available, else AV1 (svt-av1), else openh264. `--codec av1` selects
-  archival quality. Statically linking LGPL code in a single executable is fine as long as
-  users can relink it: mj's source is public and builds against any libav\*, which meets
-  that. The licence page in the overlay (embedded licences) gains FFmpeg's notice and the
-  configure line, as FFmpeg's legal checklist asks. Size: about 5–10 MB more for the
-  static libraries with these few codecs. The vcpkg FFmpeg build takes ~20 min the first
-  time and is cached in CI like the other ports.
-- **In the viewer:** a key appends the current view as a keyframe to the open path file.
-  The path file is hot-reloaded like state files, and a key plays the path back in real
-  time at preview quality, so timing can be tuned before the expensive render. An edge-strip
-  timeline in the overlay shows the keys, consistent with "state files first".
+  A Linux or macOS build links the system's FFmpeg dynamically, with whatever that has (x264
+  included). That is the user's own combination and does not touch mj's licence. Statically
+  linking LGPL code into the Windows executable is fine as long as users can relink it: mj's
+  source is public and builds against any libav\*. Still to do for releases: FFmpeg's notice
+  and configure line on the overlay's licence page, as FFmpeg's legal checklist asks.
+- **In the viewer:** K appends the current view as a key, 3 s after the last one, to
+  `<state file>.path.json`, creating it if needed. P plays that file in real time at preview
+  quality, then returns to the view from before. Timing is tuned by editing the file. Not
+  yet: a timeline strip in the overlay.
 - **Limits for now:** zoom videos are bounded by fp32 (scale ≳ 1e-5 in 2D) until
   perturbation lands. The path format already stores coordinates as decimal strings, so deep
   zooms need no format change. Frame-to-frame coherence is a later optimisation: reusing
   the previous frame's march distance as the starting t in 3D.
-- **Tests:** interpolation unit tests check that the endpoints are exact, that rotations stay
-  orthonormal, that a single-plane rotation reaches its angle exactly and that log-scale
-  zooms are monotone. A tiny path rendered in CI checks the frame count and that frames
-  re-render identically from their embedded state.
+- **Tests:** the path tests check exact endpoints, that zooms are geometric and keep their
+  fixed point, that rotations of 360° work, easing, field kinds and error messages. The SO(4)
+  tests check the quaternion pair round trip and that single and double rotations are
+  interpolated exactly. The video test encodes with FFmpeg's built-in `mpeg4` encoder,
+  which every build has.
 
 ## 3D mesh export (for 3D printing)
 
@@ -397,7 +403,7 @@ expected volume within tolerance; fractal meshes must be manifold and watertight
    render-regression job with the first goldens.
 3. 3D raymarch of the same formula, Jan's flags at `jan`, comparison against reference PNGs.
 4. Benchmarks, then flip flags one at a time.
-   Animation paths and video (`core/path`, `mjrender --path`, `--video` via linked libav* or an ffmpeg process); this needs only stages 2–3 and can move earlier.
+   Animation paths and video (`core/path`, `mjrender --path`, `--video` via linked libav*): done.
 5. Emscripten build.
 6. Quaternion formulas, then Jan's extras as needed.
 7. Tan Lei; perturbation.

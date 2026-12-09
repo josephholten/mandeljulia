@@ -53,6 +53,7 @@ They follow Jan's application where it makes sense. Tab shows the full list on s
 | F11 | fullscreen |
 | Ctrl+S / Ctrl+R | save to / reload from the state file |
 | F12 | screenshot next to the state file (2×2 supersampled), carrying its state |
+| K / P | append the view as a keyframe to `<state>.path.json` / play that path |
 
 Dropping a `.json` onto the window opens it; dropping a PNG from F12 or `mjrender` restores
 the view it shows.
@@ -66,6 +67,22 @@ works over SSH and in CI:
 ./build/dev/mjrender --size 3840x2160 --ss 3 --out-dir renders states/*.json
 ./build/dev/mjrender -o big.png --size 7680x4320 some-screenshot.png   # re-render a view
 ```
+
+### Animations and video
+
+A path file lists keyframes: views built on each other with relative `rotate`, `move` and
+`zoom` steps or any state fields (format in `src/core/path.hpp`, examples in `paths/`).
+Press K in the viewer to collect keys, P to preview them, then render:
+
+```sh
+./build/dev/mjrender --path paths/mandelbrot_to_julia.json --video m2j.mp4
+./build/dev/mjrender --path paths/jan_turntable.json --size 1280x720 --shutter 4 \
+    --codec av1 --out-dir frames --video turntable.webm   # frames/ makes it resumable
+```
+
+`--video` needs FFmpeg's libraries at build time (`pacman -S ffmpeg`, `brew install ffmpeg`;
+on Windows the `windows` preset builds them with vcpkg, LGPL parts only). Without them,
+`--out-dir` still writes PNG frames.
 
 ### Benchmarks
 

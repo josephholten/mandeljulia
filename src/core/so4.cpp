@@ -1,6 +1,7 @@
 #include "core/so4.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 
 namespace mj {
@@ -111,6 +112,97 @@ Mat4 looking_toward(const Vec4& direction) {
     }
     if (determinant(m) < 0.0) m[3] = -1.0 * m[3];
     return m;
+}
+
+namespace {
+
+Vec4 quaternion_product(const Vec4& a, const Vec4& b) {
+    return {a[0] * b[0] - a[1] * b[1] - a[2] * b[2] - a[3] * b[3],
+            a[0] * b[1] + a[1] * b[0] + a[2] * b[3] - a[3] * b[2],
+            a[0] * b[2] - a[1] * b[3] + a[2] * b[0] + a[3] * b[1],
+            a[0] * b[3] + a[1] * b[2] - a[2] * b[1] + a[3] * b[0]};
+}
+
+// basis()[a][b] is the matrix of x -> e_a x e_b. These 16 matrices are orthogonal with squared
+// Frobenius norm 4, so the coefficients of a rotation in this basis, (p_a q_b), are its
+// Frobenius products with them divided by 4: the rank-one matrix p q^T.
+const std::array<std::array<Mat4, 4>, 4>& basis() {
+    static const auto matrices = [] {
+        std::array<std::array<Mat4, 4>, 4> m{};
+        const Mat4 e = identity4();
+        for (int a = 0; a < 4; ++a)
+            for (int b = 0; b < 4; ++b)
+                for (int k = 0; k < 4; ++k)
+                    m[a][b][k] = quaternion_product(quaternion_product(e[a], e[k]), e[b]);
+        return m;
+    }();
+    return matrices;
+}
+
+double frobenius(const Mat4& x, const Mat4& y) {
+    double sum = 0.0;
+    for (int col = 0; col < 4; ++col) sum += dot(x[col], y[col]);
+    return sum;
+}
+
+Vec4 normalized4(const Vec4& v) {
+    return (1.0 / std::sqrt(dot(v, v))) * v;
+}
+
+Vec4 slerp(const Vec4& a, const Vec4& b, double s) {
+    const double cosine = std::clamp(dot(a, b), -1.0, 1.0);
+    const double angle = std::acos(cosine);
+    if (angle < 1e-9) return normalized4(a + s * (b - a));
+    const double sine = std::sin(angle);
+    return (std::sin((1.0 - s) * angle) / sine) * a + (std::sin(s * angle) / sine) * b;
+}
+
+} // namespace
+
+QuaternionPair to_quaternion_pair(const Mat4& rotation) {
+    double m[4][4]; // m[a][b] = p_a q_b
+    for (int a = 0; a < 4; ++a)
+        for (int b = 0; b < 4; ++b) m[a][b] = 0.25 * frobenius(rotation, basis()[a][b]);
+    // q is the direction of the largest row, then p = m q.
+    int best = 0;
+    double best_norm = -1.0;
+    for (int a = 0; a < 4; ++a) {
+        const double norm =
+            m[a][0] * m[a][0] + m[a][1] * m[a][1] + m[a][2] * m[a][2] + m[a][3] * m[a][3];
+        if (norm > best_norm) best = a, best_norm = norm;
+    }
+    const Vec4 q = normalized4({m[best][0], m[best][1], m[best][2], m[best][3]});
+    Vec4 p{};
+    for (int a = 0; a < 4; ++a)
+        p[a] = m[a][0] * q[0] + m[a][1] * q[1] + m[a][2] * q[2] + m[a][3] * q[3];
+    return {normalized4(p), q};
+}
+
+Mat4 from_quaternion_pair(const QuaternionPair& pair) {
+    Mat4 r{};
+    for (int k = 0; k < 4; ++k) {
+        Vec4 e{};
+        e[k] = 1.0;
+        r[k] = quaternion_product(quaternion_product(pair.p, e), pair.q);
+    }
+    return r;
+}
+
+Mat4 interpolate_rotation(const Mat4& a, const Mat4& b, double s) {
+    const QuaternionPair from = to_quaternion_pair(a);
+    QuaternionPair to = to_quaternion_pair(b);
+    // (p, q) and (-p, -q) are the same rotation: take the one closer to `from` (sum of the
+    // squared angles of the two factors, the SO(4) distance).
+    auto distance = [&](const QuaternionPair& x) {
+        const double alpha = std::acos(std::clamp(dot(from.p, x.p), -1.0, 1.0));
+        const double beta = std::acos(std::clamp(dot(from.q, x.q), -1.0, 1.0));
+        return alpha * alpha + beta * beta;
+    };
+    const QuaternionPair flipped{-1.0 * to.p, -1.0 * to.q};
+    if (distance(flipped) < distance(to)) to = flipped;
+    if (s <= 0.0) return a;
+    if (s >= 1.0) return b;
+    return orthonormalize(from_quaternion_pair({slerp(from.p, to.p, s), slerp(from.q, to.q, s)}));
 }
 
 } // namespace mj

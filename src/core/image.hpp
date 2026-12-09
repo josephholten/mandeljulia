@@ -8,6 +8,7 @@
 
 #include <cstdint>
 #include <filesystem>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -22,6 +23,8 @@ struct Image {
 
 // Average factor×factor blocks in linear light (sRGB decoded, averaged, encoded).
 Image downsample(const Image& image, int factor);
+// The per-pixel mean of equally sized images in linear light (motion blur).
+Image average(std::span<const Image> images);
 
 Result<void> write_png(const std::filesystem::path& path, const Image& image,
                        std::string_view state_json);

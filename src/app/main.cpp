@@ -17,6 +17,7 @@
 #include "app/overlay.hpp"
 #include "core/embedded.hpp"
 #include "core/image.hpp"
+#include "core/path.hpp"
 #include "gpu/gl.hpp"
 #include "gpu/offscreen.hpp"
 #include "gpu/renderer.hpp"
@@ -32,6 +33,7 @@
 #include <fstream>
 #include <memory>
 #include <numbers>
+#include <optional>
 #include <string_view>
 
 namespace {
@@ -60,10 +62,44 @@ struct App {
     double frame_ms = 0.0;
     std::string logged_shader_error;
     std::string message; // last screenshot / dropped file
+
+    // Path playback (P): the path, when it started, and the view to return to.
+    std::optional<Path> playing;
+    double play_start = 0.0;
+    ViewState before_playing;
 };
 
 double now_seconds() {
     return static_cast<double>(SDL_GetTicksNS()) * 1e-9;
+}
+
+// K appends to, and P plays, <state file stem>.path.json next to the state file.
+std::filesystem::path path_file(const App& app) {
+    std::filesystem::path file = app.state_path;
+    return file.replace_extension(".path.json");
+}
+
+void append_key(App& app) {
+    auto time = append_keyframe(path_file(app), app.state);
+    app.message = time ? std::format("key at {:g} s in {}", *time, path_file(app).string())
+                       : time.error().message;
+}
+
+void toggle_playback(App& app) {
+    if (app.playing) {
+        app.playing.reset();
+        app.state = app.before_playing;
+        app.message.clear();
+        return;
+    }
+    auto path = load_path_file(path_file(app));
+    if (!path) {
+        app.message = path.error().message;
+        return;
+    }
+    app.before_playing = app.state;
+    app.playing = std::move(*path);
+    app.play_start = now_seconds();
 }
 
 // For people who start mj by double-click: there is no console to read errors from.
@@ -170,6 +206,8 @@ void open_dropped(App& app, const std::filesystem::path& path) {
 
 void handle_key(App& app, const SDL_KeyboardEvent& key) {
     const bool ctrl = key.mod & SDL_KMOD_CTRL;
+    if (key.key == SDLK_P) return toggle_playback(app);
+    if (app.playing) return; // the path drives the view
     if (handle_navigation_key(app.state, app.file_state.frame, app.controls, key.key, key.mod,
                               SDL_GetKeyboardState(nullptr)))
         return;
@@ -190,6 +228,9 @@ void handle_key(App& app, const SDL_KeyboardEvent& key) {
         break;
     case SDLK_R:
         if (ctrl) load_state(app);
+        break;
+    case SDLK_K:
+        append_key(app);
         break;
     default:
         break;
@@ -334,7 +375,13 @@ SDL_AppResult SDL_AppIterate(void* appstate) {
     app.frame_ms = 0.9 * app.frame_ms + 0.1 * 1000.0 * dt;
     app.last_frame_ns = now_ns;
 
-    if (!ImGui::GetIO().WantCaptureKeyboard)
+    if (app.playing) {
+        const double t = app.playing->start() + now_seconds() - app.play_start;
+        app.state = state_at(*app.playing, t);
+        app.message = std::format("playing {} {:.1f} / {:g} s   P: stop", path_file(app).string(),
+                                  t, app.playing->end());
+        if (t > app.playing->end() + 1.0) toggle_playback(app); // hold the last view a second
+    } else if (!ImGui::GetIO().WantCaptureKeyboard)
         apply_held_keys(app.state, app.controls, SDL_GetKeyboardState(nullptr), std::min(dt, 0.1));
 
     for (const auto& changed : app.watch.poll(now_seconds())) {

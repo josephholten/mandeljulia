@@ -7,10 +7,32 @@
     "doctest",
     {
       "name": "imgui",
-      "features": ["opengl3-binding", "sdl3-binding"]
+      "features": [
+        "opengl3-binding",
+        "sdl3-binding"
+      ]
     },
     "sdl3",
     "stb",
     "yyjson"
-  ]
+  ],
+  "features": {
+    "video": {
+      "description": "FFmpeg's libraries for mjrender --video: LGPL only (no x264), with SVT-AV1 and the NVIDIA/AMD encoders",
+      "dependencies": [
+        {
+          "name": "ffmpeg",
+          "default-features": false,
+          "features": [
+            "avcodec",
+            "avformat",
+            "swscale",
+            "svt-av1",
+            "nvcodec",
+            "amf"
+          ]
+        }
+      ]
+    }
+  }
 }

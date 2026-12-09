@@ -30,14 +30,20 @@ std::string vec4_string(const Vec4& v) {
     return std::format("({:.6g}, {:.6g}, {:.6g}, {:.6g})", v[0], v[1], v[2], v[3]);
 }
 
+// The layout must not jump while navigating: everything that changes often keeps a fixed
+// number of lines, and the variable-length state list comes last. Only errors, which are
+// rare and should catch the eye, add lines near the top.
 void section_file(const OverlayInfo& info) {
     text(info.state_path.empty() ? "no state file (Ctrl+S needs a path)"
                                  : std::format("{}{}", info.state_path, info.dirty ? "  *" : ""));
+    ImGui::PushStyleColor(ImGuiCol_Text, k_dim);
+    text(info.message.empty() ? " " : info.message); // one line, clipped, always there
+    ImGui::PopStyleColor();
     if (info.conflict)
         colored(k_yellow, "file changed on disk while edited here: Ctrl+S keeps these "
                           "edits, Ctrl+R takes the file");
     if (!info.state_error.empty()) colored(k_red, info.state_error);
-    if (!info.message.empty()) colored(k_dim, info.message);
+    if (!info.shader_error.empty()) colored(k_red, info.shader_error);
 }
 
 // Only what differs from the defaults: a state file is usually small, so is this list.
@@ -82,14 +88,13 @@ bool section_edit(ViewState& state) {
 
 void section_status(const OverlayInfo& info) {
     ImGui::SeparatorText("status");
-    if (info.cursor_valid) text("cursor " + vec4_string(info.cursor));
+    text(info.cursor_valid ? "cursor " + vec4_string(info.cursor) : "cursor -");
     text(std::format("frame  {:.2f} ms   speed {:.3g}", info.frame_ms, info.move_speed));
     if (info.shaders_building)
         colored(k_yellow, "shaders building ...");
     else
         text(std::format("shaders built in {:.0f} ms", 1000.0 * info.shader_build_seconds));
     colored(k_dim, "shaders: " + info.shader_source);
-    if (!info.shader_error.empty()) colored(k_red, info.shader_error);
 }
 
 void section_keys() {
@@ -97,6 +102,7 @@ void section_keys() {
     colored(k_dim, "A/D Space/C W/S E/Q: move along axes 0-3   +/-: speed\n"
                    "arrows: turn   1-6: rotate in plane 01 02 03 12 13 23 (Shift: back)\n"
                    "F1-F4: face x y z w (chords: diagonal)   R: back to the file's view\n"
+                   "K: append keyframe to <state>.path.json   P: play it\n"
                    "drag/wheel: 2D pan/zoom, 3D orbit/dolly   F11: fullscreen\n"
                    "Tab/Enter: overlay   Ctrl+S: save   Ctrl+R: reload   F12: screenshot\n"
                    "drop a .json: open it   drop a PNG from F12/mjrender: its view");
@@ -128,10 +134,10 @@ bool draw_overlay(ViewState& state, const OverlayInfo& info) {
     bool edited = false;
     if (ImGui::Begin("overlay", nullptr, flags)) {
         section_file(info);
-        section_state(state);
         edited = section_edit(state);
         section_status(info);
         section_keys();
+        section_state(state);
         section_licenses();
     }
     ImGui::End();

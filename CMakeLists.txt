@@ -32,6 +32,7 @@ endif()
 add_library(mj_core STATIC
     src/core/formulas.cpp
     src/core/image.cpp
+    src/core/path.cpp
     src/core/so4.cpp
     src/core/state.cpp
 )
@@ -66,8 +67,15 @@ if(MJ_BUILD_TOOLS)
     if(NOT CMAKE_SYSTEM_NAME STREQUAL Linux)
         target_link_libraries(mj_headless PRIVATE SDL3::SDL3) # hidden window
     endif()
+    add_library(mj_video STATIC src/video/video.cpp)
+    target_link_libraries(mj_video PUBLIC mj_core PRIVATE mj_warnings)
+    if(TARGET mj_libav)
+        target_sources(mj_video PRIVATE src/video/libav.cpp)
+        target_link_libraries(mj_video PRIVATE mj_libav)
+        target_compile_definitions(mj_video PRIVATE MJ_HAVE_LIBAV)
+    endif()
     add_executable(mjrender src/tools/mjrender.cpp)
-    target_link_libraries(mjrender PRIVATE mj_headless mj_warnings)
+    target_link_libraries(mjrender PRIVATE mj_headless mj_video mj_warnings)
     install(TARGETS mjrender RUNTIME DESTINATION . COMPONENT app)
     add_executable(mjbench src/tools/mjbench.cpp)
     target_link_libraries(mjbench PRIVATE mj_headless mj_warnings)

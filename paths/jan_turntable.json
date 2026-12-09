@@ -1,0 +1,10 @@
+{
+  "schema": 1,
+  "fps": 30,
+  "base": "../states/jan_default.json",
+  "keys": [
+    {"t": 0, "state": {"raymarch": {"normal": "escape"}}},
+    {"t": 8, "rotate": [[0, 2, 360]]},
+    {"t": 14, "rotate": [[2, 3, 180]], "ease": "in_out"}
+  ]
+}
