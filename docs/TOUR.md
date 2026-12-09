@@ -11,55 +11,182 @@ span the screen; in 3D the third points into it), and `frame.scale` is half the 
 height. Every image below comes with its state file in [`tour/`](tour/), so it can be
 opened, explored and re-rendered.
 
-## How I'd use it
+The first half is a walk through the tools as I use them: the viewer, headless renders,
+Jan's heuristics and the benchmarks, animations and video, and 3D printing. The second half
+is a gallery of views worth knowing, with the mathematics behind each.
 
-1. **Start from a state file** and explore:
+## The viewer
 
-   ```sh
-   ./build/release/mj docs/tour/mandelbrot.json
-   ```
+```sh
+./build/release/mj docs/tour/mandelbrot.json
+```
 
-   Drag to pan, scroll to zoom about the cursor. A/D, Space/C, W/S and E/Q move along the
-   four axes. E/Q is the interesting one in 2D: it moves the plane through the fourth
-   dimension. 1–6 rotate in the six planes spanned by pairs of the view's axes, so the slice
-   can be turned anywhere in ℂ². Tab shows the overlay with all keys, the state fields that differ from the
-   defaults, and a few sliders.
+- **Navigation.** Drag to pan and scroll to zoom about the cursor, in 2D. In 3D, drag orbits
+  the focus point and the wheel dollies towards it. A/D, Space/C, W/S and E/Q move along the
+  four axes of the view. E/Q is the interesting one: it moves the slice through the fourth
+  dimension. 1–6 rotate in the six planes spanned by pairs of the view's axes (Shift turns
+  back), so the slice can be turned anywhere in ℂ². F1–F4 face along an axis, and held
+  together they face the diagonal. The arrows turn the camera; +/− change the speed.
+- **The state file is the UI.** Ctrl+S writes the view into the file, R jumps back to the
+  view the file holds, and Ctrl+R reloads it. The file is watched, so editing it in an
+  editor next to the window updates the picture on every save. Precise things, like typing
+  in a coordinate, rotating exactly 90° or setting a flag, are easier in the file than
+  through sliders. Tab shows the overlay: the fields that differ from the defaults, a few
+  sliders, the frame time and every key.
+- **Screenshots remember their view.** F12 writes a PNG next to the state file, 2×2
+  supersampled, with the state embedded in it. Dropping that PNG, or any state file, onto
+  the window opens its view.
+- **Shaders are hot-reloaded too.** A development build reads the GLSL from its source tree
+  and recompiles on save, keeping the last working program while a broken one shows its
+  error in the overlay. A release build does the same with
+  `mj --export-shaders DIR` followed by `mj --shaders DIR view.json`.
 
-2. **The state file is the UI.** Ctrl+S writes the view into the file, R jumps back to it,
-   and Ctrl+R reloads it. The file is watched, so editing it in an editor next to the window
-   updates the picture on every save. Precise things, like typing in a coordinate, rotating
-   exactly 90°, or setting a behaviour flag, are easier in the file than through sliders.
+## Headless renders
 
-3. **Screenshots remember their view.** F12 writes a PNG next to the state file, with the
-   state embedded. Dropping that PNG back onto the window restores the view. `mjrender`
-   re-renders it at any size:
+`mjrender` renders without a window. On Linux it uses EGL, so it works over SSH and in CI.
 
-   ```sh
-   ./build/release/mjrender -o print.png --size 7680x4320 --ss 3 screenshot.png
-   ```
+```sh
+./build/release/mjrender --size 3840x2160 --ss 3 --out-dir renders docs/tour/*.json
+./build/release/mjrender -o print.png --size 7680x4320 --ss 3 screenshot.png
+./build/release/mjrender --set raymarch.normal=escape --set iterations=1000 view.json
+```
 
-4. **Try alternatives without editing anything.** `--set` overrides any field for one
-   render or benchmark:
+The second line re-renders a screenshot from the state embedded in it. `--set` overrides any
+field for one run, written as in the state file, so nothing has to be edited to try a
+variation.
 
-   ```sh
-   ./build/release/mjrender --set raymarch.normal=escape --set iterations=1000 view.json
-   ./build/release/mjbench --set raymarch.march=distance bench/3d_*.json
-   ```
+## Jan's heuristics, measured
 
-5. **Animations.** K appends the current view as a keyframe to `<state>.path.json`, and P
-   plays it back. The path file is plain JSON. Retime it, or swap absolute keys for
-   relative steps (`"rotate": [[0, 3, 360]]`, `"zoom": 1000`, `"move": [0, 0, 0, 0.5]`), then
-   render:
+Every place where Jan's renderer uses a heuristic that could be done more exactly is a
+behaviour flag under `raymarch`. The default is always Jan's behaviour, so mj reproduces his
+images. [flags.md](flags.md) compares each alternative, with images and timings from
+`mjbench`:
 
-   ```sh
-   ./build/release/mjrender --path view.path.json --size 1920x1080 --shutter 4 \
-       --out-dir frames --video view.mp4
-   ```
+```sh
+./build/release/mjbench bench/3d_*.json
+./build/release/mjbench --set raymarch.normal=escape bench/3d_*.json
+```
 
-   `--out-dir` makes the render resumable, and `--shutter` adds motion blur, which fast 4D
-   rotations need.
+`mjbench` reports the median GPU time per frame and the work behind it (march steps per
+ray, or iterations per pixel). The clearest result is the surface normal:
 
-## The Mandelbrot set and its valleys
+| Jan's `normal: shading_limit` | `normal: escape` |
+|---|---|
+| ![](images/flags-close-jan.jpg) | ![](images/flags-close-escape.jpg) |
+
+Jan takes the gradient of |z₁₆₀| at the first sample that stays bounded. Inside the set,
+z₁₆₀ sits on an attracting cycle, and which point of the cycle it is flips the gradient's
+sign from region to region: those are the dark blotches. The gradient at the last escaping
+sample, just outside the surface, points away from the set as a normal should, at the same
+cost. Bisection (`refine: bisect`) costs 25–80% for little visible gain, and the distance
+estimate march (`march: distance`) is 2–3× faster but draws a fattened object. That makes
+it a candidate for the preview while moving.
+
+## Animations and video
+
+Press K in the viewer to append the current view as a keyframe to `<state>.path.json`, and
+P to play it back in real time. The path file is plain JSON. Each key builds on the one
+before, with any partial state or relative steps:
+
+```json
+{"schema": 1, "fps": 30, "base": "../states/jan_default.json",
+ "keys": [
+   {"t": 0},
+   {"t": 8,  "rotate": [[0, 2, 360]]},
+   {"t": 14, "rotate": [[2, 3, 180]], "ease": "in_out"},
+   {"t": 20, "move": [0, 0, 0, 0.3], "zoom": 2}]}
+```
+
+Between keys the zoom runs at constant speed, the target of a zoom stays put on screen, the
+axes take the shortest rotation in SO(4) plus any relative `rotate` (so a full 360° turn
+works), and other fields interpolate by kind. Then:
+
+```sh
+./build/release/mjrender --path view.path.json --size 1920x1080 --shutter 4 \
+    --out-dir frames --video view.mp4
+```
+
+- `--video` encodes through FFmpeg's libraries, linked into mjrender, taking the best
+  encoder available (x264, SVT-AV1, or the operating system's or GPU vendor's).
+  `--codec av1` and `--crf` choose the format and quality.
+- `--out-dir` also writes every frame as a PNG carrying its state. Frames already there are
+  reused, so an interrupted render continues where it stopped. `--frames 300:600` renders a
+  range.
+- `--shutter 4` averages four moments of each frame: motion blur, which fast 4D rotations
+  need to avoid strobing.
+
+`paths/` has three examples: a 3D turntable followed by a turn through the fourth dimension
+(`jan_turntable.json`), the rotation from the Mandelbrot set into a Julia set
+(`mandelbrot_to_julia.json`), and the Tan Lei demo (`tan_lei.json`). The last two appear in
+the gallery below.
+
+## 3D printing
+
+`mjmesh` turns the 3D slice of a state into a mesh that slicers accept without repair:
+
+```sh
+./build/release/mjmesh docs/tour/mesh_mandelbrot_mountain.json --resolution 384 \
+    --box -2.1,0.6,0,2.05,-1.3,1.3 --size-mm 100 -o mountain.stl
+```
+
+1. The GPU evaluates the distance estimate on a voxel grid over the box (default: a cube
+   of half-size `raymarch.bound_radius`). The solid is where the distance is at most
+   `--thicken` (default one voxel), so filaments thinner than a voxel survive printing.
+2. The CPU cleans the 1-bit grid. It fills every enclosed cavity, which can't be printed
+   and leaves hidden inner surfaces that confuse slicers, and keeps only the largest
+   connected piece. `--close R` also bridges gaps of up to R voxels.
+3. A second GPU pass refines the field next to the surface, and marching cubes extracts a
+   closed, consistently oriented mesh, with flat faces where the box cuts the object.
+4. The result is binary STL, or PLY with Jan's colours, in millimetres. Every run reports
+   whether the mesh is watertight, manifold and oriented, plus its volume and size.
+
+The print stands as the 3D view shows it: screen right is X, into the screen is Y, screen up
+is Z. So the view's axes decide what lies on the build plate.
+
+### Two prints, checked with PrusaSlicer
+
+Both meshes below loaded into PrusaSlicer 2.9.7 (open source, AGPL) and sliced from its
+command line with generic settings: 0.4 mm nozzle, 0.2 mm layers, automatic supports.
+PrusaSlicer reported each one as **manifold, one part**, with nothing to repair. The
+renders are from `f3d`, and the layers below them are drawn from the G-code PrusaSlicer
+wrote.
+
+| The Mandelbrot mountain | Jan's solid, cut at c = 1/4 |
+|---|---|
+| ![](images/tour/mesh_mountain.jpg) | ![](images/tour/mesh_julia_family.jpg) |
+| [`mesh_mandelbrot_mountain.json`](tour/mesh_mandelbrot_mountain.json) with `--box -2.1,0.6,0,2.05,-1.3,1.3`: the slice Im z₀ = 0 cut at Re z₀ = 0, standing on its cut face. The solid is symmetric under z₀ ↦ −z₀ (both give the same z₁), so the cut loses nothing. 1.49 M triangles, 96 × 84 × 76 mm. | [`real_julia_family.json`](tour/real_julia_family.json) with `--box -1.9,1.9,-1.3,1.3,-2.05,0.25`, which ends the box at c = 1/4 and removes the dust beyond it. It prints standing on that cut face (`--rotate-x -90` in PrusaSlicer). 0.77 M triangles, 100 × 60 × 57 mm. |
+| 394 layers, about 9 h 13 min, 33 m of filament (≈ 98 g PLA); supports only under the overhang towards c = −2 | 302 layers, about 3 h 26 min, 13.7 m of filament (≈ 41 g PLA); supports only at the two narrow sides of the base |
+
+![](images/tour/mesh_mountain_layers.jpg)
+
+The mountain's first layer (left) is the Mandelbrot set, as a filled toolpath, with
+supports in blue. At 30 mm (right), z₀ ≈ 0.8: the section is the set of c for which the
+orbit of 0.8 stays bounded, a smaller and rougher relative of M.
+
+![](images/tour/mesh_julia_family_layers.jpg)
+
+The Julia solid's first layer is the cauliflower K_{1/4}, the face it stands on. Every
+layer above it is another real Julia set K_c, here at 20 mm.
+
+```sh
+./build/release/mjmesh docs/tour/real_julia_family.json --resolution 384 \
+    --box -1.9,1.9,-1.3,1.3,-2.05,0.25 -o julia_family.stl
+prusa-slicer --info julia_family.stl
+prusa-slicer --export-gcode --layer-height 0.2 --support-material --support-material-auto \
+    --rotate-x -90 julia_family.stl -o julia_family.gcode
+```
+
+One thing still to decide: thickening by the distance estimate also turns Cantor dust into
+solid. Where the slice passes through values of c outside M, the Julia sets are dust that the
+raymarcher never shows, but within one voxel of it everything becomes solid, which gives fins
+and "ears". Cutting the box at the edge of M, as above, or `--thicken 0` avoids it.
+
+## Gallery
+
+The rest of the tour is a collection of views, each with its state file and the
+mathematics that explains it.
+
+### The Mandelbrot set and its valleys
 
 ![](images/tour/mandelbrot.jpg)
 
@@ -95,7 +222,7 @@ period-3 centre c ≈ −1.7549, about 57× magnified. These copies are everywhe
 boundary (renormalisation: near such a c, the third iterate f³ behaves like a quadratic map
 again). The spikes radiating from it are its own decorations.
 
-## Julia sets: the same set, the other plane
+### Julia sets: the same set, the other plane
 
 Rotating the screen from the c-plane to the z₀-plane, with c fixed, gives the filled Julia
 set K_c. In mj that is the default axes (identity), with the origin's c-coordinates set.
@@ -114,7 +241,7 @@ point it zoomed into:
 
 ![](images/tour/mandelbrot_to_julia_path.jpg)
 
-## Tan Lei: where the two planes agree
+### Tan Lei: where the two planes agree
 
 At a **Misiurewicz point** c₀ (the critical orbit lands on a repelling cycle), Tan Lei proved
 that M near c₀ and J_{c₀} near c₀ are asymptotically similar. Zoom in on both, and they
@@ -145,7 +272,7 @@ turn the picture hardly changes:
 
 ![](images/tour/tan_lei_path.jpg)
 
-## Planes nobody draws
+### Planes nobody draws
 
 ![](images/tour/diagonal.jpg)
 
@@ -161,7 +288,7 @@ holomorphy, and with it the conformal self-similarity. The bulbs fuse into a smo
 cusped body, and the decorations are stretched instead of round. Most planes through ℂ² look
 like this: holomorphic planes (complex lines) are the exception, real planes the rule.
 
-## 3D: hyperplanes
+### 3D: hyperplanes
 
 A 3D view is a hyperplane through ℂ², rendered as a solid. These images use
 `"normal": "escape"`. The images in [flags.md](flags.md) show why Jan's original normal gives
