@@ -14,11 +14,14 @@ This repository holds two programs:
 
 ## mj
 
+**[docs/TOUR.md](docs/TOUR.md)** shows what mj draws and how to use it, with classic
+views (seahorse valley, Julia sets, Tan Lei's similarity, 3D slices) explained.
+
 **Windows and macOS users: start with [docs/SETUP.md](docs/SETUP.md)**. It covers
 downloading the program, installing a compiler, and building.
 
 On Linux you need a C++23 compiler (GCC 14+ or Clang 18+), CMake, Ninja and SDL3. On Arch
-that is `pacman -S cmake ninja sdl3 yyjson doctest stb glslang`. Libraries that aren't
+that is `pacman -S cmake ninja sdl3 yyjson doctest stb glslang` (plus `ffmpeg` for video). Libraries that aren't
 installed (yyjson, doctest, stb, Dear ImGui) are downloaded during configuration, pinned by
 hash. The configure step prints which of them were found and which were downloaded. On
 Windows the `windows` preset takes all of them from vcpkg (`vcpkg.json`), and the `vcpkg`
