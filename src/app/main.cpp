@@ -421,16 +421,20 @@ SDL_AppResult SDL_AppEvent(void* appstate, SDL_Event* event) {
         open_dropped(app, event->drop.data);
         break;
     case SDL_EVENT_MOUSE_MOTION:
-        if (!io.WantCaptureMouse && (event->motion.state & SDL_BUTTON_LMASK)) {
+        if (!io.WantCaptureMouse &&
+            (event->motion.state & (SDL_BUTTON_LMASK | SDL_BUTTON_MMASK | SDL_BUTTON_RMASK))) {
             int w = 1, h = 1;
             SDL_GetWindowSize(app.window, &w, &h);
-            if (app.state.slice_dim == 3) {
+            const bool shift = SDL_GetModState() & SDL_KMOD_SHIFT;
+            if (app.state.slice_dim == 3 && event->motion.state == SDL_BUTTON_LMASK && !shift) {
                 // Half a turn per window height.
                 const double radians_per_point = std::numbers::pi / h;
                 orbit(frame, event->motion.xrel * radians_per_point,
                       event->motion.yrel * radians_per_point);
                 break;
             }
+            // Pan: the view height at the focus point is 2 scale in 3D as in 2D, so the
+            // focus plane follows the mouse.
             const double world_per_point = 2.0 * frame.scale / h;
             frame.move((-event->motion.xrel * world_per_point) * frame.axes[0] +
                        (event->motion.yrel * world_per_point) * frame.axes[1]);

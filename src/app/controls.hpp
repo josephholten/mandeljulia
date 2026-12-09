@@ -13,6 +13,7 @@
 //   R                        back to the view in the state file
 //   mouse drag / wheel       2D: pan / zoom about the cursor; 3D: orbit / dolly about the
 //                            focus point frame.origin (Jan's wheel rotates instead)
+//   right/middle/Shift drag  pan (3D: in the focus plane)
 
 #include "core/state.hpp"
 

@@ -53,6 +53,7 @@ They follow Jan's application where it makes sense. Tab shows the full list on s
 | F1–F4 | face +x, +y, +z, +w; held together: the diagonal |
 | R | back to the view in the state file |
 | mouse drag / wheel | 2D: pan / zoom about the cursor; 3D: orbit / dolly about the focus point |
+| right, middle or Shift+drag | pan (3D: moves the focus point in its plane) |
 | Tab or Enter | overlay |
 | F11 | fullscreen |
 | Ctrl+S / Ctrl+R | save to / reload from the state file |
