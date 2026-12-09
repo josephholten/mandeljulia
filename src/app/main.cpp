@@ -57,6 +57,11 @@ using namespace mj;
 constexpr double k_zoom_per_wheel_step = 0.85;
 constexpr int k_screenshot_supersample = 2;
 constexpr double k_light_follow_distance = 1.5; // Jan's LIGHT_FOLLOW_DISTANCE
+// Adaptive resolution (update_resolution): the frame time aimed at while the view moves, the
+// longest a frame may take at rest, and the lowest fraction of the window's pixels per axis.
+constexpr double k_moving_frame_seconds = 1.0 / 30.0;
+constexpr double k_resting_frame_seconds = 0.25;
+constexpr double k_min_resolution = 0.2;
 constexpr const char* k_default_state_file = "state.json";
 #ifdef __EMSCRIPTEN__
 constexpr const char* k_web_start_state = "states/jan_look.json";
@@ -87,7 +92,16 @@ struct App {
     std::vector<Finger> fingers;
     Uint64 last_frame_ns = 0;
     double frame_ms = 0.0;
+    // Adaptive resolution: the fractal is drawn at `scale` times the window's pixels per axis.
+    struct Resolution {
+        double scale = 1.0;
+        double moving = 1.0; // what keeps a moving view near k_moving_frame_seconds
+        int settle = 0;      // frames to wait before the next change shows in the frame time
+        bool drew = false;   // whether the last frame drew the fractal (or only showed it)
+        ViewState drawn;     // what it drew: the view rests while this stays the same
+    } resolution;
     std::string logged_shader_error;
+    std::string gpu;     // GL_RENDERER, or on the web the name WebGL hides behind it
     std::string message; // last screenshot / dropped file
 
     // An open path: P plays and pauses, R restarts, Esc leaves it. While paused the view can
@@ -441,8 +455,12 @@ SDL_AppResult SDL_AppInit(void** appstate, int argc, char** argv) {
                                 SDL_GetError()));
 #endif
     SDL_GL_SetSwapInterval(1);
-    SDL_Log("GL %s, %s", reinterpret_cast<const char*>(glGetString(GL_VERSION)),
-            reinterpret_cast<const char*>(glGetString(GL_RENDERER)));
+#ifdef __EMSCRIPTEN__
+    app->gpu = web::gpu_name();
+#else
+    app->gpu = reinterpret_cast<const char*>(glGetString(GL_RENDERER));
+#endif
+    SDL_Log("GL %s, %s", reinterpret_cast<const char*>(glGetString(GL_VERSION)), app->gpu.c_str());
 
     IMGUI_CHECKVERSION();
     ImGui::CreateContext();
@@ -580,6 +598,45 @@ SDL_AppResult SDL_AppEvent(void* appstate, SDL_Event* event) {
     return SDL_APP_CONTINUE;
 }
 
+// Adaptive resolution. A moving view is drawn with as many pixels as keep a frame near
+// k_moving_frame_seconds (the cost goes with the pixel count, the square of the scale); once
+// it rests, the resolution steps up towards the window's while frames stay below
+// k_resting_frame_seconds (and down if they take much longer, as at the start on a slow
+// GPU), and the accumulator refines that. Frame times include waiting for
+// vsync, so a view that is cheap enough simply stays at full resolution.
+void update_resolution(App& app, double dt) {
+    auto& r = app.resolution;
+    const bool resting = app.state == r.drawn;
+    if (r.settle > 0) {
+        --r.settle;
+        return;
+    }
+    if (!resting) {
+        if (r.scale != r.moving) { // dt is from another resolution
+            r.scale = r.moving;
+            r.settle = 2;
+            return;
+        }
+        double next = r.moving;
+        if (dt > 1.25 * k_moving_frame_seconds)
+            next = r.moving * std::sqrt(k_moving_frame_seconds / dt);
+        else if (dt < 0.7 * k_moving_frame_seconds)
+            next = r.moving * 1.15;
+        next = std::clamp(next, k_min_resolution, 1.0);
+        if (next != r.moving) {
+            r.moving = r.scale = next;
+            r.settle = 2;
+        }
+    } else if (r.drew && r.scale < 1.0 && dt < k_resting_frame_seconds) {
+        r.scale = std::min(1.0, r.scale * 1.25);
+        r.settle = 2;
+    } else if (r.drew && dt > 1.5 * k_resting_frame_seconds) {
+        r.scale = std::max(k_min_resolution, r.scale * std::sqrt(k_resting_frame_seconds / dt));
+        r.moving = std::min(r.moving, r.scale);
+        r.settle = 2;
+    }
+}
+
 // Deep 2D views: hands finished reference orbits to the renderer and asks for a new one when
 // the current one no longer fits the view exactly.
 void update_reference(App& app) {
@@ -681,7 +738,10 @@ SDL_AppResult SDL_AppIterate(void* appstate) {
     int width = 0, height = 0;
     SDL_GetWindowSizeInPixels(app.window, &width, &height);
     update_reference(app);
-    app.accumulator->draw(*app.renderer, app.state, width, height);
+    update_resolution(app, dt);
+    app.resolution.drew =
+        app.accumulator->draw(*app.renderer, app.state, width, height, app.resolution.scale);
+    if (app.resolution.drawn != app.state) app.resolution.drawn = app.state;
 
     ImGui_ImplOpenGL3_NewFrame();
     ImGui_ImplSDL3_NewFrame();
@@ -699,6 +759,7 @@ SDL_AppResult SDL_AppIterate(void* appstate) {
         info.shaders_building = app.renderer->building();
         info.shader_build_seconds = app.renderer->last_build_seconds();
         info.shader_source = app.renderer->shader_source().description();
+        info.gpu = app.gpu;
         float x = 0, y = 0;
         SDL_GetMouseState(&x, &y);
         const auto [u, v] = slice_coordinates(app.window, x, y);
@@ -707,6 +768,7 @@ SDL_AppResult SDL_AppIterate(void* appstate) {
         info.cursor_valid = app.state.slice_dim == 2 && !ImGui::GetIO().WantCaptureMouse;
         info.frame_ms = app.frame_ms;
         info.samples = app.accumulator->samples();
+        info.resolution = app.resolution.scale;
         info.move_speed = app.controls.move_speed;
         precision_status(app, info);
 #ifdef __EMSCRIPTEN__

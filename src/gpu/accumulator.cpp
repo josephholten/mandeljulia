@@ -1,5 +1,8 @@
 #include "gpu/accumulator.hpp"
 
+#include <algorithm>
+#include <cmath>
+
 namespace mj {
 namespace {
 
@@ -27,8 +30,10 @@ bool Accumulator::resize(int width, int height) {
     samples_ = 0;
     if (!texture_) glGenTextures(1, &texture_);
     glBindTexture(GL_TEXTURE_2D, texture_);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
     glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA16F, width, height, 0, GL_RGBA, GL_HALF_FLOAT, nullptr);
     glBindTexture(GL_TEXTURE_2D, 0);
     if (!framebuffer_) glGenFramebuffers(1, &framebuffer_);
@@ -39,10 +44,13 @@ bool Accumulator::resize(int width, int height) {
     return complete_;
 }
 
-void Accumulator::draw(Renderer& renderer, const ViewState& state, int width, int height) {
+bool Accumulator::draw(Renderer& renderer, const ViewState& state, int window_width,
+                       int window_height, double scale) {
+    const int width = std::max(1, static_cast<int>(std::lround(window_width * scale)));
+    const int height = std::max(1, static_cast<int>(std::lround(window_height * scale)));
     if (!resize(width, height)) {
-        renderer.draw(state, width, height);
-        return;
+        renderer.draw(state, window_width, window_height);
+        return true;
     }
     if (state != state_ || renderer.reference().get() != reference_ ||
         renderer.build_generation() != build_generation_) {
@@ -51,7 +59,8 @@ void Accumulator::draw(Renderer& renderer, const ViewState& state, int width, in
         build_generation_ = renderer.build_generation();
         samples_ = 0;
     }
-    if (samples_ < k_max_samples) {
+    const bool drawing = samples_ < k_max_samples;
+    if (drawing) {
         GLint target = 0;
         glGetIntegerv(GL_FRAMEBUFFER_BINDING, &target);
         glBindFramebuffer(GL_FRAMEBUFFER, framebuffer_);
@@ -77,7 +86,8 @@ void Accumulator::draw(Renderer& renderer, const ViewState& state, int width, in
             ++samples_;
         }
     }
-    renderer.present(texture_, width, height);
+    renderer.present(texture_, window_width, window_height);
+    return drawing;
 }
 
 } // namespace mj

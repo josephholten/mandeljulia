@@ -25,8 +25,10 @@ struct OverlayInfo {
     Vec4 cursor{};
     bool cursor_valid = false;
     double frame_ms = 0.0;
-    int samples = 1; // accumulated samples per pixel
+    int samples = 1;         // accumulated samples per pixel
+    double resolution = 1.0; // fraction of the window's pixels per axis
     double move_speed = 0.0;
+    std::string gpu;              // the renderer's name
     std::string shader_source;    // directory or "built in"
     std::string precision;        // one line, e.g. "precision: perturbation, ref 1234 it, 0.4 s"
     std::string precision_detail; // one line: arithmetic, progress or a warning

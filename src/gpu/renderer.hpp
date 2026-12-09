@@ -49,7 +49,7 @@ public:
     };
     void draw(const ViewState& state, int width, int height, DrawOptions options);
     void draw(const ViewState& state, int width, int height) { draw(state, width, height, {}); }
-    // Copies `texture` (width x height) into the current framebuffer (gpu/accumulator).
+    // Stretches `texture` over the current framebuffer, width x height (gpu/accumulator).
     void present(GLuint texture, int width, int height);
     // Counts finished shader builds, so a cached image can tell it is stale.
     int build_generation() const { return build_generation_; }

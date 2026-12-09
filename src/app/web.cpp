@@ -50,6 +50,11 @@ EM_JS(void, js_download, (const char* path, const char* name, const char* mime),
     a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
 });
+EM_JS(char*, js_gpu_name, (), {
+    const info = GLctx.getExtension('WEBGL_debug_renderer_info');
+    return stringToNewUTF8(String(info ? GLctx.getParameter(info.UNMASKED_RENDERER_WEBGL)
+                                       : GLctx.getParameter(GLctx.RENDERER)));
+});
 // clang-format on
 
 std::string take(char* text) {
@@ -69,6 +74,10 @@ std::string state_from_link() {
 
 void set_link(const std::string& json, const std::string& default_json) {
     js_set_link(json.c_str(), default_json.c_str());
+}
+
+std::string gpu_name() {
+    return take(js_gpu_name());
 }
 
 void download(const std::filesystem::path& file, const char* mime_type) {

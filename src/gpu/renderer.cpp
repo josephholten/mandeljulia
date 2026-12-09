@@ -170,6 +170,8 @@ void Renderer::present(GLuint texture, int width, int height) {
     glActiveTexture(GL_TEXTURE0);
     glBindTexture(GL_TEXTURE_2D, texture);
     glUniform1i(locations_[index][u_image], 0);
+    glUniform2f(locations_[index][u_resolution], static_cast<float>(width),
+                static_cast<float>(height));
     glBindVertexArray(empty_vao_);
     glDrawArrays(GL_TRIANGLES, 0, 3);
 }

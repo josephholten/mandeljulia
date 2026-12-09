@@ -5,6 +5,9 @@
 // half-float texture, up to k_max_samples; any change to the image restarts it. Once the
 // mean is complete the fractal is not drawn again, only copied, so a resting view costs
 // almost nothing.
+//
+// The mean may have fewer pixels than the window (adaptive resolution in the viewer); it is
+// then stretched over it, filtered.
 
 #include "gpu/renderer.hpp"
 
@@ -20,9 +23,11 @@ public:
     ~Accumulator();
 
     // Draws `state` into the current framebuffer (width x height pixels): one more sample if
-    // the mean is not complete, then the mean. Falls back to drawing directly if half-float
-    // render targets are not available.
-    void draw(Renderer& renderer, const ViewState& state, int width, int height);
+    // the mean is not complete, at `scale` times the resolution, then the mean. Returns
+    // whether it drew the fractal. Falls back to drawing directly at full resolution if
+    // half-float render targets are not available.
+    bool draw(Renderer& renderer, const ViewState& state, int width, int height,
+              double scale = 1.0);
     int samples() const { return samples_; }
 
 private:

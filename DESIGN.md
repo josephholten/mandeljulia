@@ -145,6 +145,15 @@ In the viewer (not state, like Jan's own settings window):
   button, which pans in mj). `states/jan_look.json` is his oblique reference view with his
   key light, smooth colouring and +0.5 EV; the web build starts there.
 
+**Adaptive resolution** (viewer, all platforms; `update_resolution` in `app/main.cpp`): the
+accumulator renders at a fraction of the window's pixels per axis and stretches the result
+over it, filtered. While the view moves, the fraction follows the frame time towards 30 fps
+(cost goes with the pixel count, so it scales by sqrt(target/dt)), down to 20%; at rest it
+steps up towards 100% while frames stay under 0.25 s, and down if they take far longer (a slow
+GPU at start), and the accumulation refines it. Frame times include waiting for vsync, so a
+fast GPU stays at 100%. The overlay shows the resolution and the GPU's name (on the web
+WebGL's unmasked renderer, which tells a hardware GPU from SwiftShader).
+
 Touch (all platforms, made for the web build on phones): one finger drags like the left
 mouse button, two pinch to zoom about their midpoint and pan with it (SDL finger events; the
 mouse events SDL synthesises from touches only reach the overlay). Two buttons in the top

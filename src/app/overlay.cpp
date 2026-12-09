@@ -122,8 +122,8 @@ bool section_edit(ViewState& state) {
 void section_status(const OverlayInfo& info) {
     ImGui::SeparatorText("status");
     text(info.cursor_valid ? "cursor " + vec4_string(info.cursor) : "cursor -");
-    text(std::format("frame  {:.2f} ms   speed {:.3g}   samples {}", info.frame_ms, info.move_speed,
-                     info.samples));
+    text(std::format("frame  {:.2f} ms   speed {:.3g}", info.frame_ms, info.move_speed));
+    text(std::format("resolution {:.0f}%   samples {}", 100.0 * info.resolution, info.samples));
     text(info.precision);
     ImGui::PushStyleColor(ImGuiCol_Text, info.precision_warning ? k_yellow : k_dim);
     text(info.precision_detail); // one line, clipped, always there
@@ -132,6 +132,7 @@ void section_status(const OverlayInfo& info) {
         colored(k_yellow, "shaders building ...");
     else
         text(std::format("shaders built in {:.0f} ms", 1000.0 * info.shader_build_seconds));
+    colored(k_dim, "gpu: " + info.gpu);
     colored(k_dim, "shaders: " + info.shader_source);
 }
 
