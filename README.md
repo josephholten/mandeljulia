@@ -48,8 +48,14 @@ They follow Jan's application where it makes sense. Tab shows the full list on s
 
 ### Releases
 
-CI builds a Windows zip on every push (under *Actions*, as a build artifact). When a
-`v*` tag is pushed, the zip is attached to a GitHub release:
+`mj` is a single self-contained file: the shaders and licence texts are compiled in. In
+development builds it reads the shaders from `shaders/` instead, so edits there are
+hot-reloaded. A packaged build can be edited the same way with
+`mj --export-shaders DIR` and then `mj --shaders DIR`.
+
+CI builds `mj-windows-x64.exe` on every push (under *Actions*, as a build artifact). When a
+`v*` tag is pushed, it is attached to a GitHub release together with a zip that also holds
+the example states:
 
 ```sh
 git tag v0.1.0 && git push origin v0.1.0

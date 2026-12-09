@@ -9,8 +9,11 @@ set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 option(MJ_BUILD_APP "Build the interactive viewer (needs SDL3)" ON)
 option(MJ_BUILD_TESTS "Build the tests" ON)
 option(MJ_WARNINGS_AS_ERRORS "Treat compiler warnings as errors" OFF)
+option(MJ_SOURCE_SHADERS "mj reads (and hot-reloads) shaders from this source tree when it exists; \
+OFF for release packages, which use only the built-in copies" ON)
 
 include(cmake/Dependencies.cmake)
+include(cmake/Embed.cmake)
 
 add_library(mj_warnings INTERFACE)
 if(MSVC)
@@ -38,8 +41,8 @@ add_library(mj_gpu STATIC
     src/gpu/shader_source.cpp
 )
 target_link_libraries(mj_gpu PUBLIC mj_core mj_glad PRIVATE mj_warnings)
-# Development builds read shaders from the source tree so they can be hot-reloaded.
-target_compile_definitions(mj_gpu PUBLIC MJ_SHADER_DIR="${PROJECT_SOURCE_DIR}/shaders")
+file(GLOB shader_files CONFIGURE_DEPENDS ${PROJECT_SOURCE_DIR}/shaders/*)
+mj_embed(mj_gpu FUNCTION embedded_shaders FILES ${shader_files})
 
 # --- app: SDL3 + Dear ImGui viewer --------------------------------------------------------------
 if(MJ_BUILD_APP)
@@ -50,20 +53,25 @@ if(MJ_BUILD_APP)
         src/app/overlay.cpp
     )
     target_link_libraries(mj PRIVATE mj_gpu mj_imgui SDL3::SDL3 mj_warnings)
+    if(MJ_SOURCE_SHADERS)
+        target_compile_definitions(mj PRIVATE MJ_SOURCE_SHADER_DIR="${PROJECT_SOURCE_DIR}/shaders")
+    endif()
+
+    set(licenses ${imgui_SOURCE_DIR}/LICENSE.txt ${yyjson_SOURCE_DIR}/LICENSE
+                 ${PROJECT_SOURCE_DIR}/third_party/glad/README.md)
+    set(license_names "Dear ImGui" yyjson glad)
+    if(sdl3_SOURCE_DIR) # fetched and linked in, not the system's
+        list(APPEND licenses ${sdl3_SOURCE_DIR}/LICENSE.txt)
+        list(APPEND license_names SDL3)
+    endif()
+    mj_embed(mj FUNCTION embedded_licenses FILES ${licenses} NAMES ${license_names})
     # No console window behind the viewer on Windows; errors go to a message box.
     set_target_properties(mj PROPERTIES WIN32_EXECUTABLE ON)
 
-    # A self-contained folder: mj, shaders/, example states, licences.
+    # mj is self-contained (shaders and licences built in); the package adds example states.
     #   cmake --install <build dir> --component app --prefix <folder>
     install(TARGETS mj RUNTIME DESTINATION . COMPONENT app)
-    install(DIRECTORY shaders/ DESTINATION shaders COMPONENT app)
     install(DIRECTORY states/ DESTINATION states COMPONENT app)
-    install(FILES ${imgui_SOURCE_DIR}/LICENSE.txt DESTINATION licenses COMPONENT app RENAME imgui.txt)
-    install(FILES ${yyjson_SOURCE_DIR}/LICENSE DESTINATION licenses COMPONENT app RENAME yyjson.txt)
-    install(FILES third_party/glad/README.md DESTINATION licenses COMPONENT app RENAME glad.txt)
-    if(sdl3_SOURCE_DIR)
-        install(FILES ${sdl3_SOURCE_DIR}/LICENSE.txt DESTINATION licenses COMPONENT app RENAME SDL3.txt)
-    endif()
 endif()
 
 if(MJ_BUILD_TESTS)

@@ -1,5 +1,7 @@
 #include "app/overlay.hpp"
 
+#include "core/embedded.hpp"
+
 #include <imgui.h>
 
 #include <format>
@@ -85,6 +87,7 @@ void section_status(const OverlayInfo& info) {
         colored(k_yellow, "shaders building ...");
     else
         text(std::format("shaders built in {:.0f} ms", 1000.0 * info.shader_build_seconds));
+    colored(k_dim, "shaders: " + info.shader_source);
     if (!info.shader_error.empty()) colored(k_red, info.shader_error);
 }
 
@@ -95,6 +98,18 @@ void section_keys() {
                    "F1-F4: face x y z w (chords: diagonal)   R: reset view\n"
                    "drag: pan   wheel: zoom   Tab/Enter: overlay   F11: fullscreen\n"
                    "Ctrl+S: save   Ctrl+R: reload file   drop a .json: open it");
+}
+
+void section_licenses() {
+    if (!ImGui::CollapsingHeader("third-party licences")) return;
+    for (const EmbeddedFile& license : embedded_licenses()) {
+        const std::string name(license.name);
+        if (!ImGui::TreeNode(name.c_str())) continue;
+        ImGui::PushTextWrapPos(0.0f);
+        ImGui::TextUnformatted(license.data.data(), license.data.data() + license.data.size());
+        ImGui::PopTextWrapPos();
+        ImGui::TreePop();
+    }
 }
 
 } // namespace
@@ -115,6 +130,7 @@ bool draw_overlay(ViewState& state, const OverlayInfo& info) {
         edited = section_edit(state);
         section_status(info);
         section_keys();
+        section_licenses();
     }
     ImGui::End();
     return edited;

@@ -31,7 +31,8 @@ int main(int argc, char** argv) {
         for (const Target& target : targets)
             for (const char* file : {program.vertex, program.fragment}) {
                 const std::filesystem::path path(file);
-                auto source = mj::assemble_shader(root, path, target.target);
+                auto source =
+                    mj::assemble_shader(mj::ShaderFiles::directory(root), path, target.target);
                 const std::string label = std::format("{} {} {}", program.name, target.name, file);
                 if (!source) {
                     std::printf("FAIL %s: %s\n", label.c_str(), source.error().message.c_str());

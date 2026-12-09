@@ -1,5 +1,7 @@
 #include "gpu/shader_source.hpp"
 
+#include "core/embedded.hpp"
+
 #include <format>
 #include <fstream>
 #include <regex>
@@ -23,15 +25,16 @@ std::string_view header(GlslTarget target) {
 }
 
 struct Assembler {
-    std::filesystem::path root;
+    const ShaderFiles& files;
     ShaderSource out;
 
     Result<void> append(const std::filesystem::path& file, int depth) {
         if (depth > k_max_include_depth)
             return std::unexpected(
                 Error{std::format("{}: includes nested too deeply", file.string())});
-        std::ifstream stream(root / file, std::ios::binary);
-        if (!stream) return std::unexpected(Error{std::format("{}: cannot open", file.string())});
+        auto text = files.read(file);
+        if (!text) return std::unexpected(text.error());
+        std::istringstream stream(std::move(*text));
 
         const int index = static_cast<int>(out.files.size());
         out.files.push_back(file);
@@ -64,10 +67,32 @@ struct Assembler {
 
 } // namespace
 
-Result<ShaderSource> assemble_shader(const std::filesystem::path& root,
-                                     const std::filesystem::path& file, GlslTarget target,
-                                     std::span<const std::string> defines) {
-    Assembler assembler{root, {}};
+Result<std::string> ShaderFiles::read(const std::filesystem::path& file) const {
+    if (root_.empty()) {
+        for (const EmbeddedFile& embedded : embedded_shaders())
+            if (embedded.name == file.generic_string()) return std::string(embedded.data);
+        return std::unexpected(Error{std::format("{}: not built in", file.generic_string())});
+    }
+    std::ifstream stream(root_ / file, std::ios::binary);
+    if (!stream) return std::unexpected(Error{std::format("{}: cannot open", file.string())});
+    std::ostringstream text;
+    text << stream.rdbuf();
+    return std::move(text).str();
+}
+
+std::optional<std::filesystem::path>
+ShaderFiles::disk_path(const std::filesystem::path& file) const {
+    if (root_.empty()) return std::nullopt;
+    return root_ / file;
+}
+
+std::string ShaderFiles::description() const {
+    return root_.empty() ? "built in" : root_.string();
+}
+
+Result<ShaderSource> assemble_shader(const ShaderFiles& files, const std::filesystem::path& file,
+                                     GlslTarget target, std::span<const std::string> defines) {
+    Assembler assembler{files, {}};
     assembler.out.text = header(target);
     for (const std::string& define : defines)
         assembler.out.text += std::format("#define {}\n", define);

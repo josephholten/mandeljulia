@@ -52,13 +52,13 @@ jobs:
           ctest --preset asan
 
   windows:
-    # Also produces the download for Windows users: a zip with mj.exe (SDL3 and the C runtime
-    # linked in), shaders/, example states and licences.
+    # Also produces the download for Windows users: mj.exe is self-contained (SDL3, the C
+    # runtime, shaders and licences built in); the zip adds the example states.
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Configure (SDL3 is fetched and built)
-        run: cmake --preset windows
+      - name: Configure (SDL3 is fetched and built; only built-in shaders, as in a release)
+        run: cmake --preset windows -DMJ_SOURCE_SHADERS=OFF
       - name: Build
         run: cmake --build --preset windows
       - name: Test (unit; glslang is not installed here)
@@ -68,10 +68,13 @@ jobs:
         run: |
           cmake --install build/windows --config Release --component app --prefix mj-windows-x64
           Compress-Archive -Path mj-windows-x64 -DestinationPath mj-windows-x64.zip
+          Copy-Item mj-windows-x64/mj.exe mj-windows-x64.exe
       - uses: actions/upload-artifact@v4
         with:
           name: mj-windows-x64
-          path: mj-windows-x64.zip
+          path: |
+            mj-windows-x64.exe
+            mj-windows-x64.zip
           retention-days: 30
 
   macos:
@@ -89,7 +92,7 @@ jobs:
           ctest --preset macos
 
   release:
-    # Tag vX.Y.Z and push the tag: the Windows zip is attached to a GitHub release.
+    # Tag vX.Y.Z and push the tag: mj.exe and the zip are attached to a GitHub release.
     if: startsWith(github.ref, 'refs/tags/v')
     needs: [linux, windows]
     runs-on: ubuntu-24.04
@@ -103,5 +106,5 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: >
-          gh release create "${{ github.ref_name }}" mj-windows-x64.zip
+          gh release create "${{ github.ref_name }}" mj-windows-x64.exe mj-windows-x64.zip
           --repo "${{ github.repository }}" --title "${{ github.ref_name }}" --generate-notes

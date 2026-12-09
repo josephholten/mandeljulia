@@ -22,6 +22,7 @@ struct OverlayInfo {
     bool cursor_valid = false;
     double frame_ms = 0.0;
     double move_speed = 0.0;
+    std::string shader_source; // directory or "built in"
 };
 
 // Returns true if the user edited `state`.

@@ -1,15 +1,21 @@
 // mj: interactive viewer. SDL3 callback main loop (also the shape the browser needs).
 //
 //   mj [state.json] [--shaders DIR]
+//   mj --export-shaders DIR       write the built-in shaders to DIR, for editing with --shaders
 //
 // Without a state file, ./state.json is used (created by Ctrl+S). The state file is watched
 // and hot-reloaded; overlay edits stay in memory until Ctrl+S. A state file can also be
 // dropped onto the window.
+//
+// Shaders come from, in order: --shaders DIR; the source tree this binary was built from,
+// if it still exists (development builds, MJ_SOURCE_SHADERS); the copies built into the
+// executable. Only the first two are hot-reloaded.
 
 #define SDL_MAIN_USE_CALLBACKS 1
 #include "app/controls.hpp"
 #include "app/file_watch.hpp"
 #include "app/overlay.hpp"
+#include "core/embedded.hpp"
 #include "gpu/gl.hpp"
 #include "gpu/renderer.hpp"
 
@@ -21,6 +27,7 @@
 
 #include <cmath>
 #include <format>
+#include <fstream>
 #include <memory>
 #include <string_view>
 
@@ -47,6 +54,7 @@ struct App {
     bool overlay_visible = true;
     Uint64 last_frame_ns = 0;
     double frame_ms = 0.0;
+    std::string logged_shader_error;
 };
 
 double now_seconds() {
@@ -60,19 +68,32 @@ SDL_AppResult fail(SDL_Window* window, const std::string& message) {
     return SDL_APP_FAILURE;
 }
 
-// Development builds read shaders from the source tree (hot reload); installed builds from
-// the shaders/ folder next to the executable.
-std::filesystem::path find_shader_root() {
-    if (std::filesystem::exists(std::filesystem::path(MJ_SHADER_DIR) / "slice2d.frag"))
-        return MJ_SHADER_DIR;
-    const char* base = SDL_GetBasePath();
-    return std::filesystem::path(base ? base : "") / "shaders";
+ShaderFiles find_shaders(const std::filesystem::path& requested) {
+    if (!requested.empty()) return ShaderFiles::directory(requested);
+#ifdef MJ_SOURCE_SHADER_DIR
+    if (std::filesystem::is_directory(MJ_SOURCE_SHADER_DIR))
+        return ShaderFiles::directory(MJ_SOURCE_SHADER_DIR);
+#endif
+    return ShaderFiles::embedded();
+}
+
+Result<void> export_shaders(const std::filesystem::path& directory) {
+    std::error_code ec;
+    std::filesystem::create_directories(directory, ec);
+    for (const EmbeddedFile& file : embedded_shaders()) {
+        std::ofstream out(directory / file.name, std::ios::binary);
+        out.write(file.data.data(), static_cast<std::streamsize>(file.data.size()));
+        if (!out)
+            return std::unexpected(
+                Error{std::format("{}: cannot write", (directory / file.name).string())});
+    }
+    return {};
 }
 
 void watch_files(App& app) {
     std::vector<std::filesystem::path> paths{app.state_path};
     for (const auto& file : app.renderer->shader_files())
-        paths.push_back(app.renderer->shader_root() / file);
+        if (auto path = app.renderer->shader_source().disk_path(file)) paths.push_back(*path);
     app.watch.watch(std::move(paths));
 }
 
@@ -159,18 +180,23 @@ bool create_gl_context(App& app, GlslTarget& target) {
 
 SDL_AppResult SDL_AppInit(void** appstate, int argc, char** argv) {
     auto app = std::make_unique<App>();
-    std::filesystem::path shader_root;
+    std::filesystem::path shader_dir;
     for (int i = 1; i < argc; ++i) {
         const std::string_view arg = argv[i];
-        if (arg == "--shaders" && i + 1 < argc)
-            shader_root = argv[++i];
-        else if (!arg.starts_with("--"))
+        if (arg == "--shaders" && i + 1 < argc) {
+            shader_dir = argv[++i];
+        } else if (arg == "--export-shaders" && i + 1 < argc) {
+            if (auto exported = export_shaders(argv[++i]); !exported)
+                return fail(nullptr, exported.error().message);
+            return SDL_APP_SUCCESS;
+        } else if (!arg.starts_with("--")) {
             app->state_path = arg;
-        else
-            return fail(nullptr, "usage: mj [state.json] [--shaders DIR]");
+        } else {
+            return fail(nullptr,
+                        "usage: mj [state.json] [--shaders DIR]\n       mj --export-shaders DIR");
+        }
     }
     if (app->state_path.empty()) app->state_path = k_default_state_file;
-    if (shader_root.empty()) shader_root = find_shader_root();
 
     if (!SDL_Init(SDL_INIT_VIDEO))
         return fail(nullptr, std::format("SDL_Init: {}", SDL_GetError()));
@@ -195,7 +221,8 @@ SDL_AppResult SDL_AppInit(void** appstate, int argc, char** argv) {
     ImGui_ImplSDL3_InitForOpenGL(app->window, app->gl);
     ImGui_ImplOpenGL3_Init(target == GlslTarget::gl410 ? "#version 410 core" : "#version 460 core");
 
-    app->renderer = std::make_unique<Renderer>(shader_root, target);
+    app->renderer = std::make_unique<Renderer>(find_shaders(shader_dir), target);
+    SDL_Log("shaders: %s", app->renderer->shader_source().description().c_str());
     load_state(*app);
     watch_files(*app);
     app->last_frame_ns = SDL_GetTicksNS();
@@ -272,6 +299,10 @@ SDL_AppResult SDL_AppIterate(void* appstate) {
         }
     }
     app.renderer->poll();
+    if (std::string error = app.renderer->error(); error != app.logged_shader_error) {
+        if (!error.empty()) SDL_Log("%s", error.c_str());
+        app.logged_shader_error = std::move(error);
+    }
 
     int width = 0, height = 0;
     SDL_GetWindowSizeInPixels(app.window, &width, &height);
@@ -289,6 +320,7 @@ SDL_AppResult SDL_AppIterate(void* appstate) {
         info.shader_error = app.renderer->error();
         info.shaders_building = app.renderer->building();
         info.shader_build_seconds = app.renderer->last_build_seconds();
+        info.shader_source = app.renderer->shader_source().description();
         float x = 0, y = 0;
         SDL_GetMouseState(&x, &y);
         const auto [u, v] = slice_coordinates(app.window, x, y);

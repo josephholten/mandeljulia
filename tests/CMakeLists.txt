@@ -5,7 +5,8 @@ add_executable(mj_unit_tests
     unit/state_test.cpp
 )
 target_link_libraries(mj_unit_tests PRIVATE mj_core mj_gpu doctest::doctest mj_warnings)
-target_compile_definitions(mj_unit_tests PRIVATE MJ_STATES_DIR="${PROJECT_SOURCE_DIR}/states")
+target_compile_definitions(mj_unit_tests PRIVATE MJ_STATES_DIR="${PROJECT_SOURCE_DIR}/states"
+                                                 MJ_SOURCE_SHADER_DIR="${PROJECT_SOURCE_DIR}/shaders")
 add_test(NAME unit COMMAND mj_unit_tests)
 set_tests_properties(unit PROPERTIES LABELS unit)
 

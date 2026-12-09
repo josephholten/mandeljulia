@@ -4,8 +4,8 @@
 
 namespace mj {
 
-Renderer::Renderer(std::filesystem::path shader_root, GlslTarget target)
-    : shader_root_(std::move(shader_root)), target_(target) {
+Renderer::Renderer(ShaderFiles shader_files, GlslTarget target)
+    : shader_source_(std::move(shader_files)), target_(target) {
     enable_parallel_shader_compile();
     glGenVertexArrays(1, &empty_vao_); // core profile: drawing needs a bound VAO
     reload_shaders();
@@ -16,8 +16,8 @@ Renderer::~Renderer() {
 }
 
 void Renderer::reload_shaders() {
-    auto vertex = assemble_shader(shader_root_, "fullscreen.vert", target_);
-    auto fragment = assemble_shader(shader_root_, "slice2d.frag", target_);
+    auto vertex = assemble_shader(shader_source_, "fullscreen.vert", target_);
+    auto fragment = assemble_shader(shader_source_, "slice2d.frag", target_);
     if (!vertex || !fragment) {
         assemble_error_ = !vertex ? vertex.error().message : fragment.error().message;
         return;

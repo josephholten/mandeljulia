@@ -14,7 +14,7 @@ namespace mj {
 
 class Renderer {
 public:
-    explicit Renderer(std::filesystem::path shader_root, GlslTarget target);
+    Renderer(ShaderFiles shader_files, GlslTarget target);
     Renderer(const Renderer&) = delete;
     Renderer& operator=(const Renderer&) = delete;
     ~Renderer();
@@ -28,7 +28,7 @@ public:
 
     // Files the current programs were built from (for the file watcher).
     const std::vector<std::filesystem::path>& shader_files() const { return shader_files_; }
-    const std::filesystem::path& shader_root() const { return shader_root_; }
+    const ShaderFiles& shader_source() const { return shader_source_; }
     std::string error() const;
     bool building() const { return slice2d_.building(); }
     double last_build_seconds() const { return slice2d_.last_build_seconds(); }
@@ -39,7 +39,7 @@ private:
         GLint max_iterations = -1, bailout2 = -1, palette = -1;
     };
 
-    std::filesystem::path shader_root_;
+    ShaderFiles shader_source_;
     GlslTarget target_;
     Program slice2d_;
     Slice2dUniforms slice2d_uniforms_;

@@ -11,9 +11,11 @@ last ten years has one. If mj says otherwise, update the graphics driver.
 ### The easy way: download it
 
 1. Open the repository on GitHub, then **Releases** on the right-hand side.
-2. Download `mj-windows-x64.zip` from the newest release.
-3. Right-click the zip, choose **Extract All…**, and open the extracted folder.
-4. Double-click `mj.exe`.
+2. Download `mj-windows-x64.exe` from the newest release. That one file is the whole program;
+   put it wherever you like.
+3. Double-click it.
+
+`mj-windows-x64.zip` holds the same program plus example views (the `states` folder).
 
 Windows may warn "Windows protected your PC", because the program is not signed by a
 company. Click **More info**, then **Run anyway**. You only have to do this once.

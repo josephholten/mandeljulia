@@ -7,6 +7,7 @@
 #include "core/state.hpp"
 
 #include <filesystem>
+#include <optional>
 #include <span>
 #include <string>
 #include <vector>
@@ -19,14 +20,33 @@ enum class GlslTarget {
     es300, // OpenGL ES 3.0 / WebGL2
 };
 
+// Where shader files are read from: a directory (editable, hot-reloaded) or the copies
+// compiled into the executable.
+class ShaderFiles {
+public:
+    static ShaderFiles directory(std::filesystem::path root) {
+        return ShaderFiles(std::move(root));
+    }
+    static ShaderFiles embedded() { return ShaderFiles({}); }
+
+    Result<std::string> read(const std::filesystem::path& file) const;
+    // The file on disk, for the file watcher; nothing when embedded.
+    std::optional<std::filesystem::path> disk_path(const std::filesystem::path& file) const;
+    // For the overlay: the directory, or "built in".
+    std::string description() const;
+
+private:
+    explicit ShaderFiles(std::filesystem::path root) : root_(std::move(root)) {}
+    std::filesystem::path root_; // empty: embedded
+};
+
 struct ShaderSource {
     std::string text;
     std::vector<std::filesystem::path> files; // index = GLSL source-string number
 };
 
-Result<ShaderSource> assemble_shader(const std::filesystem::path& root,
-                                     const std::filesystem::path& file, GlslTarget target,
-                                     std::span<const std::string> defines = {});
+Result<ShaderSource> assemble_shader(const ShaderFiles& files, const std::filesystem::path& file,
+                                     GlslTarget target, std::span<const std::string> defines = {});
 
 // Replace "<n>:<line>" / "<n>(<line>)" source-string references in a driver log by file names.
 std::string map_log_to_files(const std::string& log, const ShaderSource& source);
