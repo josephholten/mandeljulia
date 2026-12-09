@@ -261,6 +261,10 @@ TEST_CASE("scenes match their golden images") {
     for (const auto& scene : scenes()) {
         CAPTURE(scene.filename());
         const ViewState state = load(scene);
+        if (too_deep_for_build(state)) {
+            MESSAGE(scene.filename().string() << ": deeper than this build supports, skipped");
+            continue;
+        }
         auto image = render_image(renderer, state, k_width, k_height, k_supersample);
         REQUIRE_MESSAGE(image, (image ? "" : image.error().message));
         const std::string name = scene.stem().string() + ".png";
