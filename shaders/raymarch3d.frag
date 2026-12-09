@@ -46,6 +46,7 @@ uniform float u_divider_offset;  // kept: dot(p, u_divider) >= u_divider_offset
 #define MJ_FLAG_ESCAPE_NORMAL 8 // normal = escape
 #define MJ_FLAG_SMOOTH 16    // surface.smooth
 #define MJ_FLAG_DIVIDER 32   // divider.enabled
+#define MJ_FLAG_ESCAPE_PARAMETER 64 // escape_radius = parameter
 
 layout(location = 0) out vec4 frag_color;
 
@@ -55,12 +56,21 @@ bool flag(int f) {
 
 // --- The orbit -------------------------------------------------------------------------
 
+// The squared escape radius for parameter c: raymarch.bailout, or Jan's parameter-dependent
+// sqrt(4|c| + 1) + 1, beyond which every orbit of z^2 + c escapes.
+float bailout2_at(vec2 c) {
+    if (!flag(MJ_FLAG_ESCAPE_PARAMETER)) return u_bailout2;
+    float r = sqrt(4.0 * length(c) + 1.0) + 1.0;
+    return r * r;
+}
+
 // Steps until |z| first exceeds the bailout (counting from 0), or -1 if bounded for `limit`.
 int escape_step(vec4 p, int limit) {
     vec2 z = p.xy;
+    float bailout2 = bailout2_at(p.zw);
     for (int i = 0; i < limit; ++i) {
         z = cmul(z, z) + p.zw;
-        if (!(dot(z, z) <= u_bailout2)) return i; // also NaN
+        if (!(dot(z, z) <= bailout2)) return i; // also NaN
     }
     return -1;
 }
@@ -77,6 +87,7 @@ struct Orbit {
 Orbit orbit_with_derivatives(vec4 p, int steps) {
     Orbit o = Orbit(-1, p.xy, vec2(1.0, 0.0), vec2(0.0), 0);
     float one = 1.0; // the "+1" of d/dc, in the scaled units
+    float bailout2 = bailout2_at(p.zw);
     for (int i = 0; i < steps; ++i) {
         o.dz0 = 2.0 * cmul(o.z, o.dz0);
         o.dc = 2.0 * cmul(o.z, o.dc) + vec2(one, 0.0);
@@ -87,7 +98,7 @@ Orbit orbit_with_derivatives(vec4 p, int steps) {
             one *= 5.421011e-20;
             ++o.scale_exp;
         }
-        if (!(dot(o.z, o.z) <= u_bailout2)) {
+        if (!(dot(o.z, o.z) <= bailout2)) {
             o.escape = i;
             break;
         }
@@ -377,14 +388,15 @@ float smooth_orbit_value(vec4 p) {
     const int iterations = 96;
     vec2 z = p.xy;
     float magnitude_sum = 0.0;
+    float bailout2 = bailout2_at(p.zw);
     for (int i = 0; i < iterations; ++i) {
         z = cmul(z, z) + p.zw;
         float r2 = max(dot(z, z), 1e-12);
-        if (!(r2 <= u_bailout2)) {
+        if (!(r2 <= bailout2)) {
             float smooth_i = float(i) + 1.0 - log(max(log(sqrt(r2)), 1e-5)) / log(2.0);
             return max(smooth_i, 0.0) + 0.075 * magnitude_sum;
         }
-        magnitude_sum += min(r2 / u_bailout2, 1.0);
+        magnitude_sum += min(r2 / bailout2, 1.0);
     }
     return magnitude_sum / float(iterations) * 12.0;
 }

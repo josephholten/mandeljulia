@@ -133,9 +133,27 @@ Vec4 Orbit::gradient_direction() const {
     return (1.0 / std::sqrt(g2)) * g;
 }
 
+namespace {
+
+// The squared escape radius at p (raymarch.escape_radius; see raymarch3d.frag).
+double bailout2_at(const Raymarch& r, const Vec4& p) {
+    if (r.escape_radius == EscapeRadius::fixed) return r.bailout * r.bailout;
+    const double radius = std::sqrt(4.0 * std::hypot(p[2], p[3]) + 1.0) + 1.0;
+    return radius * radius;
+}
+
+int escape_step_at(const Raymarch& r, const Vec4& p, int limit) {
+    return escape_step(p, limit, bailout2_at(r, p));
+}
+
+Orbit orbit_at(const Raymarch& r, const Vec4& p, int steps) {
+    return orbit_with_derivatives(p, steps, bailout2_at(r, p));
+}
+
+} // namespace
+
 RayHit march(const ViewState& state, const Ray& ray) {
     const Raymarch& r = state.raymarch;
-    const double bailout2 = r.bailout * r.bailout;
     const int iterations = state.max_iterations;
     const bool use_distance = r.march == MarchStep::distance;
 
@@ -154,11 +172,11 @@ RayHit march(const ViewState& state, const Ray& ray) {
         int escape;
         double estimate = 0.0;
         if (use_distance) {
-            orbit = orbit_with_derivatives(p, iterations, bailout2);
+            orbit = orbit_at(r, p, iterations);
             escape = orbit.escape;
             estimate = orbit.distance();
         } else {
-            escape = escape_step(p, iterations, bailout2);
+            escape = escape_step_at(r, p, iterations);
         }
         const bool distance_hit =
             use_distance && estimate > 0.0 && estimate <= std::max(r.step, 1e-5);
@@ -177,7 +195,7 @@ RayHit march(const ViewState& state, const Ray& ray) {
                          std::max(1e-7, std::min(0.35, std::max(r.step, 0.1 * r.max_distance))));
         if (r.mid_guard && step_size > std::max(0.02, 4.0 * r.step)) {
             const double t_mid = t + 0.5 * step_size;
-            if (escape_step(ray.origin + t_mid * ray.direction, iterations, bailout2) < 0) {
+            if (escape_step_at(r, ray.origin + t_mid * ray.direction, iterations) < 0) {
                 result.hit = true;
                 result.t = t_mid;
                 t_outside = t;
@@ -198,7 +216,7 @@ RayHit march(const ViewState& state, const Ray& ray) {
         for (int i = 0; i < k_bisection_steps && inside - outside > 0.5 * ray.pixel_angle * inside;
              ++i) {
             const double middle = 0.5 * (inside + outside);
-            if (escape_step(ray.origin + middle * ray.direction, iterations, bailout2) < 0)
+            if (escape_step_at(r, ray.origin + middle * ray.direction, iterations) < 0)
                 inside = middle;
             else
                 outside = middle;
@@ -212,11 +230,10 @@ RayHit march(const ViewState& state, const Ray& ray) {
         normal = hit_orbit.gradient_direction(); // DE hit: the march's own orbit
     } else if (r.normal == SurfaceNormal::escape && t_outside >= 0.0) {
         normal =
-            orbit_with_derivatives(ray.origin + t_outside * ray.direction, iterations, bailout2)
-                .gradient_direction();
+            orbit_at(r, ray.origin + t_outside * ray.direction, iterations).gradient_direction();
     } else {
         const int limit = std::max(1, std::min(iterations, r.shading_iterations));
-        normal = orbit_with_derivatives(result.point, limit, bailout2).gradient_direction();
+        normal = orbit_at(r, result.point, limit).gradient_direction();
     }
     // Degenerate gradient: face the camera rather than leave the normal undefined.
     result.normal = dot(normal, normal) > 0.0 ? normal : -1.0 * ray.direction;
@@ -226,7 +243,6 @@ RayHit march(const ViewState& state, const Ray& ray) {
 double shadow_visibility(const ViewState& state, const Vec4& point, const Vec4& normal) {
     constexpr double k_shadowed = 0.2;
     const Raymarch& r = state.raymarch;
-    const double bailout2 = r.bailout * r.bailout;
     const Vec4 to_light = state.light.position - point;
     const double light_distance = std::sqrt(dot(to_light, to_light));
     if (light_distance < 1e-5) return 1.0;
@@ -243,13 +259,13 @@ double shadow_visibility(const ViewState& state, const Vec4& point, const Vec4& 
     for (int i = 0; i < steps && travel < length - r.shadow_bias; ++i) {
         const Vec4 q = origin + travel * direction;
         if (use_distance) {
-            const Orbit orbit = orbit_with_derivatives(q, limit, bailout2);
+            const Orbit orbit = orbit_at(r, q, limit);
             const double estimate = orbit.distance();
             if (orbit.escape < 0 || estimate <= std::max(0.001, 0.5 * r.shadow_bias))
                 return k_shadowed;
             travel += std::min(std::clamp(0.35 * estimate, 0.00025, 0.25), length - travel);
         } else {
-            const int escape = escape_step(q, limit, bailout2);
+            const int escape = escape_step_at(r, q, limit);
             if (escape < 0) return k_shadowed;
             travel += std::max(base_step, std::min(0.12, 3.0 / (escape + 75.0)));
         }

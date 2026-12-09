@@ -64,7 +64,7 @@ constexpr double k_resting_frame_seconds = 0.25;
 constexpr double k_min_resolution = 0.2;
 constexpr const char* k_default_state_file = "state.json";
 #ifdef __EMSCRIPTEN__
-constexpr const char* k_web_start_state = "states/jan_look.json";
+constexpr const char* k_web_start_state = "states/jan_distance.json";
 #endif
 
 struct App {

@@ -99,6 +99,7 @@ default is always Jan's behaviour. Measured comparisons with images: [docs/flags
 
 | Flag | Jan (default) | Alternative | Expected effect |
 |---|---|---|---|
+| `raymarch.escape_radius` | `fixed`: \|z\| > `raymarch.bailout` (2) | `parameter`: \|z\| > √(4\|c\| + 1) + 1, Jan's "parameter-dependent" escape threshold | An escape bound for z² + c either way; the larger radius away from c = 0 changes escape counts, smooth colouring and the distance estimate, which gets smoother. The web build starts with it and `march: distance` (`states/jan_distance.json`) |
 | `raymarch.march` | `escape_count`: step = max(h, 1/(n + 75)) | `distance`: min(0.9 · DE, cap) and a hit at DE ≤ h | Measured 2–3× faster, a tenth of the steps; draws the DE ≤ h neighbourhood, so thin filaments show and look fatter. Candidate for the preview while moving |
 | `raymarch.refine` | `none`: the hit is the first bounded sample | `bisect`: bisection to half a pixel between the last escaping and the first bounded sample | Measured: +25–80% (inside tests run all iterations), little visible gain with `normal: escape` |
 | `raymarch.normal` | `shading_limit`: ∇\|z_N\| at the hit, N = min(iterations, 160) | `escape`: ∇\|z_n\| at the last escaping sample, n its escape count | Jan's hit is *inside*; for points in an attracting basin ∇\|z_N\| has no geometric meaning, and its sign depends on where z_N sits on the cycle. Measured: `escape` removes the dark blotches at no cost; recommended default |

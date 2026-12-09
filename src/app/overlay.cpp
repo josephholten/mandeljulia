@@ -81,7 +81,18 @@ bool combo(const char* label, E& value, const std::string_view (&names)[N]) {
 
 // Jan's surface colouring and camera pipeline (3D only).
 bool edit_look(ViewState& state) {
-    bool edited = combo("palette", state.surface.palette, k_surface_palette_names);
+    // Jan's "adaptive orbit distance estimation" and its hit threshold, and his escape threshold.
+    bool edited = combo("march", state.raymarch.march, k_march_step_names);
+    if (state.raymarch.march == MarchStep::distance) {
+        float threshold = static_cast<float>(state.raymarch.step);
+        if (ImGui::SliderFloat("DE threshold", &threshold, 1e-4f, 0.05f, "%.4f",
+                               ImGuiSliderFlags_Logarithmic)) {
+            state.raymarch.step = threshold;
+            edited = true;
+        }
+    }
+    edited |= combo("escape radius", state.raymarch.escape_radius, k_escape_radius_names);
+    edited |= combo("palette", state.surface.palette, k_surface_palette_names);
     edited |= ImGui::Checkbox("smooth colouring", &state.surface.smooth);
     float exposure = static_cast<float>(state.camera.exposure);
     if (ImGui::SliderFloat("exposure EV", &exposure, -3.0f, 3.0f, "%.2f")) {
@@ -94,7 +105,8 @@ bool edit_look(ViewState& state) {
     edited |= ImGui::Checkbox("depth of field", &state.lens.depth_of_field);
     if (state.lens.depth_of_field) {
         float focus = static_cast<float>(state.lens.focus_distance);
-        if (ImGui::SliderFloat("focus", &focus, 0.1f, 20.0f, "%.2f", ImGuiSliderFlags_Logarithmic)) {
+        if (ImGui::SliderFloat("focus", &focus, 0.1f, 20.0f, "%.2f",
+                               ImGuiSliderFlags_Logarithmic)) {
             state.lens.focus_distance = focus;
             edited = true;
         }

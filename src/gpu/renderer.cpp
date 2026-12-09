@@ -11,33 +11,33 @@ namespace mj {
 namespace {
 
 constexpr const char* k_uniform_names[] = {
-    "u_origin",        "u_eye",
-    "u_axes",          "u_scale",
-    "u_resolution",    "u_max_iterations",
-    "u_bailout2",      "u_palette",
-    "u_tan_half_fov",  "u_max_distance",
-    "u_bound_radius",  "u_max_steps",
-    "u_step",          "u_shading_iterations",
-    "u_shadow_steps",  "u_shadow_bias",
-    "u_detail_scale",  "u_surface_glow",
-    "u_flags",         "u_light",
-    "u_light_radius",  "u_scale_exp",
-    "u_offset",        "u_orbit",
-    "u_orbit_shift",   "u_orbit_layout",
-    "u_palette_style", "u_color_mode",
-    "u_smooth_scale",  "u_mono_color",
-    "u_palette_point", "u_exposure",
-    "u_contrast",      "u_saturation",
-    "u_tone_mapping",  "u_vignette",
-    "u_jitter",        "u_image",
-    "u_material",      "u_material_params",
-    "u_bounces",       "u_floor_mode",
-    "u_floor_params",  "u_floor_color",
-    "u_divider",       "u_divider_offset",
-    "u_projection",    "u_morph",
-    "u_distortion",    "u_aperture",
+    "u_origin",         "u_eye",
+    "u_axes",           "u_scale",
+    "u_resolution",     "u_max_iterations",
+    "u_bailout2",       "u_palette",
+    "u_tan_half_fov",   "u_max_distance",
+    "u_bound_radius",   "u_max_steps",
+    "u_step",           "u_shading_iterations",
+    "u_shadow_steps",   "u_shadow_bias",
+    "u_detail_scale",   "u_surface_glow",
+    "u_flags",          "u_light",
+    "u_light_radius",   "u_scale_exp",
+    "u_offset",         "u_orbit",
+    "u_orbit_shift",    "u_orbit_layout",
+    "u_palette_style",  "u_color_mode",
+    "u_smooth_scale",   "u_mono_color",
+    "u_palette_point",  "u_exposure",
+    "u_contrast",       "u_saturation",
+    "u_tone_mapping",   "u_vignette",
+    "u_jitter",         "u_image",
+    "u_material",       "u_material_params",
+    "u_bounces",        "u_floor_mode",
+    "u_floor_params",   "u_floor_color",
+    "u_divider",        "u_divider_offset",
+    "u_projection",     "u_morph",
+    "u_distortion",     "u_aperture",
     "u_focus_distance", "u_lens",
-    "u_chromatic",     "u_unblocked",
+    "u_chromatic",      "u_unblocked",
     "u_ghost_palette",
 };
 static_assert(std::size(k_uniform_names) == Renderer::uniform_count);
@@ -48,7 +48,8 @@ constexpr double k_band_steps = 4e9;
 
 // Bits of u_flags in raymarch3d.frag.
 constexpr int k_flag_distance = 1, k_flag_bisect = 2, k_flag_mid_guard = 4,
-              k_flag_escape_normal = 8, k_flag_smooth = 16, k_flag_divider = 32;
+              k_flag_escape_normal = 8, k_flag_smooth = 16, k_flag_divider = 32,
+              k_flag_escape_parameter = 64;
 
 // Pixels per GPU submission at most for a 3D view, counting each traced ray of a pixel:
 // ~0.1 s on a Radeon 780M for Jan's default view.
@@ -68,9 +69,9 @@ bool smooth_colouring(const ViewState& state) {
 // Jan's lens needs a raymarch3d_lens program.
 bool needs_lens(const ViewState& state) {
     const Lens& l = state.lens;
-    return state.slice_dim == 3 && (l.projection != Projection::perspective ||
-                                    l.distortion != 0.0 || l.depth_of_field ||
-                                    l.chromatic_aberration > 0.0);
+    return state.slice_dim == 3 &&
+           (l.projection != Projection::perspective || l.distortion != 0.0 || l.depth_of_field ||
+            l.chromatic_aberration > 0.0);
 }
 
 // The 3D program for `state`: k_programs index.
@@ -268,8 +269,8 @@ void Renderer::draw(const ViewState& state, int width, int height, DrawOptions o
     glUniform2f(loc[u_palette], to_float(state.palette.frequency), to_float(state.palette.phase));
 
     const int lens_samples = !state.lens.depth_of_field ? 1
-                             : options.lens_count > 0  ? options.lens_count
-                                                       : state.lens.samples;
+                             : options.lens_count > 0   ? options.lens_count
+                                                        : state.lens.samples;
     if (state.slice_dim == 3) {
         const Raymarch& r = state.raymarch;
         const double tan_half_fov = std::tan(0.5 * r.fov * std::numbers::pi / 180.0);
@@ -291,7 +292,8 @@ void Renderer::draw(const ViewState& state, int width, int height, DrawOptions o
                         (r.mid_guard ? k_flag_mid_guard : 0) |
                         (r.normal == SurfaceNormal::escape ? k_flag_escape_normal : 0) |
                         (smooth_colouring(state) ? k_flag_smooth : 0) |
-                        (state.divider.enabled ? k_flag_divider : 0));
+                        (state.divider.enabled ? k_flag_divider : 0) |
+                        (r.escape_radius == EscapeRadius::parameter ? k_flag_escape_parameter : 0));
         {
             // The kept side as dot(p, n) >= offset, n a unit normal towards it (Jan: a
             // degenerate normal means +y).
@@ -329,9 +331,9 @@ void Renderer::draw(const ViewState& state, int width, int height, DrawOptions o
         // A lens radius of aperture * F * tan(fov / 2) / 2 blurs a point at distance d into a
         // circle of aperture * |d - F| / d * height / 4 pixels: Jan's blur radius.
         glUniform1f(loc[u_aperture],
-                    lens.depth_of_field ? to_float(0.5 * lens.aperture * lens.focus_distance *
-                                                   tan_half_fov)
-                                        : 0.0f);
+                    lens.depth_of_field
+                        ? to_float(0.5 * lens.aperture * lens.focus_distance * tan_half_fov)
+                        : 0.0f);
         glUniform1f(loc[u_focus_distance], to_float(lens.focus_distance));
         const Material& m = state.material;
         glUniform1i(loc[u_material], static_cast<int>(m.mode));
@@ -364,11 +366,11 @@ void Renderer::draw(const ViewState& state, int width, int height, DrawOptions o
     // Drivers reset the GPU when one submission runs for more than a second or two
     // (amdgpu: 2 s), which a deep 2D view with many iterations can take at 4K. So the
     // worst case is split into bands of rows, each flushed as a submission of its own.
-    const double worst = state.slice_dim == 2
-                             ? static_cast<double>(state.max_iterations) * width * height / k_band_steps
-                             : rays_per_pixel(state) * width * height / k_band_rays;
-    const int bands =
-        std::clamp(static_cast<int>(std::ceil(worst)), 1, std::max(1, height / 16));
+    const double worst =
+        state.slice_dim == 2
+            ? static_cast<double>(state.max_iterations) * width * height / k_band_steps
+            : rays_per_pixel(state) * width * height / k_band_rays;
+    const int bands = std::clamp(static_cast<int>(std::ceil(worst)), 1, std::max(1, height / 16));
     auto draw_bands = [&] {
         if (bands == 1) {
             glDrawArrays(GL_TRIANGLES, 0, 3);

@@ -70,6 +70,11 @@ enum class SurfaceNormal {
     escape,        // gradient of |z_n| at the last escaping sample, n = its escape count
 };
 
+enum class EscapeRadius {
+    fixed,     // Jan's default: |z| > bailout
+    parameter, // Jan's "parameter-dependent": |z| > sqrt(4|c| + 1) + 1, an escape bound
+};
+
 struct Raymarch {
     double fov = 60.0;         // vertical field of view, degrees
     double max_distance = 8.0; // ray length from the eye
@@ -87,6 +92,7 @@ struct Raymarch {
     HitRefine refine = HitRefine::none;
     bool mid_guard = true; // Jan: test the midpoint of long steps
     SurfaceNormal normal = SurfaceNormal::shading_limit;
+    EscapeRadius escape_radius = EscapeRadius::fixed;
 
     bool operator==(const Raymarch&) const = default;
 };
@@ -146,11 +152,11 @@ enum class MaterialMode { standard, metallic, dielectric, glass, mirror };
 
 struct Material {
     MaterialMode mode = MaterialMode::standard;
-    double roughness = 0.18;   // 0 sharp highlight and environment, 1 broad
-    double ior = 1.46;         // Fresnel f0 = ((ior - 1) / (ior + 1))^2; glass refraction
-    double reflection = 1.7;   // reflection strength, 0..3 (Jan's METALLIC_REFLECTION_STRENGTH)
+    double roughness = 0.18;    // 0 sharp highlight and environment, 1 broad
+    double ior = 1.46;          // Fresnel f0 = ((ior - 1) / (ior + 1))^2; glass refraction
+    double reflection = 1.7;    // reflection strength, 0..3 (Jan's METALLIC_REFLECTION_STRENGTH)
     double transmission = 0.78; // glass: less absorption, less reflection inside
-    int bounces = 3;           // reflected rays traced after the primary hit (0: environment)
+    int bounces = 3;            // reflected rays traced after the primary hit (0: environment)
 
     bool operator==(const Material&) const = default;
 };
@@ -188,16 +194,24 @@ struct Divider {
 // disk meet on the focus plane), `samples` per pixel in mjrender and F12, one more per frame
 // while the viewer accumulates. The disk is sized so that the blur circle has Jan's radius,
 // aperture * |d - F| / d * height / 4 pixels at distance d.
-enum class Projection { perspective, orthographic, isometric, oblique, curvilinear, reverse, morph };
+enum class Projection {
+    perspective,
+    orthographic,
+    isometric,
+    oblique,
+    curvilinear,
+    reverse,
+    morph
+};
 
 struct Lens {
     Projection projection = Projection::perspective;
-    double morph = 0.0;          // morph: 0 perspective, 1 parallel, 2 reverse
-    double distortion = 0.0;     // < 0 barrel, > 0 pincushion (Jan: -0.25..0.25)
+    double morph = 0.0;      // morph: 0 perspective, 1 parallel, 2 reverse
+    double distortion = 0.0; // < 0 barrel, > 0 pincushion (Jan: -0.25..0.25)
     bool depth_of_field = false;
-    double focus_distance = 3.0; // from the eye along the view axis
-    double aperture = 0.07;      // blur strength (Jan's aperture radius)
-    int samples = 4;             // lens samples per pixel (offscreen renders)
+    double focus_distance = 3.0;       // from the eye along the view axis
+    double aperture = 0.07;            // blur strength (Jan's aperture radius)
+    int samples = 4;                   // lens samples per pixel (offscreen renders)
     double chromatic_aberration = 0.0; // red/blue shift, a fraction of the image height
                                        // (Jan: 0..0.006)
 

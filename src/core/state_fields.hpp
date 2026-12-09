@@ -36,6 +36,7 @@ inline constexpr std::string_view k_precision_names[] = {"auto", "float", "pertu
 inline constexpr std::string_view k_march_step_names[] = {"escape_count", "distance"};
 inline constexpr std::string_view k_hit_refine_names[] = {"none", "bisect"};
 inline constexpr std::string_view k_surface_normal_names[] = {"shading_limit", "escape"};
+inline constexpr std::string_view k_escape_radius_names[] = {"fixed", "parameter"};
 inline constexpr std::string_view k_surface_palette_names[] = {
     "classic", "electric", "fire",   "ocean",          "prismatic",
     "ice",     "icebox",   "normal", "point_distance", "travel_distance"};
@@ -44,7 +45,7 @@ inline constexpr std::string_view k_ghost_palette_names[] = {"neon",   "fire",  
                                                              "aurora", "monochrome", "ice"};
 inline constexpr std::string_view k_tone_mapping_names[] = {"off", "reinhard", "aces"};
 inline constexpr std::string_view k_material_mode_names[] = {"standard", "metallic", "dielectric",
-                                                            "glass", "mirror"};
+                                                             "glass", "mirror"};
 inline constexpr std::string_view k_floor_mode_names[] = {"standard", "metallic", "mirror"};
 inline constexpr std::string_view k_projection_names[] = {
     "perspective", "orthographic", "isometric", "oblique", "curvilinear", "reverse", "morph"};
@@ -80,6 +81,7 @@ template <class V, same_or_const<Raymarch> Self> void describe(V& v, Self& r) {
     v.enumeration("refine", r.refine, k_hit_refine_names);
     v.boolean("mid_guard", r.mid_guard);
     v.enumeration("normal", r.normal, k_surface_normal_names);
+    v.enumeration("escape_radius", r.escape_radius, k_escape_radius_names);
 }
 
 template <class V, same_or_const<Surface> Self> void describe(V& v, Self& s) {

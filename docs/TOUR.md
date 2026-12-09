@@ -335,7 +335,19 @@ key light.
 ![](images/tour/jan_look.jpg)
 
 [`jan_look.json`](tour/jan_look.json): his reference look, smooth colouring and half a stop of
-exposure (`surface.smooth`, `camera.exposure`). The web version opens here.
+exposure (`surface.smooth`, `camera.exposure`).
+
+![](images/tour/distance_estimation.jpg)
+
+[`distance_estimation.json`](tour/distance_estimation.json): the same view with Jan's
+distance estimation (`raymarch.march: distance`) and his parameter-dependent escape radius
+(`raymarch.escape_radius: parameter`, |z| > √(4|c| + 1) + 1). The default march stops at
+the first sample whose orbit stays bounded for all iterations, which wraps the set in a
+smooth hull. The distance march instead steps by the distance estimate and takes everything
+within the threshold (`raymarch.step`) of the set as surface. That shows the fibres the
+hull hides, the Julia sets breaking up as c leaves M, and it renders faster. The radius
+that grows with |c| makes the estimate smoother where |c| is large. The web version opens
+here.
 
 | | |
 |---|---|

@@ -164,6 +164,7 @@ look:
 ```sh
 ./build/release/mjrender --set surface.smooth=true --set camera.exposure=0.5 states/jan_default.json
 ./build/release/mjrender --set surface.palette=ice --set camera.tone_mapping=aces states/jan_default.json
+./build/release/mjrender --set raymarch.march=distance --set raymarch.escape_radius=parameter states/jan_look.json
 ```
 
 and his materials, floor, cutaway, lens and ghost mode:
