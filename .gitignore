@@ -1,0 +1,8 @@
+.venv/
+__pycache__/
+reference/preview/
+_temporary_tiles/
+Saved_Settings/
+Screenshots/
+reference/images/
+reference/contact_sheet.jpg
