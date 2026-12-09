@@ -71,6 +71,7 @@ TEST_CASE("shader escape values agree with the CPU oracle") {
     for (const auto& scene : scenes()) {
         CAPTURE(scene.filename());
         ViewState state = load(scene);
+        if (state.slice_dim != 2) continue;
         // Zoomed views test fp32 precision, not the formula: the GPU's sample points are off
         // by ~1e-7 absolute, which chaotic orbits near the boundary amplify into different
         // escapes (the deep-zoom problem). The golden images cover those views.
@@ -115,6 +116,61 @@ TEST_CASE("shader escape values agree with the CPU oracle") {
         CHECK(iteration_mismatch / pixels < 0.02);
         CHECK(percentile(0.5) < 1e-3);
         CHECK(percentile(0.95) < 0.02);
+    }
+}
+
+TEST_CASE("raymarch values agree with the CPU oracle") {
+    Renderer renderer(shaders(), context().target(), RenderOutput::values);
+    constexpr int w = 96, h = 60;
+    for (const auto& scene : scenes()) {
+        CAPTURE(scene.filename());
+        const ViewState state = load(scene);
+        if (state.slice_dim != 3) continue;
+        auto values = render_values(renderer, state, w, h);
+        REQUIRE_MESSAGE(values, (values ? "" : values.error().message));
+
+        // As in 2D, fp32 decides some samples near the boundary differently. A different
+        // escape count changes the next step length, so the march then usually hits one step
+        // (~0.01) earlier or later, with a different normal there; rays grazing thin
+        // filaments can end up far apart. Formula bugs break agreement on most rays.
+        int hit_mismatch = 0, hits = 0, t_off = 0, t_far_off = 0, diffuse_off = 0,
+            visibility_off = 0;
+        for (int y = 0; y < h; ++y)
+            for (int x = 0; x < w; ++x) {
+                const float* gpu = &(*values)[4 * (static_cast<size_t>(y) * w + x)];
+                const Ray ray = camera_ray(state, w, h, x, y);
+                const RayHit cpu = march(state, ray);
+                if ((gpu[0] >= 0.0f) != cpu.hit) {
+                    ++hit_mismatch;
+                    continue;
+                }
+                if (!cpu.hit) continue;
+                ++hits;
+                if (std::abs(gpu[0] - cpu.t) > 1e-3) {
+                    ++t_off;
+                    t_far_off += std::abs(gpu[0] - cpu.t) > 0.05;
+                    continue;
+                }
+                const Vec4 to_light = state.light.position - cpu.point;
+                const double diffuse = std::max(
+                    dot(cpu.normal, (1.0 / std::sqrt(dot(to_light, to_light))) * to_light), 0.0);
+                const double visibility = state.raymarch.shadows && diffuse > 0.0
+                                              ? shadow_visibility(state, cpu.point, cpu.normal)
+                                              : 1.0;
+                diffuse_off += std::abs(gpu[1] - diffuse) > 0.05;
+                visibility_off += std::abs(gpu[2] - visibility) > 0.01;
+            }
+        const double pixels = w * h;
+        MESSAGE(scene.filename().string()
+                << ": " << hits << " hits; hit differs " << hit_mismatch << ", t differs " << t_off
+                << " (by more than 0.05: " << t_far_off << ")"
+                << ", diffuse differs " << diffuse_off << ", shadow differs " << visibility_off);
+        REQUIRE(hits > pixels / 10);
+        CHECK(hit_mismatch / pixels < 0.02);
+        CHECK(t_off / double(hits) < 0.25);
+        CHECK(t_far_off / double(hits) < 0.04);
+        CHECK(diffuse_off / double(hits) < 0.05);
+        CHECK(visibility_off / double(hits) < 0.05);
     }
 }
 

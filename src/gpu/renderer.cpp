@@ -2,12 +2,49 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cmath>
+#include <limits>
+#include <numbers>
 #include <thread>
 
 namespace mj {
+namespace {
+
+constexpr const char* k_uniform_names[] = {
+    "u_origin",       "u_eye",
+    "u_axes",         "u_scale",
+    "u_resolution",   "u_max_iterations",
+    "u_bailout2",     "u_palette",
+    "u_tan_half_fov", "u_max_distance",
+    "u_bound_radius", "u_max_steps",
+    "u_step",         "u_shading_iterations",
+    "u_shadow_steps", "u_shadow_bias",
+    "u_detail_scale", "u_surface_glow",
+    "u_flags",        "u_light",
+    "u_light_radius",
+};
+static_assert(std::size(k_uniform_names) == Renderer::uniform_count);
+
+// Bits of u_flags in raymarch3d.frag.
+constexpr int k_flag_distance = 1, k_flag_bisect = 2, k_flag_mid_guard = 4,
+              k_flag_escape_normal = 8;
+
+float to_float(double x) {
+    // Squared bailouts may exceed the float range; keep them finite.
+    return static_cast<float>(std::clamp(x, -double(std::numeric_limits<float>::max()),
+                                         double(std::numeric_limits<float>::max())));
+}
+
+void uniform(GLint location, const Vec4& v) {
+    glUniform4f(location, to_float(v[0]), to_float(v[1]), to_float(v[2]), to_float(v[3]));
+}
+
+} // namespace
 
 Renderer::Renderer(ShaderFiles shader_files, GlslTarget target, RenderOutput output)
     : shader_source_(std::move(shader_files)), target_(target), output_(output) {
+    std::ranges::fill(&locations_[0][0], &locations_[0][0] + std::size(locations_) * uniform_count,
+                      -1);
     enable_parallel_shader_compile();
     glGenVertexArrays(1, &empty_vao_); // core profile: drawing needs a bound VAO
     reload_shaders();
@@ -20,32 +57,33 @@ Renderer::~Renderer() {
 void Renderer::reload_shaders() {
     std::vector<std::string> defines;
     if (output_ == RenderOutput::values) defines.push_back("MJ_OUTPUT_VALUES 1");
-    auto vertex = assemble_shader(shader_source_, "fullscreen.vert", target_);
-    auto fragment = assemble_shader(shader_source_, "slice2d.frag", target_, defines);
-    if (!vertex || !fragment) {
-        assemble_error_ = !vertex ? vertex.error().message : fragment.error().message;
-        return;
+    std::vector<ShaderSource> sources;
+    for (const ProgramSpec& spec : k_programs) {
+        auto vertex = assemble_shader(shader_source_, spec.vertex, target_);
+        auto fragment = assemble_shader(shader_source_, spec.fragment, target_, defines);
+        if (!vertex || !fragment) {
+            assemble_error_ = !vertex ? vertex.error().message : fragment.error().message;
+            return;
+        }
+        sources.push_back(std::move(*vertex));
+        sources.push_back(std::move(*fragment));
     }
     assemble_error_.clear();
     shader_files_.clear();
-    for (const ShaderSource* source : {&*vertex, &*fragment})
-        for (const auto& file : source->files)
+    for (const ShaderSource& source : sources)
+        for (const auto& file : source.files)
             if (std::ranges::find(shader_files_, file) == shader_files_.end())
                 shader_files_.push_back(file);
-    slice2d_.build(std::move(*vertex), std::move(*fragment));
+    for (int i = 0; i < k_program_count; ++i)
+        programs_[i].build(std::move(sources[2 * i]), std::move(sources[2 * i + 1]));
 }
 
 void Renderer::poll() {
-    if (!slice2d_.poll()) return;
-    const GLuint program = slice2d_.id();
-    Slice2dUniforms& u = slice2d_uniforms_;
-    u.origin = glGetUniformLocation(program, "u_origin");
-    u.axes = glGetUniformLocation(program, "u_axes");
-    u.scale = glGetUniformLocation(program, "u_scale");
-    u.resolution = glGetUniformLocation(program, "u_resolution");
-    u.max_iterations = glGetUniformLocation(program, "u_max_iterations");
-    u.bailout2 = glGetUniformLocation(program, "u_bailout2");
-    u.palette = glGetUniformLocation(program, "u_palette");
+    for (int i = 0; i < k_program_count; ++i) {
+        if (!programs_[i].poll()) continue;
+        for (int u = 0; u < uniform_count; ++u)
+            locations_[i][u] = glGetUniformLocation(programs_[i].id(), k_uniform_names[u]);
+    }
 }
 
 std::string Renderer::wait_for_shaders() {
@@ -56,15 +94,33 @@ std::string Renderer::wait_for_shaders() {
     return error();
 }
 
+bool Renderer::building() const {
+    return std::ranges::any_of(programs_, &Program::building);
+}
+
+double Renderer::last_build_seconds() const {
+    double seconds = 0.0;
+    for (const Program& program : programs_)
+        seconds = std::max(seconds, program.last_build_seconds());
+    return seconds;
+}
+
 std::string Renderer::error() const {
-    return assemble_error_.empty() ? slice2d_.error() : assemble_error_;
+    if (!assemble_error_.empty()) return assemble_error_;
+    std::string errors;
+    for (const Program& program : programs_)
+        if (!program.error().empty()) errors += (errors.empty() ? "" : "\n") + program.error();
+    return errors;
 }
 
 void Renderer::draw(const ViewState& state, int width, int height) {
     glViewport(0, 0, width, height);
     glClearColor(0.0f, 0.0f, 0.0f, 1.0f);
     glClear(GL_COLOR_BUFFER_BIT);
-    if (!slice2d_.id()) return;
+    const int index = state.slice_dim == 3 ? 1 : 0;
+    const Program& program = programs_[index];
+    if (!program.id()) return;
+    const GLint* loc = locations_[index];
 
     const Frame& f = state.frame;
     float axes[16];
@@ -72,18 +128,40 @@ void Renderer::draw(const ViewState& state, int width, int height) {
         for (int row = 0; row < 4; ++row)
             axes[4 * col + row] = static_cast<float>(f.axes[col][row]);
 
-    const Slice2dUniforms& u = slice2d_uniforms_;
-    glUseProgram(slice2d_.id());
+    glUseProgram(program.id());
     // TODO(deep zoom): fp32 absolute coordinates; switch to origin-relative deltas.
-    glUniform4f(u.origin, static_cast<float>(f.origin[0]), static_cast<float>(f.origin[1]),
-                static_cast<float>(f.origin[2]), static_cast<float>(f.origin[3]));
-    glUniformMatrix4fv(u.axes, 1, GL_FALSE, axes);
-    glUniform1f(u.scale, static_cast<float>(f.scale));
-    glUniform2f(u.resolution, static_cast<float>(width), static_cast<float>(height));
-    glUniform1i(u.max_iterations, state.max_iterations);
-    glUniform1f(u.bailout2, static_cast<float>(state.bailout * state.bailout));
-    glUniform2f(u.palette, static_cast<float>(state.palette.frequency),
-                static_cast<float>(state.palette.phase));
+    uniform(loc[u_origin], f.origin);
+    glUniformMatrix4fv(loc[u_axes], 1, GL_FALSE, axes);
+    glUniform1f(loc[u_scale], to_float(f.scale));
+    glUniform2f(loc[u_resolution], static_cast<float>(width), static_cast<float>(height));
+    glUniform1i(loc[u_max_iterations], state.max_iterations);
+    glUniform2f(loc[u_palette], to_float(state.palette.frequency), to_float(state.palette.phase));
+
+    if (state.slice_dim == 3) {
+        const Raymarch& r = state.raymarch;
+        const double tan_half_fov = std::tan(0.5 * r.fov * std::numbers::pi / 180.0);
+        uniform(loc[u_eye], f.origin + (-f.scale / tan_half_fov) * f.axes[2]);
+        glUniform1f(loc[u_tan_half_fov], to_float(tan_half_fov));
+        glUniform1f(loc[u_bailout2], to_float(r.bailout * r.bailout));
+        glUniform1f(loc[u_max_distance], to_float(r.max_distance));
+        glUniform1f(loc[u_bound_radius], to_float(r.bound_radius));
+        glUniform1i(loc[u_max_steps], r.max_steps);
+        glUniform1f(loc[u_step], to_float(r.step));
+        glUniform1i(loc[u_shading_iterations], r.shading_iterations);
+        glUniform1i(loc[u_shadow_steps], r.shadows ? r.shadow_steps : 0);
+        glUniform1f(loc[u_shadow_bias], to_float(r.shadow_bias));
+        glUniform1f(loc[u_detail_scale], to_float(r.detail_scale));
+        glUniform1f(loc[u_surface_glow], to_float(r.surface_glow));
+        glUniform1i(loc[u_flags],
+                    (r.march == MarchStep::distance ? k_flag_distance : 0) |
+                        (r.refine == HitRefine::bisect ? k_flag_bisect : 0) |
+                        (r.mid_guard ? k_flag_mid_guard : 0) |
+                        (r.normal == SurfaceNormal::escape ? k_flag_escape_normal : 0));
+        uniform(loc[u_light], state.light.position);
+        glUniform1f(loc[u_light_radius], to_float(state.light.radius));
+    } else {
+        glUniform1f(loc[u_bailout2], to_float(state.bailout * state.bailout));
+    }
     glBindVertexArray(empty_vao_);
     glDrawArrays(GL_TRIANGLES, 0, 3);
 }

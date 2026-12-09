@@ -10,6 +10,7 @@
 //   coordinates(name, Vec4&)                four decimal strings
 //   columns(name, Mat4&)                    four columns of four numbers
 //   integer(name, int&, int min, int max)
+//   boolean(name, bool&)
 //   enumeration(name, E&, names)            string; names[i] is the name of value i
 //   object(name, T&)                        nested struct, described by describe(visitor, T&)
 // `Self` may be const-qualified, so one description serves readers and writers.
@@ -29,6 +30,9 @@ struct Bounds {
 };
 
 inline constexpr std::string_view k_formula_names[] = {"complex_pair"};
+inline constexpr std::string_view k_march_step_names[] = {"escape_count", "distance"};
+inline constexpr std::string_view k_hit_refine_names[] = {"none", "bisect"};
+inline constexpr std::string_view k_surface_normal_names[] = {"shading_limit", "escape"};
 
 template <class Self, class T>
 concept same_or_const = std::same_as<std::remove_const_t<Self>, T>;
@@ -44,6 +48,30 @@ template <class V, same_or_const<Frame> Self> void describe(V& v, Self& frame) {
     v.coordinate("scale", frame.scale, {std::numeric_limits<double>::min(), 1e6});
 }
 
+template <class V, same_or_const<Raymarch> Self> void describe(V& v, Self& r) {
+    v.number("fov", r.fov, {1.0, 179.0});
+    v.number("max_distance", r.max_distance, {1e-3, 1e6});
+    v.number("bound_radius", r.bound_radius, {1e-3, 1e6});
+    v.integer("max_steps", r.max_steps, 1, 1'000'000);
+    v.number("step", r.step, {1e-9, 10.0});
+    v.number("bailout", r.bailout, {2.0, 1e300});
+    v.integer("shading_iterations", r.shading_iterations, 1, 100'000'000);
+    v.boolean("shadows", r.shadows);
+    v.integer("shadow_steps", r.shadow_steps, 1, 100'000);
+    v.number("shadow_bias", r.shadow_bias, {0.0, 10.0});
+    v.number("detail_scale", r.detail_scale, {0.0, 1e3});
+    v.number("surface_glow", r.surface_glow, {0.0, 10.0});
+    v.enumeration("march", r.march, k_march_step_names);
+    v.enumeration("refine", r.refine, k_hit_refine_names);
+    v.boolean("mid_guard", r.mid_guard);
+    v.enumeration("normal", r.normal, k_surface_normal_names);
+}
+
+template <class V, same_or_const<Light> Self> void describe(V& v, Self& light) {
+    v.coordinates("position", light.position);
+    v.number("radius", light.radius, {0.0, 1e3});
+}
+
 template <class V, same_or_const<ViewState> Self> void describe(V& v, Self& state) {
     v.enumeration("formula", state.formula, k_formula_names);
     v.integer("slice", state.slice_dim, 2, 3);
@@ -51,6 +79,8 @@ template <class V, same_or_const<ViewState> Self> void describe(V& v, Self& stat
     v.integer("iterations", state.max_iterations, 1, 100'000'000);
     v.number("bailout", state.bailout, {2.0, 1e300});
     v.object("palette", state.palette);
+    v.object("raymarch", state.raymarch);
+    v.object("light", state.light);
 }
 
 } // namespace mj

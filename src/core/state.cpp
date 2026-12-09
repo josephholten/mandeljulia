@@ -90,6 +90,13 @@ public:
         out = static_cast<int>(number);
     }
 
+    void boolean(std::string_view name, bool& out) {
+        yyjson_val* value = take(name);
+        if (!value) return;
+        if (!yyjson_is_bool(value)) return fail(join_path(path_, name), "expected true or false");
+        out = yyjson_get_bool(value);
+    }
+
     template <class E>
     void enumeration(std::string_view name, E& out, std::span<const std::string_view> names) {
         yyjson_val* value = take(name);
@@ -229,6 +236,11 @@ public:
         out += std::format("{}", value);
     }
 
+    void boolean(std::string_view name, bool value) {
+        key(name);
+        out += value ? "true" : "false";
+    }
+
     template <class E>
     void enumeration(std::string_view name, E value, std::span<const std::string_view> names) {
         key(name);
@@ -284,6 +296,8 @@ public:
     void integer(std::string_view name, int value, int, int) {
         add(name, std::format("{}", value));
     }
+
+    void boolean(std::string_view name, bool value) { add(name, value ? "true" : "false"); }
 
     template <class E>
     void enumeration(std::string_view name, E value, std::span<const std::string_view> names) {

@@ -26,6 +26,8 @@ enum class Formula {
 };
 
 // An affine frame in R^4. The slice is spanned by the first `slice_dim` axes through `origin`.
+// 2D: `origin` is the centre of the view. 3D: `origin` is the point looked at; the eye is at
+// origin - d * axes[2] with d = scale / tan(fov / 2), so both modes show the same region.
 struct Frame {
     Vec4 origin{0.0, 0.0, -0.5, 0.0};
     Mat4 axes = {Vec4{0, 0, 1, 0}, Vec4{0, 0, 0, 1}, Vec4{1, 0, 0, 0}, Vec4{0, 1, 0, 0}};
@@ -41,13 +43,58 @@ struct Palette {
     bool operator==(const Palette&) const = default;
 };
 
+// Behaviour of the 3D raymarcher where Jan's choices are heuristics. Every flag defaults to
+// Jan's behaviour (see DESIGN.md, "Behaviour flags"), so reference images match.
+enum class MarchStep {
+    escape_count, // Jan (DE off): step = max(step, 1 / (n + 75)), n = escape count
+    distance,     // Jan (DE on): 0.9 * the escape-time distance estimate, capped
+};
+enum class HitRefine {
+    none,   // Jan: the first bounded sample is the surface
+    bisect, // bisect between the last escaping and the first bounded sample
+};
+enum class SurfaceNormal {
+    shading_limit, // Jan: gradient of |z_N| at the hit, N = shading_iterations (smoothed)
+    escape,        // gradient of |z_n| at the last escaping sample, n = its escape count
+};
+
+struct Raymarch {
+    double fov = 60.0;         // vertical field of view, degrees
+    double max_distance = 8.0; // ray length from the eye
+    double bound_radius = 2.5; // the set is searched inside this sphere about 0
+    int max_steps = 600;
+    double step = 0.005;          // smallest step; also the DE hit threshold
+    double bailout = 2.0;         // escape radius in 3D (Jan: 2)
+    int shading_iterations = 160; // iterations for normals and shadows
+    bool shadows = true;
+    int shadow_steps = 24;
+    double shadow_bias = 0.02;
+    double detail_scale = 0.75; // palette band frequency
+    double surface_glow = 0.18; // unlit share of the surface colour
+    MarchStep march = MarchStep::escape_count;
+    HitRefine refine = HitRefine::none;
+    bool mid_guard = true; // Jan: test the midpoint of long steps
+    SurfaceNormal normal = SurfaceNormal::shading_limit;
+
+    bool operator==(const Raymarch&) const = default;
+};
+
+struct Light {
+    Vec4 position{0.0, 0.0, -1.5, 0.0}; // world coordinates
+    double radius = 0.005;              // drawn as a small glowing sphere
+
+    bool operator==(const Light&) const = default;
+};
+
 struct ViewState {
     Formula formula = Formula::complex_pair;
     int slice_dim = 2;
     Frame frame;
     int max_iterations = 500;
-    double bailout = 256.0; // escape radius
+    double bailout = 256.0; // escape radius (2D)
     Palette palette;
+    Raymarch raymarch;
+    Light light;
 
     bool operator==(const ViewState&) const = default;
 };

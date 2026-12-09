@@ -18,6 +18,7 @@ Mat4 givens(int i, int j, double angle);
 Mat4 operator*(const Mat4& a, const Mat4& b);
 Vec4 operator*(const Mat4& m, const Vec4& v);
 Vec4 operator+(const Vec4& a, const Vec4& b);
+Vec4 operator-(const Vec4& a, const Vec4& b);
 Vec4 operator*(double s, const Vec4& v);
 
 double dot(const Vec4& a, const Vec4& b);

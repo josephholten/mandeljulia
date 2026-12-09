@@ -42,6 +42,7 @@ mj/
       flags.*        registry of behaviour flags (see below)
       misiurewicz.*  (later) Newton for preperiodic points, Tan Lei scale factor
       perturb/       (later) MPFR reference orbit, BLA tables
+      path.*         (later) keyframe paths: state interpolation (SO(4) geodesics, log zoom)
     gpu/           # GL 4.6 core native, ES 3.0 web; features gated by a caps struct
       caps.*         queried once: compute, SSBO, timer queries, float RT formats, fp64
       program.*      compile with includes/defines, capture log, keep last good program
@@ -53,6 +54,7 @@ mj/
       main.cpp  input.cpp  ui.cpp  hotreload.cpp
     cli/
       mjrender.cpp   state.json -> PNG + timings, no window (tests, benchmarks, batch renders)
+      mjmesh.cpp     (later) state.json -> STL/PLY of the 3D slice, for 3D printing
   shaders/
     common.glsl      version/precision shim, complex & quaternion helpers
     formula_*.glsl   one per formula: iteration + Jacobian
@@ -74,7 +76,8 @@ mj/
 - the PNG iTXt chunk (drag a PNG back in to restore the view),
 - `mjrender` input,
 - the URL hash in the web build (shareable links),
-- the hand-off for hot restart.
+- the hand-off for hot restart,
+- a keyframe of an animation path (see below).
 
 ## 2D and 3D slices share one camera
 
@@ -89,18 +92,32 @@ Switching between them keeps the camera, so it is a view mode, not a separate pr
 
 Each flag has a value `jan`, which reproduces the original, and one or more alternatives. Every flag starts at `jan` so reference images match. We switch a default only after comparing images and benchmarks. Flags are uniforms: uniform branches are coherent and nearly free. A flag becomes a `#define` variant only if measurements say so.
 
-Candidates found so far. None is confirmed as a bug yet.
+Implemented flags live in the state file under `raymarch` (see `state_fields.hpp`); the
+default is always Jan's behaviour.
+
+| Flag | Jan (default) | Alternative | Expected effect |
+|---|---|---|---|
+| `raymarch.march` | `escape_count`: step = max(h, 1/(n + 75)) | `distance`: min(0.9 · DE, cap) and a hit at DE ≤ h | Far fewer steps; draws the DE ≤ h neighbourhood of the set, so thin filaments look fatter and smoother (Jan's DE mode) |
+| `raymarch.refine` | `none`: the hit is the first bounded sample | `bisect`: 10 bisections between the last escaping and the first bounded sample | Removes the step-size banding of the surface at little cost (once per ray) |
+| `raymarch.normal` | `shading_limit`: ∇\|z_N\| at the hit, N = min(iterations, 160) | `escape`: ∇\|z_n\| at the last escaping sample, n its escape count | Jan's hit is *inside*; for points in an attracting basin ∇\|z_N\| has no geometric meaning, and its sign depends on where z_N sits on the cycle. Expect speckle and wrong-way normals to disappear with `escape` |
+| `raymarch.mid_guard` | on: one extra orbit at the midpoint of steps > max(0.02, 4h) | off | In escape-count mode steps are ≤ 1/75 < 0.02, so it never fires there; in DE mode it costs one orbit per long step. Measure |
+
+Candidates not implemented yet:
 
 | Flag | Jan | Alternative | Expected effect |
 |---|---|---|---|
-| `bailout` | R = 2 (`dot(z,z) > 4`) | R ≫ 2 (e.g. 2⁸), or max(2, R_c) | R = 2 makes `\|z\| log\|z\| / \|z'\|` and smooth colouring inaccurate. Fixed R = 2 is also not a valid escape test for \|c\| > 2 in (z₀,c) mode. Changes the shape of the iteration-limit surface slightly |
-| `de_norm` | Frobenius norm of the full Jacobian | \|Jᵀẑ\|, the gradient already computed for the normal | Frobenius overestimates \|∇\|z\|\| (up to 2× for a conformal 4×4 map), so DE steps are too short. Likely fewer steps, same image |
+| `bailout` | R = 2 (`dot(z,z) > 4`) | R ≫ 2 (e.g. 2⁸), or max(2, R_c) | R = 2 makes `\|z\| log\|z\| / \|z'\|` and smooth colouring inaccurate. Fixed R = 2 is also not a valid escape test for \|c\| > 2 in (z₀,c) mode. Already a state field (`raymarch.bailout`) |
+| `de_norm` (quaternions only) | Frobenius norm of the full Jacobian | \|Jᵀẑ\| | For the complex pair Jan's √(\|dz/dz₀\|² + \|dz/dc\|²) is exact: both singular values of the real 2×4 Jacobian equal it. Only the quaternion branch uses the Frobenius norm, which overestimates the gradient, so its DE steps are too short |
 | `de_scale` | 0.5 · DE, then 0.9 · step | explicit factor | Speed/safety trade-off made visible |
 | `hit_eps` | fixed world-space (`STEP_SIZE` = 0.005) | pixel-footprint cone, ε ∝ t · pixel angle | Detail stays constant with distance; fewer wasted steps far away |
-| `march_no_de` | step = max(h, 1/(n + 75)) | — | Escape-count heuristic; keep as-is behind the flag |
-| `mid_guard` | extra full-iteration orbit at the midpoint for steps > 0.02 | off / cheaper test | Costs one extra orbit per long step. Catches thin features — measure both |
 
-Checked and correct: the Jacobian normal uses Jᵀẑ (the true gradient of \|z_n\|), and the derivative recurrences for quaternion Mandelbrot and Julia are right. Still to check: the sign convention of the normal for interior hits, and the smooth-colouring formula.
+Checked and correct: the Jacobian normal uses Jᵀẑ (the true gradient of \|z_n\|), and the derivative recurrences for quaternion Mandelbrot and Julia are right. Still to check: the smooth-colouring formula.
+
+Deliberate deviations from Jan that are not flags, because they fix precision rather than change the method:
+
+- **fp32 derivative overflow.** dz/dz₀ grows like \|2z\|ⁿ and overflows fp32 within about 130 steps near the boundary. Jan then falls back to a finite-difference normal of the inside test. `raymarch3d.frag` instead keeps the derivatives scaled by 2⁻⁶⁴ᵏ, which is exact, and tracks k for the distance estimate. The CPU reference uses doubles and needs neither.
+- **Jan's screenshot shading limit.** His F12 tiled render keeps whatever `uShadingIterationLimit` the preview quality level last set (24, 48, 96 or 160). His `reference/images/jan_default.png` was rendered with 24, which is why it matches mj best at `shading_iterations: 24`. In mj the state is what is rendered, always.
+- **Jan's screenshot frame.** His screenshots widen the view by `screenshot_ray_frame_scale` (1.219 for his window shape), i.e. tan(fov/2) is scaled by that. To reproduce one, scale both `fov`'s tangent and `frame.scale` by it.
 
 ## Performance plan
 
@@ -249,6 +266,97 @@ Since f_c(0) = c, the Mandelbrot set is also {c : the orbit of z₀ = c is bound
 
 The demo picks a Misiurewicz point c₀ (Newton on f^{k+p}(c) = f^k(c)), zooms in, and rotates the 2D slice plane from the diagonal to the vertical around (c₀, c₀), interpolating the complex scale factor. This needs only the 2D slice mode, SO(4) paths and `misiurewicz.*`. Deep zoom makes it more striking, but it works at fp32 zoom levels first.
 
+## Animations and video
+
+Zooms, rotations and moving the slice through the other dimensions are all paths through
+`ViewState`. A **path file** is a list of keyframes, each a (partial) state with a time:
+
+```json
+{"schema": 1, "fps": 60, "base": "jan_default.json",
+ "keys": [
+   {"t": 0,  "state": {}},
+   {"t": 8,  "state": {"frame": {"axes": "rotate 0 3 90"}}, "ease": "in_out"},
+   {"t": 12, "state": {"frame": {"origin": ["0", "0", "0", "0.4"]}}},
+   {"t": 20, "state": {"frame": {"scale": "1e-4"}}}
+ ]}
+```
+
+- **Interpolation per field kind:**
+  - Scale is geometric (log-linear), so a zoom runs at a constant speed through the
+    magnitudes.
+  - The origin is linear in world units, or optionally relative to the scale so that a zoom
+    towards a point keeps it fixed on screen.
+  - Axes follow the SO(4) geodesic R(s) = R₀ exp(s · log(R₀ᵀR₁)), computed from the real
+    Schur form of R₀ᵀR₁ (two angles in two invariant planes). Simple rotations in one plane
+    then come out exactly, and double rotations are handled too.
+  - Other numbers are linear and integers are rounded. Enums and booleans switch at the key.
+- **Splines.** Centripetal Catmull–Rom on the origin and the log scale, and an
+  SO(4)-cubic (squad-like) on the axes, avoid kinks at keys. Linear and eased segments
+  are available per key. Each key may carry an optional `ease`.
+- **Moves through the other dimensions** need no new machinery. Translating the origin along
+  axis 3 sweeps the 2D plane or the 3D hyperplane through the fourth dimension. Rotating in
+  the planes 03, 13 and 23 tilts the slice into it. The diagonal-to-vertical turn of the Tan
+  Lei demo is one such path. Shorthands like `"rotate 0 3 90"` (relative to the previous
+  key) keep the path files writable by hand.
+- **Rendering:** `mjrender --path anim.json --out-dir frames/` writes
+  `frame_00000.png`, …, each PNG carrying its exact state, so any single frame can be
+  re-rendered or opened in `mj`.
+  - Existing frames are skipped, so long renders resume after an interruption.
+  - `--frames 120:240` renders a range, which also lets several machines split the work.
+  - `--video out.mp4` pipes raw RGBA frames into an `ffmpeg` *process* (H.264/H.265/AV1
+    via `--codec`, and `--crf`). ffmpeg is never linked: no licence or binary-size cost,
+    and users already have it.
+  - **Temporal supersampling** (`--shutter N`) averages N sub-frame states in linear
+    light. That is motion blur, which fast 4D rotations need to avoid strobing; it works like
+    the existing spatial `--ss`.
+- **In the viewer:** a key appends the current view as a keyframe to the open path file.
+  The path file is hot-reloaded like state files, and a key plays the path back in real
+  time at preview quality, so timing can be tuned before the expensive render. An edge-strip
+  timeline in the overlay shows the keys, consistent with "state files first".
+- **Limits for now:** zoom videos are bounded by fp32 (scale ≳ 1e-5 in 2D) until
+  perturbation lands. The path format already stores coordinates as decimal strings, so deep
+  zooms need no format change. Frame-to-frame coherence is a later optimisation: reusing
+  the previous frame's march distance as the starting t in 3D.
+- **Tests:** interpolation unit tests check that the endpoints are exact, that rotations stay
+  orthonormal, that a single-plane rotation reaches its angle exactly and that log-scale
+  zooms are monotone. A tiny path rendered in CI checks the frame count and that frames
+  re-render identically from their embedded state.
+
+## 3D mesh export (for 3D printing)
+
+Jan's app exports only PNGs. `mjmesh` turns the 3D slice of a state (frame axes 0–2, the
+same hyperplane `raymarch3d` shows) into a printable mesh. It is CPU-only and builds on
+`core/formulas`, so it runs headless and in CI like `mjrender`.
+
+1. **Sample.** Use a voxel grid over a box in slice coordinates (state field `mesh.box`,
+   with `mesh.resolution` around 256–1024 per side) and one of two fields:
+   - inside/outside from the escape test, which gives exactly what the raymarcher shows;
+   - the signed distance estimate (exterior DE, negative inside). That gives smoother
+     surfaces and sub-voxel placement.
+   The grid is embarrassingly parallel (threads; GPU compute later). A sparse or
+   octree grid that refines only cells near the boundary keeps 1024³ affordable.
+2. **Thicken for printability.** Threshold the distance field at ε > 0 instead of at 0, or
+   apply a morphological closing on the voxels. This sets the minimum wall or feature
+   thickness: filaments thinner than the printer's nozzle (about 0.4 mm at print scale)
+   either vanish or break. Drop small components that are not connected to the main body
+   (connected-component labelling on the grid).
+3. **Extract the surface** with marching cubes, or surface nets / dual contouring. The
+   surface-net variants give fewer, better-shaped triangles and can use the analytic
+   gradient (`Orbit::gradient_direction`) for vertex placement. The mesh is closed by
+   intersecting with the box, or with Jan's clip sphere (`bound_radius`), so it is
+   watertight with a flat cut face to stand on.
+4. **Write** binary STL (universal) or PLY (with per-vertex colour from Jan's palette, for
+   colour printers or rendering), in millimetres via `mesh.size_mm`.
+5. **Check:** the mesh is manifold and watertight (every edge shared by exactly two
+   triangles) and has a consistent orientation; report its volume, triangle count and
+   thinnest feature. Decimation and remeshing are left to MeshLab or Blender, but the
+   tool should emit a mesh that slicers accept without repair.
+
+Fractal boundaries have detail at every scale, so the voxel size *is* the print
+resolution. Choose it from the target size and the nozzle, not as large as memory
+allows. Tests: a field with a known answer (a ball) must give a watertight mesh with the
+expected volume within tolerance; fractal meshes must be manifold and watertight.
+
 ## Order of work
 
 1. Skeleton: CMake presets, SDL3 + ImGui, GL program with hot reload, `ViewState` + JSON.
@@ -257,6 +365,8 @@ The demo picks a Misiurewicz point c₀ (Newton on f^{k+p}(c) = f^k(c)), zooms i
    render-regression job with the first goldens.
 3. 3D raymarch of the same formula, Jan's flags at `jan`, comparison against reference PNGs.
 4. Benchmarks, then flip flags one at a time.
+   Animation paths and video (`core/path`, `mjrender --path`, `--video` via ffmpeg); this needs only stages 2–3 and can move earlier.
 5. Emscripten build.
 6. Quaternion formulas, then Jan's extras as needed.
 7. Tan Lei; perturbation.
+8. `mjmesh`: 3D slice to STL/PLY for 3D printing (can come earlier; needs only stage 3).

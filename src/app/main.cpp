@@ -31,6 +31,7 @@
 #include <format>
 #include <fstream>
 #include <memory>
+#include <numbers>
 #include <string_view>
 
 namespace {
@@ -169,7 +170,7 @@ void open_dropped(App& app, const std::filesystem::path& path) {
 
 void handle_key(App& app, const SDL_KeyboardEvent& key) {
     const bool ctrl = key.mod & SDL_KMOD_CTRL;
-    if (handle_navigation_key(app.state.frame, app.controls, key.key, key.mod,
+    if (handle_navigation_key(app.state, app.controls, key.key, key.mod,
                               SDL_GetKeyboardState(nullptr)))
         return;
     switch (key.key) {
@@ -290,6 +291,13 @@ SDL_AppResult SDL_AppEvent(void* appstate, SDL_Event* event) {
         if (!io.WantCaptureMouse && (event->motion.state & SDL_BUTTON_LMASK)) {
             int w = 1, h = 1;
             SDL_GetWindowSize(app.window, &w, &h);
+            if (app.state.slice_dim == 3) {
+                // Half a turn per window height.
+                const double radians_per_point = std::numbers::pi / h;
+                orbit(frame, event->motion.xrel * radians_per_point,
+                      event->motion.yrel * radians_per_point);
+                break;
+            }
             const double world_per_point = 2.0 * frame.scale / h;
             frame.origin = frame.origin + (-event->motion.xrel * world_per_point) * frame.axes[0] +
                            (event->motion.yrel * world_per_point) * frame.axes[1];
@@ -297,11 +305,17 @@ SDL_AppResult SDL_AppEvent(void* appstate, SDL_Event* event) {
         break;
     case SDL_EVENT_MOUSE_WHEEL:
         if (!io.WantCaptureMouse) {
+            const double factor =
+                std::pow(k_zoom_per_wheel_step, static_cast<double>(event->wheel.y));
+            if (app.state.slice_dim == 3) { // dolly towards the focus point
+                frame.scale *= factor;
+                break;
+            }
             // Zoom about the point under the cursor.
             const auto [u, v] =
                 slice_coordinates(app.window, event->wheel.mouse_x, event->wheel.mouse_y);
             const Vec4 anchor = world_point(frame, u, v);
-            frame.scale *= std::pow(k_zoom_per_wheel_step, static_cast<double>(event->wheel.y));
+            frame.scale *= factor;
             frame.origin =
                 anchor + (-frame.scale * u) * frame.axes[0] + (-frame.scale * v) * frame.axes[1];
         }
@@ -321,8 +335,7 @@ SDL_AppResult SDL_AppIterate(void* appstate) {
     app.last_frame_ns = now_ns;
 
     if (!ImGui::GetIO().WantCaptureKeyboard)
-        apply_held_keys(app.state.frame, app.controls, SDL_GetKeyboardState(nullptr),
-                        std::min(dt, 0.1));
+        apply_held_keys(app.state, app.controls, SDL_GetKeyboardState(nullptr), std::min(dt, 0.1));
 
     for (const auto& changed : app.watch.poll(now_seconds())) {
         if (changed == app.state_path) {
@@ -363,7 +376,8 @@ SDL_AppResult SDL_AppIterate(void* appstate) {
         SDL_GetMouseState(&x, &y);
         const auto [u, v] = slice_coordinates(app.window, x, y);
         info.cursor = world_point(app.state.frame, u, v);
-        info.cursor_valid = !ImGui::GetIO().WantCaptureMouse;
+        // In 3D the point under the cursor is wherever its ray hits; not shown (yet).
+        info.cursor_valid = app.state.slice_dim == 2 && !ImGui::GetIO().WantCaptureMouse;
         info.frame_ms = app.frame_ms;
         info.move_speed = app.controls.move_speed;
         draw_overlay(app.state, info);

@@ -26,4 +26,54 @@ Escape escape_complex_pair(const Vec4& p, int max_iterations, double bailout);
 // from the top row, as in a PNG. Matches the fragment shader's gl_FragCoord mapping.
 Vec4 pixel_point(const Frame& frame, int width, int height, int x, int y);
 
+// --- 3D: raymarching the hyperplane spanned by frame axes 0-2 (shader: raymarch3d.frag) ---
+
+struct Ray {
+    Vec4 origin;    // the eye
+    Vec4 direction; // unit length
+};
+
+// Jan's perspective camera through the centre of pixel (x, y), y down from the top row. The
+// eye sits at frame.origin - d * axes[2], d = scale / tan(fov / 2) (see Frame).
+Ray camera_ray(const ViewState& state, int width, int height, int x, int y);
+
+// Jan's escape test for the 3D march: returns the step at which |z| first exceeds the
+// bailout, counting from 0, or -1 if it stays bounded for `limit` steps. Unlike
+// escape_complex_pair, |z0| itself is not tested.
+int escape_step(const Vec4& p, int limit, double bailout2);
+
+// The escape test together with the derivatives dz/dz0 and dz/dc (complex), from which the
+// distance estimate and the gradient of |z_n| follow. `steps` limits the derivatives too.
+struct Orbit {
+    int escape = -1;      // as escape_step
+    double z[2] = {0, 0}; // z at escape or after `steps`
+    double dz0[2] = {1, 0};
+    double dc[2] = {0, 0};
+
+    // Distance estimate 0.5 |z| ln|z| / |grad z|; 0 if not escaped. For (z0, c) the real
+    // Jacobian [M(dz0) M(dc)] has both singular values sqrt(|dz0|^2 + |dc|^2), so this is
+    // the usual Douady-Hubbard estimate.
+    double distance() const;
+    // Unit gradient of |z| with respect to (Re z0, Im z0, Re c, Im c): the outward normal.
+    // Nothing (all zero) if degenerate.
+    Vec4 gradient_direction() const;
+};
+Orbit orbit_with_derivatives(const Vec4& p, int steps, double bailout2);
+
+struct RayHit {
+    bool hit = false;
+    double t = 0.0; // along the ray from the eye
+    Vec4 point{};
+    Vec4 normal{}; // outward, unit
+    int steps = 0; // march steps taken
+};
+
+// The march as the shader does it, including the behaviour flags in state.raymarch.
+RayHit march(const ViewState& state, const Ray& ray);
+
+// Jan's shadow ray from a hit towards state.light: 1 if the light is visible, 0.2 if the ray
+// meets the set. It starts shadow_bias off the surface along `normal` and steps with the
+// march's heuristics, at most 96 iterations per sample.
+double shadow_visibility(const ViewState& state, const Vec4& point, const Vec4& normal);
+
 } // namespace mj

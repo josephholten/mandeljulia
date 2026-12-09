@@ -39,6 +39,10 @@ Vec4 operator+(const Vec4& a, const Vec4& b) {
     return {a[0] + b[0], a[1] + b[1], a[2] + b[2], a[3] + b[3]};
 }
 
+Vec4 operator-(const Vec4& a, const Vec4& b) {
+    return {a[0] - b[0], a[1] - b[1], a[2] - b[2], a[3] - b[3]};
+}
+
 Vec4 operator*(double s, const Vec4& v) {
     return {s * v[0], s * v[1], s * v[2], s * v[3]};
 }

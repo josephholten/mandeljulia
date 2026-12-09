@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <numbers>
 #include <random>
 
 using namespace mj;
@@ -93,4 +94,117 @@ TEST_CASE("pixel centres map like the shader") {
     const Vec4 bottom_right = pixel_point(frame, 4, 2, 3, 1);
     CHECK(bottom_right[0] == doctest::Approx(1.5));
     CHECK(bottom_right[1] == doctest::Approx(-0.5));
+}
+
+namespace {
+
+double orbit_modulus(const Vec4& p, int steps) {
+    double x = p[0], y = p[1];
+    for (int i = 0; i < steps; ++i) {
+        const double next_x = x * x - y * y + p[2];
+        y = 2.0 * x * y + p[3];
+        x = next_x;
+    }
+    return std::hypot(x, y);
+}
+
+// The startup view of Jan's app: eye (0, 0, -3, 0) looking along +z (Re c), right x, up y.
+ViewState jan_startup_view() {
+    ViewState state;
+    state.slice_dim = 3;
+    state.frame.origin = {0, 0, 0, 0};
+    state.frame.axes = identity4();
+    state.frame.scale = 3.0 * std::tan(std::numbers::pi / 6.0);
+    return state;
+}
+
+} // namespace
+
+TEST_CASE("gradient of |z_n| matches finite differences") {
+    std::mt19937_64 rng(3);
+    std::uniform_real_distribution<double> d(-0.6, 0.6);
+    for (int i = 0; i < 200; ++i) {
+        const Vec4 p{d(rng), d(rng), d(rng) - 0.3, d(rng)};
+        const int steps = 6;
+        const Orbit orbit = orbit_with_derivatives(p, steps, 1e300);
+        REQUIRE(orbit.escape < 0);
+        const Vec4 analytic = orbit.gradient_direction();
+        Vec4 numeric{};
+        const double h = 1e-6;
+        for (int k = 0; k < 4; ++k) {
+            Vec4 plus = p, minus = p;
+            plus[k] += h;
+            minus[k] -= h;
+            numeric[k] = (orbit_modulus(plus, steps) - orbit_modulus(minus, steps)) / (2 * h);
+        }
+        const double length = std::sqrt(dot(numeric, numeric));
+        if (length < 1e-6) continue;
+        for (int k = 0; k < 4; ++k)
+            CHECK(analytic[k] == doctest::Approx(numeric[k] / length).epsilon(1e-4));
+    }
+}
+
+TEST_CASE("distance estimate behaves like a distance") {
+    // Outside M on the real c axis (z0 = 0): M ends at c = 1/4.
+    double previous = 1e9;
+    for (double c = 2.0; c > 0.26; c -= 0.05) {
+        const Orbit orbit = orbit_with_derivatives({0, 0, c, 0}, 10000, 1e10);
+        REQUIRE(orbit.escape >= 0);
+        const double estimate = orbit.distance();
+        CHECK(estimate > 0.0);
+        CHECK(estimate < 2.0 * (c - 0.25)); // (0, 0, 1/4, 0) lies in the set
+        CHECK(estimate < previous);         // shrinks towards the set
+        previous = estimate;
+    }
+    CHECK(orbit_with_derivatives({0, 0, 0, 0}, 100, 4.0).distance() == 0.0); // inside
+}
+
+TEST_CASE("Jan's startup view: the central ray hits the set, every march flag agrees") {
+    ViewState state = jan_startup_view();
+    const Ray centre = camera_ray(state, 101, 101, 50, 50);
+    CHECK(centre.origin[2] == doctest::Approx(-3.0));
+    CHECK(centre.direction[2] == doctest::Approx(1.0));
+
+    const RayHit jan = march(state, centre);
+    REQUIRE(jan.hit);
+    CHECK(jan.t > 0.5);
+    CHECK(jan.t < 3.0);
+    CHECK(escape_step(jan.point, state.max_iterations, 4.0) < 0); // Jan's hit is inside
+    CHECK(std::sqrt(dot(jan.normal, jan.normal)) == doctest::Approx(1.0));
+
+    state.raymarch.refine = HitRefine::bisect;
+    const RayHit bisected = march(state, centre);
+    REQUIRE(bisected.hit);
+    CHECK(bisected.t <= jan.t);
+    CHECK(bisected.t > jan.t - 1.0 / 75.0); // within the last escape-count step
+
+    state.raymarch.refine = HitRefine::none;
+    state.raymarch.march = MarchStep::distance;
+    const RayHit distance = march(state, centre);
+    REQUIRE(distance.hit);
+    CHECK(distance.t == doctest::Approx(jan.t).epsilon(0.02));
+    CHECK(distance.steps < jan.steps);
+}
+
+TEST_CASE("rays that miss the bounding sphere miss") {
+    ViewState state = jan_startup_view();
+    state.frame.origin = {5, 5, 0, 0};
+    CHECK_FALSE(march(state, camera_ray(state, 11, 11, 5, 5)).hit);
+}
+
+TEST_CASE("shadow rays: blocked by the set, free outside it") {
+    for (MarchStep step : {MarchStep::escape_count, MarchStep::distance}) {
+        CAPTURE(static_cast<int>(step));
+        ViewState state;
+        state.raymarch.march = step;
+        const Vec4 x_axis{1, 0, 0, 0};
+        // c = 0: the slice z0 in the unit disk is inside. A ray across it is shadowed.
+        state.light.position = {0.5, 0, 0, 0};
+        CHECK(shadow_visibility(state, {-1.5, 0, 0, 0}, x_axis) == 0.2);
+        // Beyond |z0| = 2 everything escapes at once.
+        state.light.position = {2.5, 0, 0, 0};
+        CHECK(shadow_visibility(state, {2.1, 0, 0, 0}, x_axis) == 1.0);
+        // A light at the point itself is visible.
+        CHECK(shadow_visibility(state, state.light.position, x_axis) == 1.0);
+    }
 }

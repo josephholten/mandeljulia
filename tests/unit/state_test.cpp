@@ -91,6 +91,12 @@ TEST_CASE("random states round-trip exactly") {
         state.max_iterations = 1 + static_cast<int>(rng() % 1'000'000);
         state.bailout = 2.0 + std::abs(any(rng));
         state.palette = {std::abs(any(rng)) / 10.0, any(rng)};
+        state.raymarch.fov = 1.0 + std::abs(any(rng)) / 6.0;
+        state.raymarch.step = 1e-6 + std::abs(any(rng)) / 1e3;
+        state.raymarch.shadows = trial % 3 == 0;
+        state.raymarch.march = trial % 2 ? MarchStep::distance : MarchStep::escape_count;
+        state.raymarch.normal = trial % 5 ? SurfaceNormal::escape : SurfaceNormal::shading_limit;
+        for (double& x : state.light.position) x = any(rng);
         ViewState read;
         REQUIRE(apply_json(read, to_json(state)));
         CHECK(read == state);

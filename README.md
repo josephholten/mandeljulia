@@ -30,6 +30,7 @@ cmake --preset dev
 cmake --build --preset dev
 ctest --preset dev
 ./build/dev/mj states/mandelbrot.json
+./build/dev/mj states/jan_default.json   # 3D: Jan's startup view
 ```
 
 The presets are `dev` (debug), `release`, `asan` (address and undefined-behaviour
@@ -43,11 +44,11 @@ They follow Jan's application where it makes sense. Tab shows the full list on s
 | --- | --- |
 | A/D, Space/C, W/S, E/Q | move along the view's axes 0, 1, 2, 3 |
 | +/- | movement speed |
-| arrows | turn |
+| arrows | turn (3D: about the eye, like Jan's camera) |
 | 1–6 (Shift: back) | rotate in the planes 01 02 03 12 13 23 |
 | F1–F4 | face +x, +y, +z, +w; held together: the diagonal |
-| R | reset the view |
-| mouse drag / wheel | pan / zoom about the cursor |
+| R | reset the view (3D: Jan's startup view) |
+| mouse drag / wheel | 2D: pan / zoom about the cursor; 3D: orbit / dolly about the focus point |
 | Tab or Enter | overlay |
 | F11 | fullscreen |
 | Ctrl+S / Ctrl+R | save to / reload from the state file |

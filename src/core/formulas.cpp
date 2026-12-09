@@ -1,5 +1,6 @@
 #include "core/formulas.hpp"
 
+#include <algorithm>
 #include <cmath>
 
 namespace mj {
@@ -28,6 +29,227 @@ Vec4 pixel_point(const Frame& frame, int width, int height, int x, int y) {
     const double u = (2.0 * (x + 0.5) - width) / height;
     const double v = (height - 2.0 * (y + 0.5)) / height;
     return frame.origin + (frame.scale * u) * frame.axes[0] + (frame.scale * v) * frame.axes[1];
+}
+
+} // namespace mj
+
+namespace mj {
+namespace {
+
+constexpr int k_bisection_steps = 10;
+
+double degrees_to_radians(double degrees) {
+    return degrees * 3.14159265358979323846 / 180.0;
+}
+
+Vec4 normalized(const Vec4& v) {
+    const double length = std::sqrt(dot(v, v));
+    return length > 0.0 ? (1.0 / length) * v : v;
+}
+
+// Ray-sphere intersection with the sphere |p| = radius about the world origin (Jan's clip
+// sphere). Returns false if the ray misses or the segment is empty.
+bool clip_to_sphere(const Ray& ray, double radius, double max_distance, double& t_start,
+                    double& t_end) {
+    const double b = dot(ray.origin, ray.direction);
+    const double discriminant = b * b - (dot(ray.origin, ray.origin) - radius * radius);
+    if (discriminant < 0.0) return false;
+    const double root = std::sqrt(discriminant);
+    const double t_far = -b + root;
+    t_start = std::max(-b - root, 0.0);
+    t_end = std::min(t_far, max_distance);
+    return t_start <= t_end && t_far >= 0.0;
+}
+
+} // namespace
+
+Ray camera_ray(const ViewState& state, int width, int height, int x, int y) {
+    const Frame& f = state.frame;
+    const double tan_half_fov = std::tan(degrees_to_radians(0.5 * state.raymarch.fov));
+    // Jan: screen in [-1, 1] vertically, x scaled by the aspect ratio.
+    const double sx = (2.0 * (x + 0.5) / width - 1.0) * width / height;
+    const double sy = 1.0 - 2.0 * (y + 0.5) / height;
+    const Vec4 eye = f.origin + (-f.scale / tan_half_fov) * f.axes[2];
+    const Vec4 direction =
+        (sx * tan_half_fov) * f.axes[0] + (sy * tan_half_fov) * f.axes[1] + f.axes[2];
+    return {eye, normalized(direction)};
+}
+
+int escape_step(const Vec4& p, int limit, double bailout2) {
+    double x = p[0], y = p[1];
+    const double cx = p[2], cy = p[3];
+    for (int i = 0; i < limit; ++i) {
+        const double next_x = x * x - y * y + cx;
+        y = 2.0 * x * y + cy;
+        x = next_x;
+        if (x * x + y * y > bailout2 || std::isnan(x) || std::isnan(y)) return i;
+    }
+    return -1;
+}
+
+Orbit orbit_with_derivatives(const Vec4& p, int steps, double bailout2) {
+    Orbit o;
+    double x = p[0], y = p[1];
+    const double cx = p[2], cy = p[3];
+    for (int i = 0; i < steps; ++i) {
+        // d(z^2 + c)/dz0 = 2 z dz0, d/dc = 2 z dc + 1, both with the old z.
+        const double a0 = 2.0 * (x * o.dz0[0] - y * o.dz0[1]);
+        const double a1 = 2.0 * (x * o.dz0[1] + y * o.dz0[0]);
+        const double b0 = 2.0 * (x * o.dc[0] - y * o.dc[1]) + 1.0;
+        const double b1 = 2.0 * (x * o.dc[1] + y * o.dc[0]);
+        o.dz0[0] = a0, o.dz0[1] = a1, o.dc[0] = b0, o.dc[1] = b1;
+        const double next_x = x * x - y * y + cx;
+        y = 2.0 * x * y + cy;
+        x = next_x;
+        if (x * x + y * y > bailout2 || std::isnan(x) || std::isnan(y)) {
+            o.escape = i;
+            break;
+        }
+    }
+    o.z[0] = x, o.z[1] = y;
+    return o;
+}
+
+double Orbit::distance() const {
+    if (escape < 0) return 0.0;
+    const double r = std::sqrt(z[0] * z[0] + z[1] * z[1]);
+    const double gradient2 = dz0[0] * dz0[0] + dz0[1] * dz0[1] + dc[0] * dc[0] + dc[1] * dc[1];
+    if (!(gradient2 > 1e-20) || !std::isfinite(gradient2) || !(r > 1.00001)) return 0.0;
+    const double estimate = 0.5 * r * std::log(r) / std::sqrt(gradient2);
+    return std::isfinite(estimate) ? std::max(estimate, 0.0) : 0.0;
+}
+
+Vec4 Orbit::gradient_direction() const {
+    const double r2 = z[0] * z[0] + z[1] * z[1];
+    if (!(r2 > 1e-18) || !std::isfinite(r2)) return {};
+    const double inv = 1.0 / std::sqrt(r2);
+    const double rx = z[0] * inv, ry = z[1] * inv;
+    // d|z|/dx = (z/|z|) . dz/dx; the derivative along Im z0 is i dz0, along Im c is i dc.
+    const Vec4 g{rx * dz0[0] + ry * dz0[1], -rx * dz0[1] + ry * dz0[0], rx * dc[0] + ry * dc[1],
+                 -rx * dc[1] + ry * dc[0]};
+    const double g2 = dot(g, g);
+    if (!(g2 > 1e-18) || !std::isfinite(g2)) return {};
+    return (1.0 / std::sqrt(g2)) * g;
+}
+
+RayHit march(const ViewState& state, const Ray& ray) {
+    const Raymarch& r = state.raymarch;
+    const double bailout2 = r.bailout * r.bailout;
+    const int iterations = state.max_iterations;
+    const bool use_distance = r.march == MarchStep::distance;
+
+    RayHit result;
+    double t = 0.0, t_end = 0.0;
+    if (!clip_to_sphere(ray, r.bound_radius, r.max_distance, t, t_end)) return result;
+
+    double t_outside = -1.0; // last sample known to escape
+    Orbit hit_orbit;         // the hit sample's orbit, if it escaped (DE hit)
+    bool hit_escaped = false;
+    for (int step = 0; step < r.max_steps; ++step) {
+        if (t > t_end) break;
+        result.steps = step + 1;
+        const Vec4 p = ray.origin + t * ray.direction;
+        Orbit orbit;
+        int escape;
+        double estimate = 0.0;
+        if (use_distance) {
+            orbit = orbit_with_derivatives(p, iterations, bailout2);
+            escape = orbit.escape;
+            estimate = orbit.distance();
+        } else {
+            escape = escape_step(p, iterations, bailout2);
+        }
+        const bool distance_hit =
+            use_distance && estimate > 0.0 && estimate <= std::max(r.step, 1e-5);
+        if (escape < 0 || distance_hit) {
+            result.hit = true;
+            result.t = t;
+            hit_escaped = escape >= 0;
+            hit_orbit = orbit;
+            break;
+        }
+
+        double step_size = std::max(r.step, 1.0 / (escape + 75.0));
+        if (use_distance && estimate > 0.0)
+            step_size =
+                std::min(0.9 * estimate,
+                         std::max(1e-7, std::min(0.35, std::max(r.step, 0.1 * r.max_distance))));
+        if (r.mid_guard && step_size > std::max(0.02, 4.0 * r.step)) {
+            const double t_mid = t + 0.5 * step_size;
+            if (escape_step(ray.origin + t_mid * ray.direction, iterations, bailout2) < 0) {
+                result.hit = true;
+                result.t = t_mid;
+                t_outside = t;
+                break;
+            }
+        }
+        t_outside = t;
+        t += step_size;
+    }
+    if (!result.hit) return result;
+
+    if (r.refine == HitRefine::bisect && t_outside >= 0.0 && !hit_escaped) {
+        double inside = result.t, outside = t_outside;
+        for (int i = 0; i < k_bisection_steps; ++i) {
+            const double middle = 0.5 * (inside + outside);
+            if (escape_step(ray.origin + middle * ray.direction, iterations, bailout2) < 0)
+                inside = middle;
+            else
+                outside = middle;
+        }
+        result.t = inside;
+        t_outside = outside;
+    }
+    result.point = ray.origin + result.t * ray.direction;
+
+    Vec4 normal{};
+    if (hit_escaped) {
+        normal = hit_orbit.gradient_direction(); // DE hit: the march's own orbit
+    } else if (r.normal == SurfaceNormal::escape && t_outside >= 0.0) {
+        normal =
+            orbit_with_derivatives(ray.origin + t_outside * ray.direction, iterations, bailout2)
+                .gradient_direction();
+    } else {
+        const int limit = std::max(1, std::min(iterations, r.shading_iterations));
+        normal = orbit_with_derivatives(result.point, limit, bailout2).gradient_direction();
+    }
+    // Degenerate gradient: face the camera rather than leave the normal undefined.
+    result.normal = dot(normal, normal) > 0.0 ? normal : -1.0 * ray.direction;
+    return result;
+}
+
+double shadow_visibility(const ViewState& state, const Vec4& point, const Vec4& normal) {
+    constexpr double k_shadowed = 0.2;
+    const Raymarch& r = state.raymarch;
+    const double bailout2 = r.bailout * r.bailout;
+    const Vec4 to_light = state.light.position - point;
+    const double light_distance = std::sqrt(dot(to_light, to_light));
+    if (light_distance < 1e-5) return 1.0;
+    const Vec4 direction = (1.0 / light_distance) * to_light;
+    const Vec4 origin = point + r.shadow_bias * normal;
+    // As Jan: the segment ends one bias short of the light (his divider clipping), and the
+    // march stops one more bias short of that.
+    const double length = std::max(light_distance - r.shadow_bias, 0.0);
+    const int limit = std::min(state.max_iterations, std::min(r.shading_iterations, 96));
+    const bool use_distance = r.march == MarchStep::distance;
+    const int steps = use_distance ? std::clamp(r.shadow_steps, 64, 192) : r.shadow_steps;
+    const double base_step = length / steps;
+    double travel = base_step;
+    for (int i = 0; i < steps && travel < length - r.shadow_bias; ++i) {
+        const Vec4 q = origin + travel * direction;
+        if (use_distance) {
+            const Orbit orbit = orbit_with_derivatives(q, limit, bailout2);
+            const double estimate = orbit.distance();
+            if (orbit.escape < 0 || estimate <= std::max(0.001, 0.5 * r.shadow_bias))
+                return k_shadowed;
+            travel += std::min(std::clamp(0.35 * estimate, 0.00025, 0.25), length - travel);
+        } else {
+            const int escape = escape_step(q, limit, bailout2);
+            if (escape < 0) return k_shadowed;
+            travel += std::max(base_step, std::min(0.12, 3.0 / (escape + 75.0)));
+        }
+    }
+    return 1.0;
 }
 
 } // namespace mj

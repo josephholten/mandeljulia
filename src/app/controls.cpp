@@ -1,6 +1,8 @@
 #include "app/controls.hpp"
 
 #include <algorithm>
+#include <cmath>
+#include <numbers>
 
 namespace mj {
 namespace {
@@ -24,9 +26,29 @@ constexpr Move k_moves[] = {
     {SDL_SCANCODE_E, SDL_SCANCODE_Q, 3},
 };
 
+double tan_half_fov(const ViewState& state) {
+    return std::tan(0.5 * state.raymarch.fov * std::numbers::pi / 180.0);
+}
+
+// Replace the axes, pivoting about the eye in 3D and about the view centre in 2D.
+void turn_to(ViewState& state, const Mat4& axes) {
+    Frame& frame = state.frame;
+    const double eye_distance = state.slice_dim == 3 ? frame.scale / tan_half_fov(state) : 0.0;
+    const Vec4 eye = frame.origin + (-eye_distance) * frame.axes[2];
+    frame.axes = axes;
+    frame.origin = eye + eye_distance * axes[2];
+}
+
+Frame home(const ViewState& state) {
+    if (state.slice_dim != 3) return Frame{};
+    // Jan's startup camera: at (0, 0, -3, 0) looking along +z at the origin.
+    return {.origin = {}, .axes = identity4(), .scale = 3.0 * tan_half_fov(state)};
+}
+
 } // namespace
 
-void apply_held_keys(Frame& frame, const Controls& controls, const bool* keys, double dt) {
+void apply_held_keys(ViewState& state, const Controls& controls, const bool* keys, double dt) {
+    Frame& frame = state.frame;
     // Scancodes, not key codes: the same physical keys on QWERTZ/AZERTY layouts.
     const double step = 2.0 * frame.scale * controls.move_speed * dt;
     for (const Move& move : k_moves) {
@@ -35,13 +57,13 @@ void apply_held_keys(Frame& frame, const Controls& controls, const bool* keys, d
             frame.origin = frame.origin + (direction * step) * frame.axes[move.axis];
     }
     const double turn = k_turn_speed * dt;
-    if (keys[SDL_SCANCODE_LEFT]) frame.axes = rotate_local(frame.axes, 0, 2, turn);
-    if (keys[SDL_SCANCODE_RIGHT]) frame.axes = rotate_local(frame.axes, 0, 2, -turn);
-    if (keys[SDL_SCANCODE_UP]) frame.axes = rotate_local(frame.axes, 1, 2, turn);
-    if (keys[SDL_SCANCODE_DOWN]) frame.axes = rotate_local(frame.axes, 1, 2, -turn);
+    if (keys[SDL_SCANCODE_LEFT]) turn_to(state, rotate_local(frame.axes, 0, 2, turn));
+    if (keys[SDL_SCANCODE_RIGHT]) turn_to(state, rotate_local(frame.axes, 0, 2, -turn));
+    if (keys[SDL_SCANCODE_UP]) turn_to(state, rotate_local(frame.axes, 1, 2, turn));
+    if (keys[SDL_SCANCODE_DOWN]) turn_to(state, rotate_local(frame.axes, 1, 2, -turn));
 }
 
-bool handle_navigation_key(Frame& frame, Controls& controls, SDL_Keycode key, SDL_Keymod mod,
+bool handle_navigation_key(ViewState& state, Controls& controls, SDL_Keycode key, SDL_Keymod mod,
                            const bool* keys) {
     if (mod & (SDL_KMOD_CTRL | SDL_KMOD_ALT | SDL_KMOD_GUI)) return false;
 
@@ -49,7 +71,7 @@ bool handle_navigation_key(Frame& frame, Controls& controls, SDL_Keycode key, SD
         static constexpr int planes[6][2] = {{0, 1}, {0, 2}, {0, 3}, {1, 2}, {1, 3}, {2, 3}};
         const auto& plane = planes[key - SDLK_1];
         const double angle = (mod & SDL_KMOD_SHIFT) ? -k_rotation_step : k_rotation_step;
-        frame.axes = rotate_local(frame.axes, plane[0], plane[1], angle);
+        turn_to(state, rotate_local(state.frame.axes, plane[0], plane[1], angle));
         return true;
     }
     if (key >= SDLK_F1 && key <= SDLK_F4) {
@@ -58,7 +80,7 @@ bool handle_navigation_key(Frame& frame, Controls& controls, SDL_Keycode key, SD
         for (int axis = 0; axis < 4; ++axis)
             if (keys[SDL_SCANCODE_F1 + axis]) direction[axis] = 1.0;
         direction[key - SDLK_F1] = 1.0;
-        frame.axes = looking_toward(direction);
+        turn_to(state, looking_toward(direction));
         return true;
     }
     switch (key) {
@@ -73,11 +95,17 @@ bool handle_navigation_key(Frame& frame, Controls& controls, SDL_Keycode key, SD
         return true;
     case SDLK_R:
     case SDLK_HOME:
-        frame = Frame{};
+        state.frame = home(state);
         return true;
     default:
         return false;
     }
+}
+
+void orbit(Frame& frame, double right, double down) {
+    // Grab-the-object feel: dragging right turns the view direction towards -axis 0 seen from
+    // the object, so the eye swings left; the focus point stays put.
+    frame.axes = rotate_local(rotate_local(frame.axes, 0, 2, -right), 1, 2, down);
 }
 
 } // namespace mj
