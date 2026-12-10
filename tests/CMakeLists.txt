@@ -38,6 +38,9 @@ if(TARGET mj_video)
 endif()
 
 # GPU render tests on Mesa llvmpipe: CPU oracle and golden images (see render/render_test.cpp).
+# The goldens come from a current Mesa; older llvmpipe (Mesa 22 to 25, as on Ubuntu 22.04 to
+# 24.04 and Debian 12) differs from them in a few hundred pixels, so they can be left out.
+option(MJ_RENDER_GOLDENS "Compare the render tests with the golden images (needs a current Mesa)" ON)
 if(MJ_RENDER_TESTS)
     add_executable(mj_render_tests unit/main.cpp render/render_test.cpp)
     target_link_libraries(mj_render_tests PRIVATE mj_headless doctest::doctest mj_warnings)
@@ -46,7 +49,11 @@ if(MJ_RENDER_TESTS)
         MJ_RENDER_SCENES_DIR="${CMAKE_CURRENT_SOURCE_DIR}/render/scenes"
         MJ_RENDER_GOLDENS_DIR="${CMAKE_CURRENT_SOURCE_DIR}/render/goldens"
         MJ_RENDER_OUT="${CMAKE_CURRENT_BINARY_DIR}/render_out")
-    add_test(NAME render COMMAND mj_render_tests --success=false)
+    set(render_args --success=false)
+    if(NOT MJ_RENDER_GOLDENS)
+        list(APPEND render_args --test-case-exclude=*golden*)
+    endif()
+    add_test(NAME render COMMAND mj_render_tests ${render_args})
     set_tests_properties(render PROPERTIES LABELS render
         ENVIRONMENT "LIBGL_ALWAYS_SOFTWARE=1;GALLIUM_DRIVER=llvmpipe")
 endif()
