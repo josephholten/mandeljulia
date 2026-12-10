@@ -65,11 +65,15 @@ constexpr double k_zoom_per_wheel_step = 0.85;
 constexpr int k_screenshot_supersample = 2;
 constexpr double k_light_follow_distance = 1.5; // Jan's LIGHT_FOLLOW_DISTANCE
 constexpr float k_tap_travel = 8.0f;            // points a click or tap may move and still pick
-// Adaptive resolution (update_resolution): the frame time aimed at while the view moves, the
-// longest a frame may take at rest, and the lowest fraction of the window's pixels per axis.
-constexpr double k_moving_frame_seconds = 1.0 / 30.0;
-constexpr double k_resting_frame_seconds = 0.25;
+// Adaptive resolution (update_resolution): the frame time aimed at, both while the view moves
+// and for each slice of a sample at rest; the share of the time the view has rested that one
+// sample may take; and the lowest fraction of the window's pixels per axis.
+constexpr double k_frame_seconds = 1.0 / 30.0;
+constexpr double k_rest_share = 0.5;
 constexpr double k_min_resolution = 0.2;
+// Frame times are kept for this many bands of rows of the image: in 3D the rows of the
+// background take far less than those of the set, so a slice is sized by the rows it covers.
+constexpr int k_profile_bands = 32;
 // 3D views draw coarser steps (Renderer::DrawOptions::preview) until the view has stayed the
 // same for this many frames, so that a drag slower than the frame rate does not alternate.
 constexpr int k_preview_frames = 3;
@@ -113,13 +117,19 @@ struct App {
     double frame_ms = 0.0;
     // Adaptive resolution: the fractal is drawn at `scale` times the window's pixels per axis.
     struct Resolution {
-        double scale = 1.0;
-        double moving = 1.0;  // what keeps a moving view near k_moving_frame_seconds
-        int settle = 0;       // frames to wait before the next change shows in the frame time
-        bool drew = false;    // whether the last frame drew the fractal (or only showed it)
-        ViewState drawn;      // what it drew: the view rests while this stays the same
-        int still = 0;        // frames since `drawn` last changed
-        double changed = 0.0; // now_seconds() when `drawn` last changed
+        double scale = k_min_resolution;  // until a frame has been timed
+        double moving = k_min_resolution; // what keeps a moving view near k_frame_seconds
+        int settle = 0; // frames to wait before the next change shows in the frame time
+        // Seconds a sample at full resolution would take if all rows cost what those of each
+        // band cost when last timed (bottom up; 0: not yet), and their mean.
+        std::array<double, k_profile_bands> profile{};
+        double cost = 0.0;
+        double slice = 1.0;     // the share of a sample's rows the next frame draws
+        double drew = 0.0;      // the share of a sample the last frame drew
+        double drew_from = 0.0; // from this share of the rows on
+        ViewState drawn;        // what it drew: the view rests while this stays the same
+        int still = 0;          // frames since `drawn` last changed
+        double changed = 0.0;   // now_seconds() when `drawn` last changed
     } resolution;
     // MJ_FRAME_LOG (web: ?frame_log=1) logs every frame: when it ended, the seconds since the
     // view last changed, the frame time, the resolution and the samples.
@@ -745,42 +755,85 @@ SDL_AppResult SDL_AppEvent(void* appstate, SDL_Event* event) {
 }
 
 // Adaptive resolution. A moving view is drawn with as many pixels as keep a frame near
-// k_moving_frame_seconds (the cost goes with the pixel count, the square of the scale); once
-// it rests, the resolution steps up towards the window's while frames stay below
-// k_resting_frame_seconds (and down if they take much longer, as at the start on a slow
-// GPU), and the accumulator refines that. Frame times include waiting for
-// vsync, so a view that is cheap enough simply stays at full resolution.
+// k_frame_seconds (the cost goes with the pixel count, the square of the scale). Once it
+// rests, the resolution steps up towards the window's: a sample may take k_rest_share of the
+// time the view has rested so far, so a view that is slow to draw still reaches full
+// resolution, only later. The accumulator refines each resolution, and a sample that takes
+// longer than k_frame_seconds is drawn in slices over several frames, so that input never
+// waits long. Frame times include waiting for vsync, so a view that is cheap enough simply
+// stays at full resolution.
 void update_resolution(App& app, double dt) {
     auto& r = app.resolution;
     const bool resting = app.state == r.drawn;
-    if (r.settle > 0) {
-        --r.settle;
-        return;
+    // Time the last frame. A whole sample only tells the mean, so the profile keeps its shape.
+    // A frame faster than aimed at may have waited for vsync, so it can only lower a band's
+    // estimate. Estimates are averaged with the last ones: a GPU that runs behind shows a
+    // frame's work in the time of a later one.
+    if (r.drew > 0.0) {
+        const double rate = std::max(dt, 1e-3) / (r.drew * r.scale * r.scale);
+        if (r.drew > 0.999 || r.cost == 0.0) {
+            const double mean = r.cost > 0.0 ? 0.5 * (r.cost + rate) : rate;
+            for (double& band : r.profile) band = r.cost > 0.0 ? band * mean / r.cost : rate;
+        } else {
+            const int first = static_cast<int>(r.drew_from * k_profile_bands);
+            const int last = static_cast<int>(std::ceil((r.drew_from + r.drew) * k_profile_bands));
+            for (int b = std::max(first, 0); b < std::min(last, k_profile_bands); ++b)
+                r.profile[b] = dt < 0.7 * k_frame_seconds ? std::min(r.profile[b], rate)
+                                                          : 0.5 * (r.profile[b] + rate);
+        }
+        r.cost = 0.0;
+        for (const double band : r.profile) r.cost += band / k_profile_bands;
     }
     if (!resting) {
+        r.slice = 1.0;
+        // Moving again: start from the resolution the estimate says fits.
+        if (r.still > 0 && r.cost > 0.0) {
+            r.moving = std::clamp(std::sqrt(k_frame_seconds / r.cost), k_min_resolution, 1.0);
+            r.settle = 0;
+        }
+        if (r.settle > 0) {
+            --r.settle;
+            return;
+        }
         if (r.scale != r.moving) { // dt is from another resolution
             r.scale = r.moving;
             r.settle = 2;
             return;
         }
         double next = r.moving;
-        if (dt > 1.25 * k_moving_frame_seconds)
-            next = r.moving * std::sqrt(k_moving_frame_seconds / dt);
-        else if (dt < 0.7 * k_moving_frame_seconds)
+        if (dt > 1.25 * k_frame_seconds)
+            next = r.moving * std::sqrt(k_frame_seconds / dt);
+        else if (dt < 0.7 * k_frame_seconds)
             next = r.moving * 1.15;
         next = std::clamp(next, k_min_resolution, 1.0);
         if (next != r.moving) {
             r.moving = r.scale = next;
             r.settle = 2;
         }
-    } else if (r.drew && r.scale < 1.0 && dt < k_resting_frame_seconds) {
-        r.scale = std::min(1.0, r.scale * 1.25);
-        r.settle = 2;
-    } else if (r.drew && dt > 1.5 * k_resting_frame_seconds) {
-        r.scale = std::max(k_min_resolution, r.scale * std::sqrt(k_resting_frame_seconds / dt));
-        r.moving = std::min(r.moving, r.scale);
-        r.settle = 2;
+        return;
     }
+    if (r.cost == 0.0) return;
+    // A step up restarts the samples, so it waits for the current sample to finish and is
+    // taken only if it is worth it: to 1.25 times the resolution at least, and to the full
+    // one from 0.8 on. A sample that took less than a frame may have waited for vsync, so
+    // the cost is only an upper bound then: the resolution may double.
+    const double budget = std::max(k_frame_seconds, k_rest_share * (now_seconds() - r.changed));
+    double fits = std::sqrt(budget / r.cost);
+    if (r.cost * r.scale * r.scale < k_frame_seconds) fits = std::max(fits, 2.0 * r.scale);
+    const double from = app.accumulator->progress();
+    if (from == 0.0 && r.scale < 1.0 && fits >= 1.25 * r.scale) r.scale = fits >= 0.8 ? 1.0 : fits;
+    // The next slice: the rows from `from` on that the profile says take k_frame_seconds.
+    double left = k_frame_seconds / (r.scale * r.scale), at = from;
+    for (int b = static_cast<int>(from * k_profile_bands); b < k_profile_bands; ++b) {
+        const double end = (b + 1.0) / k_profile_bands, needs = r.profile[b] * (end - at);
+        if (needs >= left) {
+            at += left / r.profile[b];
+            break;
+        }
+        left -= needs;
+        at = end;
+    }
+    r.slice = std::min(1.0, at - from);
 }
 
 // Deep 2D views: hands finished reference orbits to the renderer and asks for a new one when
@@ -897,8 +950,12 @@ SDL_AppResult SDL_AppIterate(void* appstate) {
     if (changed) app.resolution.changed = now_seconds();
     app.resolution.still = changed ? 0 : app.resolution.still + 1;
     const bool preview = app.state.slice_dim == 3 && app.resolution.still < k_preview_frames;
-    app.resolution.drew = app.accumulator->draw(*app.renderer, app.state, width, height,
-                                                app.resolution.scale, preview);
+    app.accumulator->draw(*app.renderer, app.state, width, height, app.resolution.scale, preview,
+                          app.resolution.slice);
+    // The slice drawn ended where the next one starts, or at the top.
+    app.resolution.drew = app.accumulator->drawn();
+    const double drew_to = app.accumulator->progress() > 0.0 ? app.accumulator->progress() : 1.0;
+    app.resolution.drew_from = drew_to - app.resolution.drew;
     if (app.resolution.drawn != app.state) app.resolution.drawn = app.state;
     // Variants a toggle away compile in the background, but only once the image is complete:
     // in a browser a big compile can still hold up the GPU process for a moment.
@@ -930,6 +987,7 @@ SDL_AppResult SDL_AppIterate(void* appstate) {
         info.cursor_valid = app.state.slice_dim == 2 && !ImGui::GetIO().WantCaptureMouse;
         info.frame_ms = app.frame_ms;
         info.samples = app.accumulator->samples();
+        info.sample_progress = app.accumulator->progress();
         info.resolution = app.resolution.scale;
         info.move_speed = app.controls.move_speed;
         precision_status(app, info);
@@ -958,9 +1016,11 @@ SDL_AppResult SDL_AppIterate(void* appstate) {
         const double end =
             std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch())
                 .count();
-        SDL_Log("frame %.4f idle %.3f dt %.1f scale %.3f samples %d drew %d changed %d", end,
-                now_seconds() - app.resolution.changed, 1000.0 * dt, app.resolution.scale,
-                app.accumulator->samples(), app.resolution.drew ? 1 : 0, changed ? 1 : 0);
+        SDL_Log("frame %.4f idle %.3f dt %.1f scale %.3f samples %d drew %d changed %d slice %.3f "
+                "progress %.3f cost %.1f",
+                end, now_seconds() - app.resolution.changed, 1000.0 * dt, app.resolution.scale,
+                app.accumulator->samples(), app.resolution.drew > 0.0 ? 1 : 0, changed ? 1 : 0,
+                app.resolution.drew, app.accumulator->progress(), 1000.0 * app.resolution.cost);
     }
     return SDL_APP_CONTINUE;
 }

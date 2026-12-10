@@ -155,11 +155,21 @@ In the viewer (not state, like Jan's own settings window):
 **Adaptive resolution** (viewer, all platforms; `update_resolution` in `app/main.cpp`): the
 accumulator renders at a fraction of the window's pixels per axis and stretches the result
 over it, filtered. While the view moves, the fraction follows the frame time towards 30 fps
-(cost goes with the pixel count, so it scales by sqrt(target/dt)), down to 20%; at rest it
-steps up towards 100% while frames stay under 0.25 s, and down if they take far longer (a slow
-GPU at start), and the accumulation refines it. Frame times include waiting for vsync, so a
-fast GPU stays at 100%. The overlay shows the resolution and the GPU's name (on the web
-WebGL's unmasked renderer, which tells a hardware GPU from SwiftShader).
+(cost goes with the pixel count, so it scales by sqrt(target/dt)), down to 20%. At rest it
+steps up towards 100%: one sample may take half the time the view has rested so far, so a
+view that is slow to draw reaches 100% too, only later (a 1 s sample after 2 s). A step waits
+for the current sample and restarts the accumulation, so it is taken only for 1.25 times the
+resolution or more; the resolution never steps down at rest. A sample that takes longer than
+a frame (1/30 s) is drawn in slices of rows over several frames (scissored draws, each still
+split into `k_band_steps` bands), so input waits about a frame whatever the view costs, and
+no GPU submission grows with it. Slices are sized by a profile of frame times over 32 bands of
+rows, since in 3D the rows of the set cost many times those of the background; its mean is
+the cost of a sample that the steps go by. Until the first sample at a new resolution has
+covered the image, the old mean shows through, stretched. Frame times include waiting for
+vsync, so a fast GPU stays at 100%. The overlay shows the resolution, the samples and the
+share of the next one drawn so far, and the GPU's name (on the web WebGL's unmasked renderer,
+which tells a hardware GPU from SwiftShader).
+`MJ_FRAME_LOG=1` (web: `?frame_log=1`) logs every frame's time, resolution and samples.
 
 Touch (all platforms, made for the web build on phones): one finger drags like the left
 mouse button, two pinch to zoom about their midpoint and pan with it (SDL finger events; the
