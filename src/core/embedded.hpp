@@ -1,7 +1,7 @@
 #pragma once
 
-// Files compiled into the executable (cmake/Embed.cmake): shaders and licence texts, so a
-// release is one self-contained binary.
+// Files compiled into the executable (cmake/Embed.cmake): shaders, licence texts and the
+// example states, so a release is one self-contained binary.
 
 #include <span>
 #include <string_view>
@@ -15,5 +15,7 @@ struct EmbeddedFile {
 
 std::span<const EmbeddedFile> embedded_shaders();  // shaders/*, named relative to shaders/
 std::span<const EmbeddedFile> embedded_licenses(); // third-party licences (app only)
+// states/*.json as NAME and docs/tour/*.json as tour/NAME (core/image.hpp: load_example).
+std::span<const EmbeddedFile> embedded_states();
 
 } // namespace mj

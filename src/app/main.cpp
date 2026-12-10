@@ -1,12 +1,13 @@
 // mj: interactive viewer. SDL3 callback main loop (also the shape the browser needs).
 //
-//   mj [state.json | anim.path.json | view.png] [--shaders DIR]
+//   mj [state.json | anim.path.json | view.png | example] [--shaders DIR]
 //   mj --export-shaders DIR       write the built-in shaders to DIR, for editing with --shaders
 //
 // Without a state file, ./state.json is used (created by Ctrl+S). The state file is watched
 // and hot-reloaded; overlay edits stay in memory until Ctrl+S. A state file can also be
 // opened with Ctrl+O or dropped onto the window, and so can a PNG saved by F12 or mjrender,
-// which restores its view (as the first argument too).
+// which restores its view (as the first argument too). So does a built-in example state,
+// chosen from the overlay's menu or named as the argument ("deep_spiral", "tour/seahorse").
 // A path file (core/path.hpp) plays; its state file is the one next to it without ".path".
 // Errors and warnings go to stderr as well as to the overlay.
 //
@@ -347,19 +348,20 @@ void screenshot(App& app) {
 #endif
 }
 
-// A state file becomes the watched file, a path file plays. A PNG from F12 or mjrender only
-// restores its view; the watched file stays (Ctrl+S writes the view into it).
+// A view without a file of its own (a PNG's state, a built-in example): the watched state
+// file stays, and Ctrl+S writes the view into it.
+void show_view(App& app, const Result<ViewState>& view, std::string_view from) {
+    if (!view) return report_error(app, view.error().message);
+    app.state = *view;
+    app.message = mj::format("view from {}", from);
+}
+
+// A state file becomes the watched file, a path file plays, a PNG from F12 or mjrender shows
+// its view.
 void open_dropped(App& app, const std::filesystem::path& path) {
     if (is_path_file(path)) return open_path(app, path);
-    if (path.extension() == ".png") {
-        auto json = read_png_state(path);
-        ViewState state;
-        auto applied = json ? apply_json(state, *json) : mj::unexpected(json.error());
-        if (!applied) return report_error(app, applied.error().message);
-        app.state = state;
-        app.message = mj::format("view from {}", path.filename().string());
-        return;
-    }
+    if (path.extension() == ".png")
+        return show_view(app, load_view(path), path.filename().string());
     close_path(app);
     app.state_path = path;
     app.state_error.clear();
@@ -488,7 +490,7 @@ bool create_gl_context(App& app, GlslTarget& target) {
 SDL_AppResult SDL_AppInit(void** appstate, int argc, char** argv) {
     install_console_log();
     auto app = std::make_unique<App>();
-    std::filesystem::path shader_dir, png;
+    std::filesystem::path shader_dir, view;
     for (int i = 1; i < argc; ++i) {
         const std::string_view arg = argv[i];
         if (arg == "--shaders" && i + 1 < argc) {
@@ -498,9 +500,12 @@ SDL_AppResult SDL_AppInit(void** appstate, int argc, char** argv) {
                 return fail(nullptr, exported.error().message);
             return SDL_APP_SUCCESS;
         } else if (!arg.starts_with("--")) {
-            (std::filesystem::path(arg).extension() == ".png" ? png : app->state_path) = arg;
+            // A PNG or an example name is a view; the state file stays the default one.
+            const bool is_view = std::filesystem::path(arg).extension() == ".png" ||
+                                 (!std::filesystem::exists(arg) && example_json(arg));
+            (is_view ? view : app->state_path) = arg;
         } else {
-            return fail(nullptr, "usage: mj [state.json | anim.path.json | view.png] "
+            return fail(nullptr, "usage: mj [state.json | anim.path.json | view.png | example] "
                                  "[--shaders DIR]\n"
                                  "       mj --export-shaders DIR");
         }
@@ -575,7 +580,9 @@ SDL_AppResult SDL_AppInit(void** appstate, int argc, char** argv) {
             report_error(*app, "state link: " + applied.error().message);
     }
 #endif
-    if (!png.empty()) open_dropped(*app, png); // its view, over the (default) state file
+    if (!view.empty())
+        show_view(*app, load_view(view),
+                  view.extension() == ".png" ? view.filename().string() : view.generic_string());
     watch_files(*app);
     if (!open_path_file.empty()) open_path(*app, open_path_file);
     app->last_frame_ns = SDL_GetTicksNS();
@@ -924,6 +931,7 @@ SDL_AppResult SDL_AppIterate(void* appstate) {
     }
     draw_view_buttons(app.overlay_visible, app.pad);
     if (requests.action == OverlayAction::open) open_file(app);
+    if (!requests.example.empty()) show_view(app, load_example(requests.example), requests.example);
     if (requests.action == OverlayAction::save) save_state(app);
     if (requests.action == OverlayAction::screenshot) screenshot(app);
     if (requests.cancel_mesh) app.mesh_export.cancel();

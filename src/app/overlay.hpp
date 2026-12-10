@@ -56,6 +56,7 @@ struct OverlayRequests {
     std::vector<SDL_KeyboardEvent> keys; // buttons standing in for keys (rotations, views)
     std::optional<MeshExportOptions> export_mesh;
     bool cancel_mesh = false;
+    std::string example; // a built-in example state to show
 };
 
 // Returns true if the user edited `state`.

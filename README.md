@@ -112,14 +112,18 @@ full list on screen.
 
 Opening or dropping a `.json` makes it the state file; a PNG from F12 or `mjrender` restores
 the view it shows, and so does `mj view.png`, while the state file stays where it was (so
-Ctrl+S writes that view into it). Errors and warnings appear in the overlay and on stderr.
+Ctrl+S writes that view into it). The example states of `states/` and the tour are built
+into every binary: the overlay's *examples* menu shows one, and `mj`, `mjrender` and
+`mjmesh` take a name where no file of that name exists (`mj deep_spiral`,
+`mjrender tour/seahorse`; `mjstate --list` lists them). Errors and warnings appear in the
+overlay and on stderr.
 
 ### Overlay
 
 One panel: along the right edge of a landscape window (drag its left edge to widen it), a
 drop-down from the top on a portrait one such as a phone (drag its bottom edge). Above its
-tabs are the state file, errors, and save and screenshot buttons (on the web: copy a link,
-download the state, download a PNG).
+tabs are the state file, errors, the open, save and screenshot buttons (on the web: open,
+copy a link and download the state, download a PNG), and the examples menu.
 
 - *quick*: 2D/3D; in 2D, the Julia set of the c at the view's centre or at the last click or
   tap, and back to the Mandelbrot set; the offsets out of the slice (what W/S and E/Q
@@ -183,6 +187,14 @@ works over SSH and in CI:
 ```sh
 ./build/dev/mjrender --size 3840x2160 --ss 3 --out-dir renders states/*.json
 ./build/dev/mjrender -o big.png --size 7680x4320 some-screenshot.png   # re-render a view
+```
+
+`mjstate` prints the state a PNG carries as JSON, or writes it to a file that the tools
+open like any state file; it does the same for a built-in example:
+
+```sh
+./build/dev/mjstate some-screenshot.png -o view.json
+./build/dev/mjstate --list
 ```
 
 ### Animations and video
@@ -320,8 +332,9 @@ deep zoom stops at 1e-23 as before. Every push to `main` deploys the build to Gi
 
 ### Releases
 
-`mj` is a single self-contained file: the shaders and licence texts are compiled in (the zip
-also has the texts in `licenses/`, for `mjrender` and `mjmesh`). In
+`mj` is a single self-contained file: the shaders, licence texts and example states are
+compiled in (the zip also has the texts in `licenses/`, for `mjrender`, `mjmesh` and
+`mjstate`). In
 development builds it reads the shaders from `shaders/` instead, so edits there are
 hot-reloaded. A packaged build can be edited the same way with
 `mj --export-shaders DIR` and then `mj --shaders DIR`.
@@ -366,9 +379,9 @@ viewer, `wine build/mingw/mjrender.exe ...` renders (wine's OpenGL is the host's
 
 #### The Linux AppImage
 
-`mj-linux-x86_64.AppImage` (about 8 MB) holds `mj`, `mjrender` and `mjmesh`, the licences,
-a desktop entry and an icon (`packaging/linux/`; the icon is `packaging/linux/icon.json`,
-rendered), and the example states (`--appimage-extract` unpacks them into
+`mj-linux-x86_64.AppImage` (about 8 MB) holds `mj`, `mjrender`, `mjmesh` and `mjstate`, the
+licences, a desktop entry and an icon (`packaging/linux/`; the icon is
+`packaging/linux/icon.json`, rendered), and the example states (`--appimage-extract` unpacks them into
 `squashfs-root/usr/share/mj/states`). It runs `mj`, or a tool named as the first argument or
 by the name of a symlink to it:
 

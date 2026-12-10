@@ -62,7 +62,7 @@ DESTDIR=$appdir cmake --install "$build" --component app --strip
 # by the AppImage exclude list) and points the programs' RPATH at them.
 "$tools/${linuxdeploy[0]}" --appdir "$appdir" \
     --executable "$appdir/usr/bin/mj" --executable "$appdir/usr/bin/mjrender" \
-    --executable "$appdir/usr/bin/mjmesh" \
+    --executable "$appdir/usr/bin/mjmesh" --executable "$appdir/usr/bin/mjstate" \
     --desktop-file "$appdir/usr/share/applications/mj.desktop" \
     --icon-file "$appdir/usr/share/icons/hicolor/256x256/apps/mj.png" \
     --custom-apprun "$repo/packaging/linux/AppRun"

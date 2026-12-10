@@ -497,7 +497,8 @@ void section_mesh(const OverlayInfo& info, OverlayRequests& requests) {
 }
 
 // Native: the keys' actions; web: a link with the state, and downloads.
-void section_buttons(OverlayAction& action) {
+void section_buttons(OverlayRequests& requests) {
+    OverlayAction& action = requests.action;
 #ifdef __EMSCRIPTEN__
     if (ImGui::Button("open")) action = OverlayAction::open;
     ImGui::SameLine();
@@ -511,6 +512,14 @@ void section_buttons(OverlayAction& action) {
     ImGui::SameLine();
     if (ImGui::Button("screenshot (F12)")) action = OverlayAction::screenshot;
 #endif
+    // The built-in example states (states/ and the tour's); one shows its view.
+    ImGui::SetNextItemWidth(-FLT_MIN);
+    if (ImGui::BeginCombo("##examples", "examples", ImGuiComboFlags_HeightLarge)) {
+        for (const EmbeddedFile& example : embedded_states())
+            if (ImGui::Selectable(std::string(example.name).c_str()))
+                requests.example = example.name;
+        ImGui::EndCombo();
+    }
 }
 
 // The window point of a world point on a 2D view, if it lies in the slice.
@@ -587,7 +596,7 @@ bool draw_overlay(ViewState& state, const OverlayInfo& info, OverlayRequests& re
         (side ? panel().side_width : panel().drop_height) =
             side ? ImGui::GetWindowWidth() : ImGui::GetWindowHeight();
         section_file(info);
-        section_buttons(requests.action);
+        section_buttons(requests);
         if (ImGui::BeginTabBar("tabs", ImGuiTabBarFlags_FittingPolicyScroll)) {
             if (ImGui::BeginTabItem("quick")) {
                 if (ImGui::BeginChild("quick")) {

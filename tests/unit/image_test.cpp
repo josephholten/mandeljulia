@@ -1,4 +1,5 @@
 #include "core/image.hpp"
+#include "core/embedded.hpp"
 
 #include <doctest/doctest.h>
 
@@ -45,4 +46,15 @@ TEST_CASE("downsampling averages in linear light") {
     CHECK(one.rgba[0] == 188);
     CHECK(one.rgba[3] == 255);
     CHECK(downsample(square, 1).rgba == square.rgba);
+}
+
+TEST_CASE("every built-in example state loads, by name and by its path in the source tree") {
+    CHECK(embedded_states().size() >= 40);
+    for (const EmbeddedFile& example : embedded_states()) {
+        CAPTURE(example.name);
+        CHECK(load_example(example.name).has_value());
+    }
+    CHECK(example_json("states/deep_spiral.json") == example_json("deep_spiral"));
+    CHECK(example_json("docs/tour/seahorse.json") == example_json("tour/seahorse"));
+    CHECK_FALSE(example_json("no_such_example"));
 }

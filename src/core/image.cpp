@@ -1,6 +1,7 @@
 #include "core/image.hpp"
 
 #include "core/compat.hpp"
+#include "core/embedded.hpp"
 
 #define STB_IMAGE_WRITE_IMPLEMENTATION
 #define STB_IMAGE_WRITE_STATIC
@@ -192,8 +193,7 @@ Result<std::string> read_png_state(const std::filesystem::path& path) {
             data.size() > k_state_keyword.size() && data[k_state_keyword.size()] == '\0') {
             std::string_view rest = data.substr(k_state_keyword.size() + 1);
             if (rest.size() < 2 || rest[0] != '\0')
-                return mj::unexpected(
-                    Error{mj::format("{}: compressed mj-state", path.string())});
+                return mj::unexpected(Error{mj::format("{}: compressed mj-state", path.string())});
             rest.remove_prefix(2);
             for (int skip = 0; skip < 2; ++skip) { // language tag, translated keyword
                 const size_t end = rest.find('\0');
@@ -206,6 +206,40 @@ Result<std::string> read_png_state(const std::filesystem::path& path) {
         at += 12 + length;
     }
     return mj::unexpected(Error{mj::format("{}: no mj state in this PNG", path.string())});
+}
+
+std::optional<std::string_view> example_json(std::string_view name) {
+    if (name.ends_with(".json")) name.remove_suffix(5);
+    if (name.starts_with("states/")) name.remove_prefix(7);
+    if (name.starts_with("docs/")) name.remove_prefix(5);
+    for (const EmbeddedFile& example : embedded_states())
+        if (example.name == name) return example.data;
+    return std::nullopt;
+}
+
+Result<ViewState> load_example(std::string_view name) {
+    const auto json = example_json(name);
+    if (!json)
+        return mj::unexpected(Error{mj::format("{}: no such file or built-in example", name)});
+    ViewState state;
+    if (auto applied = apply_json(state, *json); !applied)
+        return mj::unexpected(Error{mj::format("{}: {}", name, applied.error().message)});
+    return state;
+}
+
+Result<ViewState> load_view(const std::filesystem::path& input) {
+    if (input.extension() == ".png") {
+        auto json = read_png_state(input);
+        if (!json) return mj::unexpected(json.error());
+        ViewState state;
+        if (auto applied = apply_json(state, *json); !applied)
+            return mj::unexpected(
+                Error{mj::format("{}: {}", input.string(), applied.error().message)});
+        return state;
+    }
+    std::error_code error;
+    if (!std::filesystem::exists(input, error)) return load_example(input.generic_string());
+    return load_state_file(input);
 }
 
 } // namespace mj

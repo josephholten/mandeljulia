@@ -34,7 +34,8 @@ using namespace mj;
 constexpr const char* k_usage = R"(usage: mjrender [options] INPUT...
        mjrender [options] --path PATH.json [--video FILE] [--out-dir DIR]
 
-  INPUT           a state file (.json), or a PNG written by mj or mjrender (its state is used)
+  INPUT           a state file (.json), a PNG written by mj or mjrender (its state is used),
+                  or a built-in example by name (mjstate --list)
 
   -o FILE         output file; only with a single INPUT
   --out-dir DIR   where outputs go, named after the inputs (default: current directory)
@@ -166,17 +167,6 @@ Result<Options> parse(int argc, char** argv) {
     return o;
 }
 
-Result<ViewState> load_input(const std::filesystem::path& input) {
-    if (input.extension() != ".png") return load_state_file(input);
-    auto json = read_png_state(input);
-    if (!json) return mj::unexpected(json.error());
-    ViewState state;
-    if (auto applied = apply_json(state, *json); !applied)
-        return mj::unexpected(
-            Error{mj::format("{}: {}", input.string(), applied.error().message)});
-    return state;
-}
-
 std::filesystem::path output_path(const Options& o, const std::filesystem::path& input) {
     if (!o.output.empty()) return o.output;
     std::filesystem::path name = input.filename();
@@ -260,8 +250,8 @@ int render_path(Renderer& renderer, const Options& o) {
             image = read_png(file);
             if (image && (image->width != o.width || image->height != o.height))
                 image = mj::unexpected(Error{
-                    mj::format("{}: is {}x{}, not {}x{}; delete it or change --size",
-                                file.string(), image->width, image->height, o.width, o.height)});
+                    mj::format("{}: is {}x{}, not {}x{}; delete it or change --size", file.string(),
+                               image->width, image->height, o.width, o.height)});
             ++reused;
         } else {
             // Moments spread evenly over the frame's interval, centred on the frame time.
@@ -295,8 +285,8 @@ int render_path(Renderer& renderer, const Options& o) {
             std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
         const int done = frame + 1 - first;
         progress(o, mj::format("frame {}/{} ({}%), {:.0f} s, about {:.0f} s left", frame + 1, end,
-                                100 * done / std::max(end - first, 1), seconds,
-                                rendered ? seconds / done * (end - frame - 1) : 0.0));
+                               100 * done / std::max(end - first, 1), seconds,
+                               rendered ? seconds / done * (end - frame - 1) : 0.0));
     }
     if (video)
         if (auto finished = video->finish(); !finished) {
@@ -338,7 +328,7 @@ int main(int argc, char** argv) {
     int failures = 0;
     for (const auto& input : o.inputs) {
         const auto start = std::chrono::steady_clock::now();
-        auto state = load_input(input);
+        auto state = load_view(input);
         for (const auto& setting : o.settings)
             if (state)
                 if (auto applied = apply_setting(*state, setting); !applied)

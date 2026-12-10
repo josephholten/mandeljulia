@@ -4,6 +4,7 @@
 
 #include "core/compat.hpp"
 #include "core/decimal.hpp"
+#include "core/image.hpp"
 #include "gpu/headless.hpp"
 #include "mesh/mesh_io.hpp"
 #include "mesh/slice_mesh.hpp"
@@ -24,6 +25,7 @@ using namespace mj;
 
 constexpr const char* k_usage = R"(usage: mjmesh [options] STATE.json -o OUT.stl
 
+  STATE.json can also be a PNG from mj or mjrender, or a built-in example (mjstate --list).
   Meshes the 3D slice of a state (frame axes 0-2, the hyperplane the 3D view shows) for
   3D printing. Print orientation: X = screen right, Y = into the screen, Z = screen up.
 
@@ -195,7 +197,7 @@ int main(int argc, char** argv) {
         return 1;
     };
 
-    auto state = load_state_file(o.input);
+    auto state = load_view(o.input);
     for (const auto& setting : o.settings)
         if (state)
             if (auto applied = apply_setting(*state, setting); !applied)
@@ -223,28 +225,28 @@ int main(int argc, char** argv) {
     const double total = static_cast<double>(box.n[0]) * box.n[1] * box.n[2];
     const Vec3 hi = box.max();
     log(mj::format("box [{:.4g}, {:.4g}] x [{:.4g}, {:.4g}] x [{:.4g}, {:.4g}], {} x {} x {} "
-                    "voxels of {:.4g} ({:.3f} mm), thicken {:.4g} ({:.3f} mm), {} iterations",
-                    box.min[0], hi[0], box.min[1], hi[1], box.min[2], hi[2], box.n[0], box.n[1],
-                    box.n[2], box.h, box.h * mm, stats.thicken, stats.thicken * mm,
-                    state->max_iterations));
-    log(mj::format("  field (GPU)        {:7.2f} s  solid {} voxels ({:.2f}%)",
-                    stats.field_seconds, with_commas(stats.solid_voxels),
-                    100.0 * static_cast<double>(stats.solid_voxels) / total));
+                   "voxels of {:.4g} ({:.3f} mm), thicken {:.4g} ({:.3f} mm), {} iterations",
+                   box.min[0], hi[0], box.min[1], hi[1], box.min[2], hi[2], box.n[0], box.n[1],
+                   box.n[2], box.h, box.h * mm, stats.thicken, stats.thicken * mm,
+                   state->max_iterations));
+    log(mj::format("  field (GPU)        {:7.2f} s  solid {} voxels ({:.2f}%)", stats.field_seconds,
+                   with_commas(stats.solid_voxels),
+                   100.0 * static_cast<double>(stats.solid_voxels) / total));
     if (o.mesh.close_radius > 0)
         log(mj::format("  close              {:7.2f} s  added {} voxels", stats.close_seconds,
-                        with_commas(stats.closed_voxels)));
+                       with_commas(stats.closed_voxels)));
     if (o.mesh.fill_cavities)
         log(mj::format("  fill cavities      {:7.2f} s  filled {} voxels", stats.fill_seconds,
-                        with_commas(stats.filled_voxels)));
+                       with_commas(stats.filled_voxels)));
     log(mj::format("  components         {:7.2f} s  {} found, {} kept (largest {} voxels), "
-                    "removed {} voxels",
-                    stats.components_seconds, with_commas(stats.components.components),
-                    with_commas(stats.components.kept), with_commas(stats.components.largest),
-                    with_commas(stats.components.removed_voxels)));
+                   "removed {} voxels",
+                   stats.components_seconds, with_commas(stats.components.components),
+                   with_commas(stats.components.kept), with_commas(stats.components.largest),
+                   with_commas(stats.components.removed_voxels)));
     log(mj::format("  surface (GPU + MC) {:7.2f} s  marching cubes {:.2f} s, field at {:.2f}% "
-                    "of voxels",
-                    stats.surface_seconds, stats.marching_cubes_seconds,
-                    100.0 * static_cast<double>(stats.needed_voxels) / total));
+                   "of voxels",
+                   stats.surface_seconds, stats.marching_cubes_seconds,
+                   100.0 * static_cast<double>(stats.needed_voxels) / total));
 
     auto check_start = std::chrono::steady_clock::now();
     const MeshReport report = check_mesh(*mesh);
@@ -253,17 +255,17 @@ int main(int argc, char** argv) {
     log(mj::format("  check              {:7.2f} s", check_seconds));
     const auto yes = [](bool b) { return b ? "yes" : "NO"; };
     log(mj::format("mesh: {} triangles, {} vertices, {} component(s), Euler characteristic {}",
-                    with_commas(report.triangles), with_commas(report.vertices),
-                    with_commas(report.components), report.euler));
+                   with_commas(report.triangles), with_commas(report.vertices),
+                   with_commas(report.components), report.euler));
     log(mj::format("  watertight {}, manifold {}, oriented {} (boundary edges {}, non-manifold "
-                    "edges {}, misoriented edges {}, non-manifold vertices {}, degenerate "
-                    "triangles {})",
-                    yes(report.watertight()), yes(report.manifold()), yes(report.oriented()),
-                    report.boundary_edges, report.nonmanifold_edges, report.misoriented_edges,
-                    report.nonmanifold_vertices, report.degenerate_triangles));
+                   "edges {}, misoriented edges {}, non-manifold vertices {}, degenerate "
+                   "triangles {})",
+                   yes(report.watertight()), yes(report.manifold()), yes(report.oriented()),
+                   report.boundary_edges, report.nonmanifold_edges, report.misoriented_edges,
+                   report.nonmanifold_vertices, report.degenerate_triangles));
     log(mj::format("  volume {:.2f} cm^3, area {:.1f} cm^2, size {:.1f} x {:.1f} x {:.1f} mm",
-                    report.volume / 1000.0, report.area / 100.0, report.max[0] - report.min[0],
-                    report.max[1] - report.min[1], report.max[2] - report.min[2]));
+                   report.volume / 1000.0, report.area / 100.0, report.max[0] - report.min[0],
+                   report.max[1] - report.min[1], report.max[2] - report.min[2]));
 
     for (const auto& output : o.outputs) {
         const auto write_start = std::chrono::steady_clock::now();

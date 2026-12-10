@@ -66,6 +66,19 @@ add_library(mj_core STATIC
     src/core/state.cpp
 )
 target_include_directories(mj_core PUBLIC src)
+# The example states, built in: mj's examples menu, and a name instead of a file anywhere.
+file(GLOB example_states CONFIGURE_DEPENDS ${PROJECT_SOURCE_DIR}/states/*.json)
+file(GLOB tour_states CONFIGURE_DEPENDS ${PROJECT_SOURCE_DIR}/docs/tour/*.json)
+set(example_names "")
+foreach(file IN LISTS example_states tour_states)
+    cmake_path(GET file STEM LAST_ONLY name)
+    if(file IN_LIST tour_states)
+        set(name tour/${name})
+    endif()
+    list(APPEND example_names ${name})
+endforeach()
+mj_embed(mj_core FUNCTION embedded_states FILES ${example_states} ${tour_states}
+         NAMES ${example_names})
 target_link_libraries(mj_core PUBLIC mj_compat PRIVATE mj_warnings yyjson::yyjson mj_stb)
 if(TARGET mj_mpfr)
     target_link_libraries(mj_core PRIVATE mj_mpfr)
@@ -138,6 +151,9 @@ if(MJ_BUILD_TOOLS)
     add_executable(mjmesh src/tools/mjmesh.cpp)
     target_link_libraries(mjmesh PRIVATE mj_mesh_gpu mj_headless mj_warnings)
     install(TARGETS mjmesh RUNTIME DESTINATION ${MJ_INSTALL_BINDIR} COMPONENT app)
+    add_executable(mjstate src/tools/mjstate.cpp)
+    target_link_libraries(mjstate PRIVATE mj_core mj_warnings)
+    install(TARGETS mjstate RUNTIME DESTINATION ${MJ_INSTALL_BINDIR} COMPONENT app)
 endif()
 
 # --- app: SDL3 + Dear ImGui viewer --------------------------------------------------------------

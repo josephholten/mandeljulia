@@ -28,6 +28,8 @@ fi
 
 "$app" mjmesh --resolution 48 -o "$out/jan_default.stl" "$repo/states/jan_default.json"
 [[ -s jan_default.stl ]]
+"$app" mjstate "$out/jan_default.png" | grep -q '"schema"'
+"$app" mjstate --list | grep -qx deep_spiral
 
 xvfb-run -a -s "-screen 0 1280x800x24" bash -c '
     "$1" "$2" > mj.log 2>&1 &
