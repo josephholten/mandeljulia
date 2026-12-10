@@ -139,7 +139,7 @@ Result<Image> render_image(Renderer& renderer, const ViewState& state, int width
 }
 
 Result<std::vector<double>> time_frames(Renderer& renderer, const ViewState& state, int width,
-                                        int height, int frames, int warmup) {
+                                        int height, int frames, int warmup, bool preview) {
     if (auto ok = check_size(width, height); !ok) return std::unexpected(ok.error());
     Target target(width, height, GL_RGBA8, GL_RGBA, GL_UNSIGNED_BYTE, needs_depth(state));
     if (!target.complete()) return std::unexpected(Error{"offscreen framebuffer incomplete"});
@@ -157,12 +157,14 @@ Result<std::vector<double>> time_frames(Renderer& renderer, const ViewState& sta
     GLuint query = 0;
     glGenQueries(1, &query);
     std::vector<double> milliseconds;
+    Renderer::DrawOptions options;
+    options.preview = preview;
     for (int i = 0; i < frames; ++i) {
         glBeginQuery(GL_TIME_ELAPSED, query);
-        if (uses_bloom(state))
+        if (uses_bloom(state) && !preview)
             (void)bloom.draw(renderer, state, width, height, target);
         else
-            renderer.draw(state, width, height);
+            renderer.draw(state, width, height, options);
         glEndQuery(GL_TIME_ELAPSED);
         GLuint64 nanoseconds = 0;
         glGetQueryObjectui64v(query, GL_QUERY_RESULT, &nanoseconds); // waits for the GPU

@@ -23,6 +23,8 @@ uniform float u_shadow_bias;
 uniform float u_detail_scale;
 uniform float u_surface_glow;
 uniform int u_flags;         // MJ_FLAG_* below
+uniform float u_coarse;      // 1, or how much longer march and shadow steps are while the view
+                             // moves (Renderer::DrawOptions::preview)
 uniform vec4 u_light;
 uniform float u_light_radius;
 uniform int u_palette_style; // surface.palette, in k_surface_palette_names order
@@ -258,6 +260,7 @@ Hit march(vec4 origin, vec4 direction, float t, float t_end, int max_steps) {
         if (use_distance && estimate > 0.0)
             step_size =
                 min(0.9 * estimate, max(1e-7, min(0.35, max(u_step, 0.1 * u_max_distance))));
+        step_size *= u_coarse;
         if (flag(MJ_FLAG_MID_GUARD) && step_size > max(0.02, 4.0 * u_step)) {
             float t_mid = t + 0.5 * step_size;
             if (escape_step(origin + t_mid * direction, u_max_iterations) < 0) {
@@ -341,11 +344,12 @@ float shadow_visibility(vec4 point, vec4 normal) {
             Orbit orbit = orbit_with_derivatives(q, limit);
             if (orbit.escape < 0 || orbit_distance(orbit) <= max(0.001, 0.5 * u_shadow_bias))
                 return shadowed;
-            travel += min(clamp(0.35 * orbit_distance(orbit), 0.00025, 0.25), len - travel);
+            travel += min(u_coarse * clamp(0.35 * orbit_distance(orbit), 0.00025, 0.25),
+                          len - travel);
         } else {
             int escape = escape_step(q, limit);
             if (escape < 0) return shadowed;
-            travel += max(base_step, min(0.12, 3.0 / (float(escape) + 75.0)));
+            travel += u_coarse * max(base_step, min(0.12, 3.0 / (float(escape) + 75.0)));
         }
     }
     return u_unblocked;

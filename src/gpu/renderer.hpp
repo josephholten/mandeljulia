@@ -63,7 +63,12 @@ public:
         // draw offscreen. The viewer sets this: its sample 0, the one shown while the view
         // moves, gets ambient occlusion instead of a bounce.
         bool preview_first = false;
+        // The viewer's view is moving: 3D marches and shadow rays take k_preview_coarse times
+        // longer steps and skip bisection. Iteration counts stay, they define the shape; an
+        // image drawn without preview is the state's exactly.
+        bool preview = false;
     };
+    static constexpr float k_preview_coarse = 2.0f;
     void draw(const ViewState& state, int width, int height, DrawOptions options);
     void draw(const ViewState& state, int width, int height) { draw(state, width, height, {}); }
     // Stretches `texture` over the current framebuffer, width x height (gpu/accumulator).
@@ -170,6 +175,7 @@ public:
         u_bla,
         u_bla_tree,
         u_bla_min_level,
+        u_coarse,
         uniform_count
     };
 

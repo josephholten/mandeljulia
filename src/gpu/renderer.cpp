@@ -51,7 +51,7 @@ constexpr const char* k_uniform_names[] = {
     "u_fog_color",      "u_bloom",
     "u_texel",          "u_bloom_image",
     "u_bla",            "u_bla_tree",
-    "u_bla_min_level",
+    "u_bla_min_level",  "u_coarse",
 };
 static_assert(std::size(k_uniform_names) == Renderer::uniform_count);
 
@@ -416,9 +416,10 @@ void Renderer::draw(const ViewState& state, int width, int height, DrawOptions o
         glUniform1f(loc[u_shadow_bias], to_float(r.shadow_bias));
         glUniform1f(loc[u_detail_scale], to_float(r.detail_scale));
         glUniform1f(loc[u_surface_glow], to_float(r.surface_glow));
+        glUniform1f(loc[u_coarse], options.preview ? k_preview_coarse : 1.0f);
         glUniform1i(loc[u_flags],
                     (r.march == MarchStep::distance ? k_flag_distance : 0) |
-                        (r.refine == HitRefine::bisect ? k_flag_bisect : 0) |
+                        (r.refine == HitRefine::bisect && !options.preview ? k_flag_bisect : 0) |
                         (r.mid_guard ? k_flag_mid_guard : 0) |
                         (r.normal == SurfaceNormal::escape ? k_flag_escape_normal : 0) |
                         (smooth_colouring(state) ? k_flag_smooth : 0) |

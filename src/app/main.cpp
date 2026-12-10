@@ -62,6 +62,9 @@ constexpr double k_light_follow_distance = 1.5; // Jan's LIGHT_FOLLOW_DISTANCE
 constexpr double k_moving_frame_seconds = 1.0 / 30.0;
 constexpr double k_resting_frame_seconds = 0.25;
 constexpr double k_min_resolution = 0.2;
+// 3D views draw coarser steps (Renderer::DrawOptions::preview) until the view has stayed the
+// same for this many frames, so that a drag slower than the frame rate does not alternate.
+constexpr int k_preview_frames = 3;
 constexpr const char* k_default_state_file = "state.json";
 #ifdef __EMSCRIPTEN__
 constexpr const char* k_web_start_state = "states/jan_distance.json";
@@ -99,6 +102,7 @@ struct App {
         int settle = 0;      // frames to wait before the next change shows in the frame time
         bool drew = false;   // whether the last frame drew the fractal (or only showed it)
         ViewState drawn;     // what it drew: the view rests while this stays the same
+        int still = 0;       // frames since `drawn` last changed
     } resolution;
     std::string logged_shader_error;
     std::string gpu;     // GL_RENDERER, or on the web the name WebGL hides behind it
@@ -739,8 +743,10 @@ SDL_AppResult SDL_AppIterate(void* appstate) {
     SDL_GetWindowSizeInPixels(app.window, &width, &height);
     update_reference(app);
     update_resolution(app, dt);
-    app.resolution.drew =
-        app.accumulator->draw(*app.renderer, app.state, width, height, app.resolution.scale);
+    app.resolution.still = app.state != app.resolution.drawn ? 0 : app.resolution.still + 1;
+    const bool preview = app.state.slice_dim == 3 && app.resolution.still < k_preview_frames;
+    app.resolution.drew = app.accumulator->draw(*app.renderer, app.state, width, height,
+                                                app.resolution.scale, preview);
     if (app.resolution.drawn != app.state) app.resolution.drawn = app.state;
     // Variants a toggle away compile in the background, but only once the image is complete:
     // in a browser a big compile can still hold up the GPU process for a moment.

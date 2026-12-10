@@ -61,7 +61,7 @@ bool Accumulator::resize(int width, int height) {
 }
 
 bool Accumulator::draw(Renderer& renderer, const ViewState& state, int window_width,
-                       int window_height, double scale) {
+                       int window_height, double scale, bool preview) {
     const int width = std::max(1, static_cast<int>(std::lround(window_width * scale)));
     const int height = std::max(1, static_cast<int>(std::lround(window_height * scale)));
     if (!resize(width, height)) {
@@ -69,7 +69,8 @@ bool Accumulator::draw(Renderer& renderer, const ViewState& state, int window_wi
         return true;
     }
     if (state != state_ || renderer.reference().get() != reference_ ||
-        renderer.build_generation() != build_generation_) {
+        renderer.build_generation() != build_generation_ || preview != preview_) {
+        preview_ = preview;
         state_ = state;
         reference_ = renderer.reference().get();
         build_generation_ = renderer.build_generation();
@@ -93,6 +94,7 @@ bool Accumulator::draw(Renderer& renderer, const ViewState& state, int window_wi
         options.lens_count = 1;
         options.lens_total = k_max_samples;
         options.preview_first = true; // global illumination: sample 0 is drawn cheaply
+        options.preview = preview;
         if (samples_ > 0) {
             options.jitter_x = halton(samples_, 2) - 0.5f;
             options.jitter_y = halton(samples_, 3) - 0.5f;
