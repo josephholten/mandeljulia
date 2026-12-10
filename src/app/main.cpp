@@ -641,6 +641,7 @@ void update_resolution(App& app, double dt) {
 // the current one no longer fits the view exactly.
 void update_reference(App& app) {
     if (auto finished = app.reference_job.take()) app.renderer->set_reference(std::move(finished));
+    app.reference_job.anticipate(app.state);
     if (!use_perturbation(app.state)) return;
     const auto& reference = app.renderer->reference();
     if (!reference || reference_fit(*reference, app.state) != ReferenceFit::exact)

@@ -4,7 +4,8 @@
 #   Windows  vcpkg, from vcpkg.json; the windows preset turns it on (VCPKG_ROOT)
 #   macOS    Homebrew (brew install sdl3 ...), or vcpkg with the vcpkg preset
 # Whatever is not found is downloaded, pinned by hash. That fallback only exists for small
-# CMake-friendly libraries; anything heavier (GMP/MPFR, FFmpeg) must come from a package manager.
+# CMake-friendly libraries; anything heavier (GMP/MPFR, FFmpeg) must come from a package manager,
+# except GMP/MPFR for the web build, which has none (cmake/WebMpfr.cmake builds them).
 include(FetchContent)
 
 # Where each dependency came from, printed at the end of configuration.
@@ -129,10 +130,13 @@ endif()
 
 # MPFR (with GMP) for deep-zoom reference orbits beyond double-double, i.e. views deeper than
 # about 1e-23. Optional: without it mj zooms that far and reports deeper views as unsupported.
-# Sources: pacman -S mpfr / brew install mpfr / the vcpkg feature `deepzoom` on Windows.
+# Sources: pacman -S mpfr / brew install mpfr / the vcpkg feature `deepzoom` on Windows. The web
+# build compiles them from source for its reference worker (AUTO and ON alike).
 set(MJ_MPFR AUTO CACHE STRING "Use MPFR for deep zoom beyond 1e-23: AUTO (if found), ON, OFF")
 set_property(CACHE MJ_MPFR PROPERTY STRINGS AUTO ON OFF)
-if(NOT MJ_MPFR STREQUAL OFF)
+if(EMSCRIPTEN AND NOT MJ_MPFR STREQUAL OFF)
+    include(${CMAKE_CURRENT_LIST_DIR}/WebMpfr.cmake)
+elseif(NOT MJ_MPFR STREQUAL OFF)
     find_package(PkgConfig QUIET)
     if(PKG_CONFIG_FOUND)
         pkg_check_modules(MPFR QUIET IMPORTED_TARGET mpfr)
