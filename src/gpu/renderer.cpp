@@ -50,6 +50,8 @@ constexpr const char* k_uniform_names[] = {
     "u_glow_color",     "u_fog",
     "u_fog_color",      "u_bloom",
     "u_texel",          "u_bloom_image",
+    "u_bla",            "u_bla_tree",
+    "u_bla_min_level",
 };
 static_assert(std::size(k_uniform_names) == Renderer::uniform_count);
 
@@ -178,12 +180,14 @@ Renderer::Renderer(ShaderFiles shader_files, GlslTarget target, RenderOutput out
 Renderer::~Renderer() {
     if (empty_vao_) glDeleteVertexArrays(1, &empty_vao_);
     if (orbit_texture_) glDeleteTextures(1, &orbit_texture_);
+    if (bla_texture_) glDeleteTextures(1, &bla_texture_);
 }
 
 void Renderer::set_reference(std::shared_ptr<const ReferenceOrbit> reference) {
     if (reference == reference_) return;
     reference_ = std::move(reference);
     orbit_uploaded_ = false;
+    bla_reference_ = nullptr;
     if (!reference_) return;
     // Rows of 2^shift texels: 1D textures are too short for long orbits.
     GLint max_size = 2048;
@@ -213,6 +217,34 @@ void Renderer::set_reference(std::shared_ptr<const ReferenceOrbit> reference) {
     glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA32F, width, height, 0, GL_RGBA, GL_FLOAT, texels.data());
     glBindTexture(GL_TEXTURE_2D, 0);
     orbit_uploaded_ = true;
+}
+
+void Renderer::update_bla(double max_dc) {
+    // Built with some room, so that a view moving or zooming out a little keeps its table;
+    // one that zooms in rebuilds after halving its |dc| (smaller c, longer valid steps).
+    constexpr double k_room = 1.25;
+    if (bla_reference_ == reference_.get() && max_dc <= bla_.max_dc && max_dc >= 0.5 * bla_.max_dc)
+        return;
+    bla_ = build_bla(*reference_, k_room * max_dc);
+    bla_reference_ = reference_.get();
+    const int width = 1 << orbit_shift_;
+    const int texels = static_cast<int>(bla_.texels.size() / 4);
+    const int height = std::max(1, (texels + width - 1) / width);
+    GLint max_size = 2048;
+    glGetIntegerv(GL_MAX_TEXTURE_SIZE, &max_size);
+    if (height > max_size) {
+        bla_.steps[0] = bla_.steps[1] = 0; // drawn without
+        return;
+    }
+    std::vector<float> data(4 * static_cast<size_t>(width) * height, 0.0f);
+    std::ranges::copy(bla_.texels, data.begin());
+    if (!bla_texture_) glGenTextures(1, &bla_texture_);
+    glBindTexture(GL_TEXTURE_2D, bla_texture_);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+    glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA32F, width, height, 0, GL_RGBA, GL_FLOAT, data.data());
+    glBindTexture(GL_TEXTURE_2D, 0);
 }
 
 void Renderer::reload_shaders() {
@@ -491,12 +523,20 @@ void Renderer::draw(const ViewState& state, int width, int height, DrawOptions o
         glUniform1f(loc[u_scale], static_cast<float>(mantissa));
         glUniform1i(loc[u_scale_exp], exponent - 1);
         uniform(loc[u_offset], (1.0 / f.scale) * difference(f.origin, reference_->point));
+        if (state.bla) update_bla(max_dc(*reference_, state, width, height)); // binds textures
+        const bool bla = state.bla && bla_texture_ && bla_.entries() > 0;
+        glActiveTexture(GL_TEXTURE1);
+        glBindTexture(GL_TEXTURE_2D, bla ? bla_texture_ : orbit_texture_);
         glActiveTexture(GL_TEXTURE0);
         glBindTexture(GL_TEXTURE_2D, orbit_texture_);
         glUniform1i(loc[u_orbit], 0);
         glUniform1i(loc[u_orbit_shift], orbit_shift_);
         glUniform3i(loc[u_orbit_layout], reference_->primary_length, reference_->critical_offset,
                     reference_->critical_length);
+        glUniform1i(loc[u_bla], 1);
+        glUniform4i(loc[u_bla_tree], bla ? bla_.steps[0] : 0, bla_.first_entry[0],
+                    bla ? bla_.steps[1] : 0, bla_.first_entry[1]);
+        glUniform1i(loc[u_bla_min_level], k_bla_min_level);
     }
     glBindVertexArray(empty_vao_);
     // Drivers reset the GPU when one submission runs for more than a second or two

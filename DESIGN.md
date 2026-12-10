@@ -639,18 +639,29 @@ Built: perturbation for the 2D slice, on any plane in C², down to a scale of ab
   pixel only the escape status is compared.
 - **Limits.** Scale ≳ 1e-300; 2D only (the raymarcher stays fp32, scale ≳ 1e-5). fp32
   deltas make high-iteration pixels (≳10⁴ steps) noisy at the sub-pixel level, where the
-  image is noise anyway. No BLA or series approximation yet: each pixel iterates every step,
-  ~4.5× the fp32 shader's cost per iteration. Mean cost on the 780M at 1080p:
-  1e-10 66 ms (317 it/px), 1e-50 224 ms (1611), 1e-100 415 ms (3217), the 5e-21 minibrot
-  918 ms (5141 it/px, 30000 limit); reference orbits take 1–10 ms there.
+  image is noise anyway.
+- **BLA** (bilinear approximation, as in Fraktaler 3; `perturbation.hpp` has the
+  mathematics). Where δ is small, l steps are one linear map δ ↦ Aδ + B·dc, valid while
+  |δ| < r. A binary tree per orbit (primary and critical) holds steps of 2^l iterations for
+  l ≥ 3, merged pairwise on the CPU in doubles with exponents (`build_bla`, a few ms per
+  reference, rebuilt when the view's largest |dc| leaves [0.5, 1]× what it was built for)
+  and uploaded as a second RGBA32F texture. The shader climbs the tree at each aligned
+  iteration while the step is valid and takes the longest one; the radius ε|Z| with
+  ε = 2⁻²⁴ keeps the error at fp32 rounding, a step never crosses a rebase (they would need
+  |Z| < |δ|, which the radius excludes) and never runs past the iteration limit. Images
+  change at the fp32 noise level and are closer to exact iteration than without (deep
+  minibrot: 75 of 360 sampled pixels differ from MPFR iteration, against 293), so it is on
+  by default; `"bla": false` iterates every step. On the 780M at 1080p: 1e-20 85 → 60 ms,
+  1e-50 180 → 62 ms, 1e-100 324 → 57 ms, the 5e-21 minibrot 705 → 212 ms; 1e-10
+  (317 it/px) costs 47 → 60 ms, where the climb finds little to skip
+  (docs/performance-review.md).
 - **Licence.** MPFR and GMP are LGPL-3.0-or-later (GMP also GPL-2.0). Linux and macOS
   builds link the system's copies dynamically. The Windows build links vcpkg's statically,
   which the LGPL allows as long as users can relink, as for FFmpeg (see below). Their notices
   and the LGPL/GPL texts are in `third_party/licenses/`, compiled into the overlay's licence
   page and installed as `licenses/` in the package.
 
-Next: BLA (bilinear approximation) to skip most iterations, and perturbation for the 3D
-raymarcher, which would work in the same delta coordinates.
+Next: perturbation for the 3D raymarcher, which would work in the same delta coordinates.
 
 ## Tan Lei demo
 
@@ -820,5 +831,5 @@ Open points:
    Animation paths and video (`core/path`, `mjrender --path`, `--video` via linked libav*): done.
 5. Emscripten build.
 6. Quaternion formulas, then Jan's extras as needed.
-7. Tan Lei; perturbation (2D deep zoom: done; BLA and 3D not yet).
+7. Tan Lei; perturbation (2D deep zoom and BLA: done; 3D not yet).
 8. `mjmesh`: 3D slice to STL/PLY for 3D printing: done (hybrid GPU field + CPU cleanup).

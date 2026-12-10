@@ -167,6 +167,9 @@ public:
         u_bloom,
         u_texel,
         u_bloom_image,
+        u_bla,
+        u_bla_tree,
+        u_bla_min_level,
         uniform_count
     };
 
@@ -175,6 +178,9 @@ private:
 
     void build_program(int index);
     void request(int index);
+    // The BLA table for the current reference and a view whose largest |dc| is `max_dc`:
+    // rebuilt and uploaded when it does not cover max_dc or covers far more.
+    void update_bla(double max_dc);
 
     ShaderFiles shader_source_;
     GlslTarget target_;
@@ -188,6 +194,9 @@ private:
     GLuint orbit_texture_ = 0;
     int orbit_shift_ = 0;
     bool orbit_uploaded_ = false;
+    GLuint bla_texture_ = 0;
+    BlaTable bla_;                                  // uploaded to bla_texture_
+    const ReferenceOrbit* bla_reference_ = nullptr; // what bla_ was built from
     std::shared_ptr<const ReferenceOrbit> reference_;
     DrawMode last_mode_ = DrawMode::float32;
     std::vector<std::filesystem::path> shader_files_;

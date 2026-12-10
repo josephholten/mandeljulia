@@ -100,6 +100,8 @@ reference. While a new reference is computed, the previous one keeps drawing.
 The view's origin is stored as exact decimal strings, as many digits as the depth needs, so
 state files, PNG metadata and paths keep deep views exactly. `"precision"` in a state file
 is `"auto"` (the default), `"float"` (never perturbation) or `"perturbation"` (always, in 2D).
+`"bla": false` turns off the bilinear approximation, which skips the iterations where the
+offsets stay linear (about 3× faster at 1e-50, 6× at 1e-100); it is on by default.
 
 Depth limits: with MPFR, a scale of about 1e-300 (the scale is a double). Without MPFR,
 reference orbits are computed in double-double, which is enough down to about 1e-23; deeper

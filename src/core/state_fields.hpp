@@ -240,6 +240,7 @@ template <class V, same_or_const<ViewState> Self> void describe(V& v, Self& stat
     v.object("function", state.function);
     v.integer("slice", state.slice_dim, 2, 3);
     v.enumeration("precision", state.precision, k_precision_names);
+    v.boolean("bla", state.bla);
     v.object("frame", state.frame);
     v.integer("iterations", state.max_iterations, 1, 100'000'000);
     v.number("bailout", state.bailout, {2.0, 1e300});

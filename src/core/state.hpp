@@ -361,6 +361,9 @@ struct ViewState {
     ComplexFunction function; // formula surface
     int slice_dim = 2;
     Precision precision = Precision::automatic;
+    // Deep zoom: skip the iterations where the deltas are linear (bilinear approximation,
+    // perturbation.hpp), within fp32's rounding; false iterates every step.
+    bool bla = true;
     Frame frame;
     int max_iterations = 500;
     double bailout = 256.0; // escape radius (2D)
