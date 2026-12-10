@@ -15,16 +15,33 @@ constexpr double k_min_speed = 0.01;
 constexpr double k_max_speed = 20.0;
 
 struct Move {
-    SDL_Scancode plus, minus;
+    Action plus, minus;
     int axis;
 };
 
 constexpr Move k_moves[] = {
-    {SDL_SCANCODE_D, SDL_SCANCODE_A, 0},
-    {SDL_SCANCODE_SPACE, SDL_SCANCODE_C, 1},
-    {SDL_SCANCODE_W, SDL_SCANCODE_S, 2},
-    {SDL_SCANCODE_E, SDL_SCANCODE_Q, 3},
+    {Action::move_right, Action::move_left, 0},
+    {Action::move_up, Action::move_down, 1},
+    {Action::move_forward, Action::move_back, 2},
+    {Action::move_4d_plus, Action::move_4d_minus, 3},
 };
+
+// Rotations by a fixed step, forwards and back, in the planes 01 02 03 12 13 23.
+struct Rotation {
+    Action forward, back;
+    int a, b;
+};
+
+constexpr Rotation k_rotations[] = {
+    {Action::rotate_xy, Action::rotate_xy_back, 0, 1},
+    {Action::rotate_xz, Action::rotate_xz_back, 0, 2},
+    {Action::rotate_xw, Action::rotate_xw_back, 0, 3},
+    {Action::rotate_yz, Action::rotate_yz_back, 1, 2},
+    {Action::rotate_yw, Action::rotate_yw_back, 1, 3},
+    {Action::rotate_zw, Action::rotate_zw_back, 2, 3},
+};
+
+constexpr Action k_faces[] = {Action::face_x, Action::face_y, Action::face_z, Action::face_w};
 
 double tan_half_fov(const ViewState& state) {
     return std::tan(0.5 * state.raymarch.fov * std::numbers::pi / 180.0);
@@ -40,64 +57,75 @@ void turn_to(ViewState& state, const Mat4& axes) {
 
 } // namespace
 
-void apply_held_keys(ViewState& state, const Controls& controls, const bool* keys, double dt) {
+void apply_held_actions(ViewState& state, const Controls& controls, const ActionSet& held,
+                        double dt) {
     Frame& frame = state.frame;
-    // Scancodes, not key codes: the same physical keys on QWERTZ/AZERTY layouts.
     const double step = 2.0 * frame.scale * controls.move_speed * dt;
     for (const Move& move : k_moves) {
-        const double direction = (keys[move.plus] ? 1.0 : 0.0) - (keys[move.minus] ? 1.0 : 0.0);
+        const double direction =
+            (has(held, move.plus) ? 1.0 : 0.0) - (has(held, move.minus) ? 1.0 : 0.0);
         if (direction != 0.0) frame.move((direction * step) * frame.axes[move.axis]);
     }
-    const double turn = k_turn_speed * dt;
-    if (keys[SDL_SCANCODE_LEFT]) turn_to(state, rotate_local(frame.axes, 0, 2, turn));
-    if (keys[SDL_SCANCODE_RIGHT]) turn_to(state, rotate_local(frame.axes, 0, 2, -turn));
-    if (keys[SDL_SCANCODE_UP]) turn_to(state, rotate_local(frame.axes, 1, 2, turn));
-    if (keys[SDL_SCANCODE_DOWN]) turn_to(state, rotate_local(frame.axes, 1, 2, -turn));
+    const double angle = k_turn_speed * dt;
+    if (has(held, Action::turn_left)) turn_to(state, rotate_local(frame.axes, 0, 2, angle));
+    if (has(held, Action::turn_right)) turn_to(state, rotate_local(frame.axes, 0, 2, -angle));
+    if (has(held, Action::turn_up)) turn_to(state, rotate_local(frame.axes, 1, 2, angle));
+    if (has(held, Action::turn_down)) turn_to(state, rotate_local(frame.axes, 1, 2, -angle));
 }
 
-bool handle_navigation_key(ViewState& state, const Frame& home, Controls& controls, SDL_Keycode key,
-                           SDL_Keymod mod, const bool* keys) {
-    if (mod & (SDL_KMOD_CTRL | SDL_KMOD_ALT | SDL_KMOD_GUI)) return false;
-
-    if (key >= SDLK_1 && key <= SDLK_6) {
-        static constexpr int planes[6][2] = {{0, 1}, {0, 2}, {0, 3}, {1, 2}, {1, 3}, {2, 3}};
-        const auto& plane = planes[key - SDLK_1];
-        const double angle = (mod & SDL_KMOD_SHIFT) ? -k_rotation_step : k_rotation_step;
-        turn_to(state, rotate_local(state.frame.axes, plane[0], plane[1], angle));
-        return true;
-    }
-    if (key >= SDLK_F1 && key <= SDLK_F4) {
-        // Chords: every F1-F4 key held right now contributes its axis.
+bool handle_navigation(ViewState& state, const Frame& home, Controls& controls,
+                       const ActionSet& fired, const Bindings& bindings, const bool* keys) {
+    bool handled = false;
+    for (const Rotation& r : k_rotations)
+        for (const bool back : {false, true})
+            if (has(fired, back ? r.back : r.forward)) {
+                const double angle = back ? -k_rotation_step : k_rotation_step;
+                turn_to(state, rotate_local(state.frame.axes, r.a, r.b, angle));
+                handled = true;
+            }
+    for (int face = 0; face < 4; ++face) {
+        if (!has(fired, k_faces[face])) continue;
+        // Chords: every face key held right now contributes its axis.
         Vec4 direction{};
         for (int axis = 0; axis < 4; ++axis)
-            if (keys[SDL_SCANCODE_F1 + axis]) direction[axis] = 1.0;
-        direction[key - SDLK_F1] = 1.0;
+            if (keys && bindings.is_down(k_faces[axis], keys)) direction[axis] = 1.0;
+        direction[face] = 1.0;
         turn_to(state, looking_toward(direction));
-        return true;
+        handled = true;
     }
-    switch (key) {
-    case SDLK_PLUS:
-    case SDLK_EQUALS:
-    case SDLK_KP_PLUS:
+    if (has(fired, Action::faster)) {
         controls.move_speed = std::min(controls.move_speed * k_speed_factor, k_max_speed);
-        return true;
-    case SDLK_MINUS:
-    case SDLK_KP_MINUS:
-        controls.move_speed = std::max(controls.move_speed / k_speed_factor, k_min_speed);
-        return true;
-    case SDLK_R:
-    case SDLK_HOME:
-        state.frame = home;
-        return true;
-    default:
-        return false;
+        handled = true;
     }
+    if (has(fired, Action::slower)) {
+        controls.move_speed = std::max(controls.move_speed / k_speed_factor, k_min_speed);
+        handled = true;
+    }
+    if (has(fired, Action::reset)) {
+        state.frame = home;
+        handled = true;
+    }
+    return handled;
+}
+
+void turn(ViewState& state, double right, double down) {
+    // Jan's rotate_yaw(-dx * s), rotate_pitch(dy * s): his rotation4 is mj's givens.
+    turn_to(state, rotate_local(rotate_local(state.frame.axes, 0, 2, -right), 1, 2, down));
+}
+
+void rotate_view(ViewState& state, int i, int j, double angle) {
+    turn_to(state, rotate_local(state.frame.axes, i, j, angle));
 }
 
 void orbit(Frame& frame, double right, double down) {
     // Grab-the-object feel: dragging right turns the view direction towards -axis 0 seen from
     // the object, so the eye swings left; the focus point stays put.
     frame.axes = rotate_local(rotate_local(frame.axes, 0, 2, -right), 1, 2, down);
+}
+
+void roll(Frame& frame, double angle) {
+    // Axis 0 turning towards axis 1 turns the picture the other way.
+    frame.axes = rotate_local(frame.axes, 0, 1, -angle);
 }
 
 void set_slice(ViewState& state, int slice_dim) {

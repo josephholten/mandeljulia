@@ -6,6 +6,7 @@ add_executable(mj_unit_tests
     unit/image_test.cpp
     unit/path_test.cpp
     unit/perturbation_test.cpp
+    unit/settings_test.cpp
     unit/shader_source_test.cpp
     unit/so4_test.cpp
     unit/state_test.cpp
@@ -13,6 +14,11 @@ add_executable(mj_unit_tests
 target_link_libraries(mj_unit_tests PRIVATE mj_core mj_gpu doctest::doctest mj_warnings)
 target_compile_definitions(mj_unit_tests PRIVATE MJ_STATES_DIR="${PROJECT_SOURCE_DIR}/states"
                                                  MJ_SOURCE_SHADER_DIR="${PROJECT_SOURCE_DIR}/shaders")
+# Key names (SDL's tables; no window needed), with the viewer.
+if(TARGET mj_input)
+    target_sources(mj_unit_tests PRIVATE unit/bindings_test.cpp)
+    target_link_libraries(mj_unit_tests PRIVATE mj_input)
+endif()
 add_test(NAME unit COMMAND mj_unit_tests)
 set_tests_properties(unit PROPERTIES LABELS unit)
 

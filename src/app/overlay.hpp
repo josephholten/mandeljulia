@@ -7,13 +7,14 @@
 //            settings, section mode and the divider, status
 //   fields   every field of the state (app/field_editor.hpp), with a filter
 //   console  commands in mjrender's --set syntax and the log (app/console.hpp)
-//   help     keys, the non-default fields, credits and licences
-// Edits stay in memory until saved.
+//   settings key and mouse bindings, presets, sensitivity (app/settings_overlay.hpp)
+//   help     keys (from the bindings), the non-default fields, credits and licences
+// Edits of the state stay in memory until saved; edits of the settings are saved at once.
 
+#include "app/bindings.hpp"
 #include "app/mesh_export.hpp"
+#include "app/user_settings.hpp"
 #include "core/state.hpp"
-
-#include <SDL3/SDL_events.h>
 
 #include <optional>
 #include <string>
@@ -55,20 +56,24 @@ enum class OverlayAction { none, open, save, screenshot, focus };
 
 struct OverlayRequests {
     OverlayAction action = OverlayAction::none;
-    std::vector<SDL_KeyboardEvent> keys; // buttons standing in for keys (rotations, views)
+    ActionSet actions; // buttons standing in for keys (rotations, views)
     std::optional<MeshExportOptions> export_mesh;
     bool cancel_mesh = false;
-    std::string example; // a built-in example state to show
+    std::string example;           // a built-in example state to show
+    bool settings_changed = false; // the settings tab changed `settings`: apply and save
+    bool save_settings = false;    // save them even over a file that did not load
 };
 
-// Returns true if the user edited `state`.
-bool draw_overlay(ViewState& state, const OverlayInfo& info, OverlayRequests& requests);
+// Returns true if the user edited `state`. The settings tab edits `settings` and starts
+// captures of keys in it.
+bool draw_overlay(ViewState& state, UserSettings& settings, const OverlayInfo& info,
+                  OverlayRequests& requests);
 
 // On-screen controls for touch screens: buttons standing in for the navigation keys.
 struct TouchPad {
     bool visible = false;
-    std::vector<SDL_Scancode> held;      // movement buttons held down this frame
-    std::vector<SDL_KeyboardEvent> keys; // other buttons pressed (and repeating) this frame
+    ActionSet held;    // movement buttons held down this frame
+    ActionSet pressed; // other buttons pressed (and repeating) this frame
 };
 
 // The buttons in the top left corner, always shown: the overlay and the pad on or off; then

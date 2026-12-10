@@ -1,0 +1,139 @@
+#pragma once
+
+// The viewer's actions and mouse manipulators, described once: their names in settings.json,
+// what the help shows, and their default keys and buttons: mj's, whose keys are Jan's
+// (core/settings.hpp has presets with Jan's own mouse and others). Adding an action is one line in
+// MJ_ACTIONS plus what it does in the app (app/main.cpp, app/controls.cpp); the settings file, the
+// bindings, the overlay's settings tab and the generated help follow from the table.
+//
+// Kinds:
+//   held      active while a key is held, checked every frame; by physical key (scancode),
+//             so movement stays where it is on QWERTZ and AZERTY keyboards
+//   pressed   fires on a key press, by the key's meaning on the current layout (keycode)
+//   physical  fires on a key press, by physical key
+//
+// Key names are SDL's (SDL_GetKeyName, SDL_GetScancodeName for held and physical keys), with
+// modifiers in front: "Ctrl+O", "Shift+1", "Left Shift". A press fires the bindings whose
+// modifiers are all held, and of those only the ones with the most modifiers: with "R" and
+// "Ctrl+R" bound, Ctrl+R fires only the latter, Shift+R the former.
+
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <initializer_list>
+#include <string_view>
+
+namespace mj {
+
+enum class ActionKind : std::uint8_t { held, pressed, physical };
+
+// X(name, kind, description, default keys...)
+#define MJ_ACTIONS(X)                                                                              \
+    X(move_right, held, "move right (axis 0)", "D")                                                \
+    X(move_left, held, "move left", "A")                                                           \
+    X(move_up, held, "move up (axis 1)", "Space")                                                  \
+    X(move_down, held, "move down", "C")                                                           \
+    X(move_forward, held, "move forward (axis 2)", "W")                                            \
+    X(move_back, held, "move back", "S")                                                           \
+    X(move_4d_plus, held, "move along axis 3", "E")                                                \
+    X(move_4d_minus, held, "move back along axis 3", "Q")                                          \
+    X(turn_left, held, "turn left (3D: about the eye)", "Left")                                    \
+    X(turn_right, held, "turn right", "Right")                                                     \
+    X(turn_up, held, "turn up", "Up")                                                              \
+    X(turn_down, held, "turn down", "Down")                                                        \
+    X(carry_light, held, "carry the light in front of the eye (3D)", "L")                          \
+    X(faster, pressed, "move faster", "+", "=", "Keypad +")                                        \
+    X(slower, pressed, "move slower", "-", "Keypad -")                                             \
+    X(rotate_xy, pressed, "rotate in plane 01", "1")                                               \
+    X(rotate_xy_back, pressed, "rotate back in plane 01", "Shift+1")                               \
+    X(rotate_xz, pressed, "rotate in plane 02", "2")                                               \
+    X(rotate_xz_back, pressed, "rotate back in plane 02", "Shift+2")                               \
+    X(rotate_xw, pressed, "rotate in plane 03", "3")                                               \
+    X(rotate_xw_back, pressed, "rotate back in plane 03", "Shift+3")                               \
+    X(rotate_yz, pressed, "rotate in plane 12", "4")                                               \
+    X(rotate_yz_back, pressed, "rotate back in plane 12", "Shift+4")                               \
+    X(rotate_yw, pressed, "rotate in plane 13", "5")                                               \
+    X(rotate_yw_back, pressed, "rotate back in plane 13", "Shift+5")                               \
+    X(rotate_zw, pressed, "rotate in plane 23", "6")                                               \
+    X(rotate_zw_back, pressed, "rotate back in plane 23", "Shift+6")                               \
+    X(face_x, pressed, "face +x (held together: the diagonal)", "F1")                              \
+    X(face_y, pressed, "face +y", "F2")                                                            \
+    X(face_z, pressed, "face +z", "F3")                                                            \
+    X(face_w, pressed, "face +w", "F4")                                                            \
+    X(reset, pressed, "back to the view in the state file", "R", "Home")                           \
+    X(autofocus, pressed, "depth of field, focused on the centre (3D)", "F")                       \
+    X(mouse_look, pressed, "mouse look on/off (3D; Esc leaves)", "M")                              \
+    X(overlay, pressed, "this panel", "Tab", "Return")                                             \
+    X(overlay_anywhere, physical, "this panel, also while typing in it", "`")                      \
+    X(fullscreen, pressed, "fullscreen", "F11")                                                    \
+    X(screenshot, pressed, "screenshot next to the state file", "F12")                             \
+    X(open, pressed, "open a state, path or PNG", "Ctrl+O")                                        \
+    X(save, pressed, "save the state file", "Ctrl+S")                                              \
+    X(reload, pressed, "reload the state file", "Ctrl+R")                                          \
+    X(keyframe, pressed, "append a keyframe to <state>.path.json", "K")                            \
+    X(play, pressed, "play / pause that path", "P")                                                \
+    X(path_restart, pressed, "path open: restart", "R")                                            \
+    X(path_back, pressed, "path open: 1 s back", ",")                                              \
+    X(path_forward, pressed, "path open: 1 s forward", ".")                                        \
+    X(path_back_frame, pressed, "path open: one frame back", "Shift+,")                            \
+    X(path_forward_frame, pressed, "path open: one frame forward", "Shift+.")                      \
+    X(path_leave, pressed, "path open: leave it", "Escape")
+
+// Mouse buttons ("Left", "Middle", "Right", "X1", "X2", "Wheel") and what a drag or a turn of
+// the wheel with them does. Modifiers are written as for keys, and may include one other
+// button held down ("Middle+Wheel"). A button with modifiers that no binding names falls back
+// to its binding with the most of them, as keys do. In 2D, orbit and look pan.
+// X(name, description, default buttons...)
+#define MJ_MANIPULATORS(X)                                                                         \
+    X(orbit, "drag: 3D orbit about the focus point; 2D pan", "Left")                               \
+    X(pan, "drag: pan (3D: moves the focus point in its plane)", "Right", "Middle", "Shift+Left")  \
+    X(roll, "drag: roll about the view axis, following the angle around the centre")               \
+    X(zoom, "drag up / wheel: 3D dolly to the focus point; 2D zoom (wheel: about the cursor)",     \
+      "Wheel")                                                                                     \
+    X(zoom_to_mouse, "drag up / wheel: zoom towards the point under the cursor")                   \
+    X(rotate_4d_y, "wheel / drag up: rotate in plane 13, y into w (Jan's wheel)", "Shift+Wheel")   \
+    X(rotate_4d_x, "wheel / drag right: rotate in plane 03, x into w", "Alt+Wheel")                \
+    X(look, "click: start mouse look (3D); drag (2D): pan")                                        \
+    X(light, "held: carry the light in front of the eye; double click: put it there (3D)")
+
+#define MJ_ENUM_ENTRY(name, ...) name,
+enum class Action : std::uint8_t { MJ_ACTIONS(MJ_ENUM_ENTRY) count };
+enum class Manipulator : std::uint8_t { MJ_MANIPULATORS(MJ_ENUM_ENTRY) count };
+#undef MJ_ENUM_ENTRY
+
+inline constexpr std::size_t k_action_count = static_cast<std::size_t>(Action::count);
+inline constexpr std::size_t k_manipulator_count = static_cast<std::size_t>(Manipulator::count);
+
+// At most this many default keys per action.
+inline constexpr std::size_t k_max_default_keys = 3;
+
+struct ActionInfo {
+    std::string_view name;
+    ActionKind kind;
+    std::string_view description;
+    std::array<std::string_view, k_max_default_keys> defaults{};
+};
+
+struct ManipulatorInfo {
+    std::string_view name;
+    std::string_view description;
+    std::array<std::string_view, k_max_default_keys> defaults{};
+};
+
+#define MJ_ACTION_INFO(name, kind, description, ...)                                               \
+    ActionInfo{#name, ActionKind::kind, description, {__VA_ARGS__}},
+#define MJ_MANIPULATOR_INFO(name, description, ...)                                                \
+    ManipulatorInfo{#name, description, {__VA_ARGS__}},
+inline constexpr ActionInfo k_actions[] = {MJ_ACTIONS(MJ_ACTION_INFO)};
+inline constexpr ManipulatorInfo k_manipulators[] = {MJ_MANIPULATORS(MJ_MANIPULATOR_INFO)};
+#undef MJ_ACTION_INFO
+#undef MJ_MANIPULATOR_INFO
+
+constexpr const ActionInfo& info(Action action) {
+    return k_actions[static_cast<std::size_t>(action)];
+}
+constexpr const ManipulatorInfo& info(Manipulator manipulator) {
+    return k_manipulators[static_cast<std::size_t>(manipulator)];
+}
+
+} // namespace mj

@@ -3,7 +3,8 @@
 // Keyboard and mouse navigation, modelled on Jan's MandelJulia bindings so the same keys keep
 // their meaning between the 2D slice and the 3D view. All motion is in the frame's own axes:
 // 0 right, 1 up, 2 forward, 3 the fourth direction. Turning pivots about the view centre in 2D
-// and about the eye in 3D (Jan's camera turns in place).
+// and about the eye in 3D (Jan's camera turns in place). The keys are bindings of the actions
+// in core/actions.hpp (app/bindings.hpp, settings.json); by default:
 //
 //   A/D, Space/C, W/S, E/Q   move along local axes 0, 1, 2, 3 (held; speed scales with zoom)
 //   +/-                      movement speed
@@ -16,10 +17,10 @@
 //   right/middle/Shift drag  pan (3D: in the focus plane)
 //   L (held, 3D)             carry the light 1.5 in front of the eye (main.cpp; Jan: right
 //                            mouse button)
+//   M (3D)                   mouse look: the mouse turns the view about the eye (main.cpp)
 
+#include "app/bindings.hpp"
 #include "core/state.hpp"
-
-#include <SDL3/SDL_keyboard.h>
 
 namespace mj {
 
@@ -27,16 +28,30 @@ struct Controls {
     double move_speed = 0.5; // view heights per second
 };
 
-// Continuous motion from held keys. `keys` is SDL_GetKeyboardState().
-void apply_held_keys(ViewState& state, const Controls& controls, const bool* keys, double dt);
+// Continuous motion from the held actions (moving and turning).
+void apply_held_actions(ViewState& state, const Controls& controls, const ActionSet& held,
+                        double dt);
 
-// One-shot keys. Returns true if the key was handled. R restores `home`, the frame in the
-// state file.
-bool handle_navigation_key(ViewState& state, const Frame& home, Controls& controls, SDL_Keycode key,
-                           SDL_Keymod mod, const bool* keys);
+// One-shot actions. Returns true if one was handled. Reset restores `home`, the frame in the
+// state file. A face takes the other face keys held as a diagonal (`keys` is
+// SDL_GetKeyboardState(); nullptr: none).
+bool handle_navigation(ViewState& state, const Frame& home, Controls& controls,
+                       const ActionSet& fired, const Bindings& bindings, const bool* keys);
+
+// Turn the view by the given angles (radians; right, down): about the eye in 3D, about the
+// view centre in 2D, as the arrow keys do. Mouse look, as Jan's: yaw -dx, pitch dy.
+void turn(ViewState& state, double right, double down);
+
+// Rotate the view in its plane of axes i and j (as the keys 1-6), pivoting as turn() does.
+// The wheel's rotations into the fourth dimension (Jan's: planes 1-3 and 0-3).
+void rotate_view(ViewState& state, int i, int j, double angle);
 
 // 3D mouse drag: orbit about the focus point by the given angles (radians; right, down).
 void orbit(Frame& frame, double right, double down);
+
+// Roll by `angle` (radians, the picture turning counter-clockwise): a rotation in the plane of
+// axes 0 and 1, about the view axis in 3D and the view centre in 2D.
+void roll(Frame& frame, double angle);
 
 // The overlay's view switches (no keys of their own).
 

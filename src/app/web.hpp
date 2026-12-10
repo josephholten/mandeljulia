@@ -25,5 +25,12 @@ void download(const std::filesystem::path& file, const char* mime_type);
 void choose_file();
 // The file chosen since the last call, once; empty if none.
 std::filesystem::path opened_file();
+// The settings (core/settings.hpp) in localStorage, as JSON text; empty if there are none or
+// the browser refuses storage (private mode). store_settings returns false if it refused.
+std::string load_settings();
+bool store_settings(const std::string& json);
+// Whether the page holds the pointer lock that mouse look asks for. The browser grants it
+// only after a key press or click, and ends it itself on Esc.
+bool pointer_locked();
 
 } // namespace mj::web

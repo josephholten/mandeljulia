@@ -100,6 +100,10 @@ there, and it works, but the Mac version gets less testing than the others.
 
 - **Tab** (or Enter) shows and hides the side panel with the current settings and all keys.
 - Drag with the mouse to move, and scroll to zoom.
+- The panel's **settings** tab changes the keys and the mouse (with presets for Jan's
+  original program, Minecraft-style flying and ParaView's mouse). mj saves them in
+  `%APPDATA%\mj\settings.json` on Windows and `~/Library/Application Support/mj/settings.json`
+  on macOS, or in a `settings.json` next to `mj.exe` if one is there (a portable copy).
 - **F12** saves a picture next to the state file. Opening that picture later (Ctrl+O, dropping
   it onto mj, or `mj picture.png`) brings the same view back.
 - **Ctrl+S** saves the current view to the state file (`state.json` if none was opened).
