@@ -177,6 +177,15 @@ and his materials, floor, cutaway, lens, ghost mode and ghost-ray overlay:
 ./build/release/mjrender --set ghost_rays.enabled=true --set ghost_rays.count=4 states/jan_look.json
 ```
 
+Colourings that show the mathematics (DESIGN.md, "Colourings"): the period of the attracting
+cycle of z² + c (also the interior of a 2D slice), orbit traps, and grid lines of c (the
+Julia sets the slice is stacked from) or z₀ on the surface:
+
+```sh
+./build/release/mjrender --set surface.color_mode=period --set surface.lines.enabled=true states/jan_distance.json
+./build/release/mjrender --set surface.color_mode=trap --set surface.trap.shape=circle states/jan_look.json
+```
+
 ### Tests
 
 `ctest` runs the unit tests and, when the tools are installed, the shader validation

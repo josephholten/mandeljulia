@@ -39,6 +39,10 @@ constexpr const char* k_uniform_names[] = {
     "u_focus_distance", "u_lens",
     "u_chromatic",      "u_unblocked",
     "u_ghost_palette",  "u_ghost_rays",
+    "u_period",         "u_period_epsilon",
+    "u_trap_mode",      "u_trap",
+    "u_trap_mix",       "u_lines",
+    "u_lines_params",   "u_lines_color",
 };
 static_assert(std::size(k_uniform_names) == Renderer::uniform_count);
 
@@ -91,6 +95,29 @@ int raymarch_program(const ViewState& state) {
 double rays_per_pixel(const ViewState& state) {
     return (needs_optics(state) ? 2.0 + state.material.bounces : 1.0) +
            (needs_ghost_rays(state) ? 2.0 * state.ghost_rays.count : 0.0);
+}
+
+// surface.lines as bits of world coordinates (coloring.glsl), without those constant in the
+// slice: on them every point would lie on a line or none would.
+int line_mask(const ViewState& state) {
+    const Lines& lines = state.surface.lines;
+    if (!lines.enabled || lines.width <= 0.0) return 0;
+    const int wanted = lines.coordinates == LineCoordinates::c    ? 0b1100
+                       : lines.coordinates == LineCoordinates::z0 ? 0b0011
+                                                                  : 0b1111;
+    int mask = 0;
+    for (int k = 0; k < 4; ++k) {
+        double along = 0.0;
+        for (int i = 0; i < 3; ++i) along += state.frame.axes[i][k] * state.frame.axes[i][k];
+        if ((wanted >> k & 1) && along > 1e-10) mask |= 1 << k;
+    }
+    return mask;
+}
+
+// Extra iterations per pixel of the period colouring (period.glsl), at most.
+double period_iterations(const ViewState& state) {
+    const Period& p = state.surface.period;
+    return state.surface.color_mode == ColorMode::period ? p.iterations + p.max_period : 0.0;
 }
 
 float to_float(double x) {
@@ -325,6 +352,16 @@ void Renderer::draw(const ViewState& state, int width, int height, DrawOptions o
         glUniform3f(loc[u_mono_color], to_float(s.mono_color[0]), to_float(s.mono_color[1]),
                     to_float(s.mono_color[2]));
         uniform(loc[u_palette_point], s.palette_point);
+        const Trap& trap = s.trap;
+        glUniform3i(loc[u_trap_mode], static_cast<int>(trap.shape), trap.iteration ? 1 : 0,
+                    trap.iterations);
+        glUniform4f(loc[u_trap], to_float(trap.center_re), to_float(trap.center_im),
+                    to_float(trap.radius), to_float(trap.scale));
+        glUniform1f(loc[u_trap_mix], to_float(trap.mix));
+        glUniform1i(loc[u_lines], line_mask(state));
+        glUniform2f(loc[u_lines_params], to_float(s.lines.spacing), to_float(s.lines.width));
+        glUniform3f(loc[u_lines_color], to_float(s.lines.color[0]), to_float(s.lines.color[1]),
+                    to_float(s.lines.color[2]));
         const Camera& c = state.camera;
         glUniform1f(loc[u_exposure], to_float(std::exp2(c.exposure)));
         glUniform1f(loc[u_contrast], to_float(c.contrast));
@@ -358,6 +395,13 @@ void Renderer::draw(const ViewState& state, int width, int height, DrawOptions o
                     to_float(g.angle * std::numbers::pi / 180.0), static_cast<float>(g.count));
     } else {
         glUniform1f(loc[u_bailout2], to_float(state.bailout * state.bailout));
+        glUniform1i(loc[u_color_mode], static_cast<int>(state.surface.color_mode));
+    }
+    {
+        const Period& p = state.surface.period;
+        glUniform4i(loc[u_period], p.iterations, p.max_period, p.rings,
+                    p.fallback == PeriodFallback::grey ? 1 : 0);
+        glUniform1f(loc[u_period_epsilon], to_float(p.epsilon));
     }
     if (index == 2) {
         int exponent = 0;
@@ -378,7 +422,7 @@ void Renderer::draw(const ViewState& state, int width, int height, DrawOptions o
     // worst case is split into bands of rows, each flushed as a submission of its own.
     const double worst =
         state.slice_dim == 2
-            ? static_cast<double>(state.max_iterations) * width * height / k_band_steps
+            ? (state.max_iterations + period_iterations(state)) * width * height / k_band_steps
             : rays_per_pixel(state) * width * height / k_band_rays;
     const int bands = std::clamp(static_cast<int>(std::ceil(worst)), 1, std::max(1, height / 16));
     auto draw_bands = [&] {

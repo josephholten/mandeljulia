@@ -82,6 +82,12 @@ vec3 camera_sample(vec2 pixel, int lens_index) {
         origin += lens.x * u_axes[0] + lens.y * u_axes[1];
         direction = normalize(focus - origin);
     }
+    // For the surface lines (coloring.glsl): the pixel size of the parallel projections.
+    float parallel = u_projection == 1 || u_projection == 2 || u_projection == 3 ||
+                     u_projection == 5 ? 1.0
+                   : u_projection == 6 ? smoothstep(0.0, 1.0, clamp(u_morph, 0.0, 2.0)) : 0.0;
+    g_ray_direction = direction;
+    g_pixel_spread = vec2(parallel * u_scale, (1.0 - parallel) * u_tan_half_fov) * 2.0 / u_resolution.y;
     return camera_post(shade_ray(origin, direction, screen), screen);
 }
 

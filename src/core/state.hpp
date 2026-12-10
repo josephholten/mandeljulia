@@ -112,9 +112,64 @@ enum class SurfacePalette {
     travel_distance, // the ray's length to the hit, banded
 };
 // ghost: Jan's volumetric tint by the escape counts along the primary ray (smooth colouring off).
-enum class ColorMode { palette, monochrome, ghost };
+// trap, period: the orbit trap and the attracting cycle's period (`Surface::trap`, `period`).
+enum class ColorMode { palette, monochrome, ghost, trap, period };
 enum class GhostPalette { neon, fire, ocean, aurora, monochrome, ice };
 using Color = std::array<double, 3>; // linear RGB
+
+// Orbit trap colouring (color_mode trap): the smallest distance of the hit point's orbit
+// z_1 .. z_n to a trap in the z-plane, through the palette's colours.
+enum class TrapShape {
+    point,  // |z - centre|
+    circle, // ||z - centre| - radius|
+    line,   // |Im(z - centre)|: the horizontal line through the centre
+    cross,  // min(|Re(z - centre)|, |Im(z - centre)|)
+};
+
+struct Trap {
+    TrapShape shape = TrapShape::point;
+    double center_re = 0.0, center_im = 0.0;
+    double radius = 0.5;    // circle
+    double scale = 0.25;    // the colour is halfway at this distance
+    int iterations = 96;    // orbit points tested
+    bool iteration = false; // hue from the iteration of the closest approach instead
+    double mix = 1.0;       // share of the trap colour over Jan's palette
+
+    bool operator==(const Trap&) const = default;
+};
+
+// Interior period colouring (color_mode period): the period p of the attracting cycle of
+// z^2 + c, found on the critical orbit of the hit point's c (so it depends only on c), a hue
+// per period, shaded by rings of the cycle's multiplier |(f^p)'|.
+enum class PeriodFallback {
+    palette, // Jan's palette where no period is found
+    grey,    // dark grey where c is outside M, light grey where no cycle closed
+};
+
+struct Period {
+    int iterations = 1000; // burn-in on the critical orbit before the cycle is looked for
+    int max_period = 32;
+    double epsilon = 1e-3; // |z_{n+p} - z_n| below this closes the cycle
+    int rings = 6;         // rings of the multiplier modulus per component; 0: flat
+    PeriodFallback fallback = PeriodFallback::grey;
+
+    bool operator==(const Period&) const = default;
+};
+
+// Lines of a grid on the surface where world coordinates cross multiples of `spacing`:
+// for c, the Julia sets K_c that the slice is stacked from. Coordinates that are constant
+// in the slice draw nothing.
+enum class LineCoordinates { c, z0, all };
+
+struct Lines {
+    bool enabled = false;
+    LineCoordinates coordinates = LineCoordinates::c;
+    double spacing = 0.1;
+    double width = 1.5; // pixels
+    Color color{0.02, 0.02, 0.025};
+
+    bool operator==(const Lines&) const = default;
+};
 
 struct Surface {
     SurfacePalette palette = SurfacePalette::classic;
@@ -126,6 +181,9 @@ struct Surface {
     Color mono_color{0.30, 0.68, 1.00};
     Vec4 palette_point{0.0, 0.0, 0.0, 0.0};
     GhostPalette ghost_palette = GhostPalette::neon;
+    Trap trap;
+    Period period;
+    Lines lines;
 
     bool operator==(const Surface&) const = default;
 };

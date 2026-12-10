@@ -254,6 +254,61 @@ Deliberate deviations from Jan that are not flags, because they fix precision ra
 - **Jan's screenshot shading limit.** His F12 tiled render keeps whatever `uShadingIterationLimit` the preview quality level last set (24, 48, 96 or 160). His `reference/images/jan_default.png` was rendered with 24, which is why it matches mj best at `shading_iterations: 24`. In mj the state is what is rendered, always.
 - **Jan's screenshot frame.** His screenshots widen the view by `screenshot_ray_frame_scale` (1.219 for his window shape), i.e. tan(fov/2) is scaled by that. To reproduce one, scale both `fov`'s tangent and `frame.scale` by it.
 
+## Colourings: periods, orbit traps, lines
+
+Jan's palettes colour by the angles of z₀ and c. Three colourings show the mathematics
+instead (`shaders/coloring.glsl`, `period.glsl`), all off by default. They replace or overlay
+`surface_color` (Jan's is `jan_surface_color`), so the optics, lens and ghost variants get them
+too.
+
+- `surface.color_mode: period` (`surface.period`): the period p of the attracting cycle of
+  z² + c, on the **critical orbit** of the hit point's c rather than the hit point's own: the
+  hit points lie next to J_c, where orbits take long to settle, while every attracting cycle
+  attracts 0 (Fatou). After `iterations` (1000) steps of burn-in, p is the smallest period up
+  to `max_period` (32) with |z_{n+p} − z_n| < `epsilon` (10⁻³) whose multiplier
+  λ = ∏ 2z_k has |λ| < 1.05; requiring |λ| < 1 keeps a cycle near a bifurcation from being
+  read as the repelling one it just split from. A hue per period (hand-picked up to 8, then
+  golden-ratio steps), darkened towards the centre and with `rings` (6) bright rings at
+  |λ| = k/rings. Where no period is found, `fallback`: `grey` (light: no cycle closed; dark:
+  the critical orbit escapes) or `palette` (Jan's). The 2D slice (`slice2d.frag`, fp32 only,
+  not the perturbation shader) colours its interior the same way. Checked against the known
+  components: in the c-plane the cardioid is 1, the big bulb 2, the top and bottom bulbs 3;
+  in an orthographic side view of Im c = 0 the colour changes at Re c = −3/4, −5/4, −1.368
+  and shows the period-3 window at −1.75 and the 5- and 6-windows.
+- `surface.color_mode: trap` (`surface.trap`): min_k d(z_k, trap) over z₁ … z_n of the hit
+  point's orbit (`iterations` 96, stopping at escape), for a `point`, `circle` (`radius`),
+  `line` (the horizontal through the centre) or `cross` at (`center_re`, `center_im`), as
+  1 / (1 + d / `scale`) along a ramp of three colours of `surface.palette`; with `iteration`
+  the step of the closest approach picks the colour and d the brightness. `mix` blends it
+  over Jan's palette.
+- `surface.lines` (`enabled`, `coordinates`: `c`, `z0`, `all`; `spacing`, `width`, `color`):
+  lines where world coordinates cross multiples of `spacing`, mixed into the albedo before
+  lighting. Coordinates constant in the slice are skipped on the CPU. `width` is in pixels
+  of a 1080-line image, so supersampling and the adaptive resolution keep the look.
+
+Deviations and details:
+
+- **No fwidth.** The surface is shaded in divergent branches (hit or not, per pixel), where
+  screen derivatives are undefined, and they would be wrong across silhouettes anyway. The
+  screen derivative of a coordinate comes from the tangent plane instead: one pixel along a
+  screen axis s moves the hit point by pixel · (s − (s·n / d·n) d). The correction is clamped
+  to 4 and the footprint kept at least half of a camera-facing surface's, because Jan's
+  normal (`normal: shading_limit`) often points along c and would make the c-coordinates
+  constant on the surface. Lines closer than about 4 widths fade out instead of aliasing.
+  Under the parallel and curvilinear projections the pixel size is approximate.
+- **Refined for lines.** The default march stops at the first bounded sample, up to
+  max(step, 1/75) behind the surface, so the hit point jumps between sample shells and lines
+  break into dashes. Hits within that reach of a line are bisected (6 steps) along the camera
+  ray; the distance march and `refine: bisect` need nothing.
+- **Uniform branches, no variant.** With all three off, the plain program runs the same march
+  and only tests two uniforms per hit; mjbench shows no difference beyond noise (±2 %,
+  1920×1080, Radeon 780M). Cost when on (median frame time, `bench/3d_*.json`, close /
+  jan_default / rotated, off: 31 / 24 / 18 ms): period +25 / +12 / +10 %, trap
+  +7 / +3 / +1 %, lines +35 / +28 / +27 % (the bisection; with `march: distance` lines cost
+  ≈ 0–12 %), period with lines +58 / +40 / +34 %. The period loops are bounded (burn-in
+  ≤ 100000, period ≤ 1024) and added to the 2D slice's iteration budget for the GPU-timeout
+  banding.
+
 ## Performance plan
 
 - A lean shader per mode: a few hundred lines, not Jan's ~4k. Compile in under a second, which also makes hot reload pleasant.

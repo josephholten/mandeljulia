@@ -79,6 +79,40 @@ bool combo(const char* label, E& value, const std::string_view (&names)[N]) {
     return changed;
 }
 
+bool slider(const char* label, double& value, float min, float max, const char* format,
+            ImGuiSliderFlags flags = 0) {
+    float v = static_cast<float>(value);
+    if (!ImGui::SliderFloat(label, &v, min, max, format, flags)) return false;
+    value = v;
+    return true;
+}
+
+// Orbit traps, interior periods and grid lines (coloring.glsl): the settings that matter.
+bool edit_coloring(Surface& s) {
+    bool edited = false;
+    if (s.color_mode == ColorMode::trap) {
+        edited |= combo("trap", s.trap.shape, k_trap_shape_names);
+        edited |=
+            slider("trap scale", s.trap.scale, 0.005f, 2.0f, "%.3f", ImGuiSliderFlags_Logarithmic);
+        edited |= ImGui::Checkbox("closest iteration", &s.trap.iteration);
+    } else if (s.color_mode == ColorMode::period) {
+        edited |= ImGui::SliderInt("rings", &s.period.rings, 0, 16);
+        edited |= ImGui::SliderInt("burn-in", &s.period.iterations, 50, 20000, "%d",
+                                   ImGuiSliderFlags_Logarithmic);
+    }
+    edited |= ImGui::Checkbox("lines", &s.lines.enabled);
+    if (s.lines.enabled) {
+        ImGui::SameLine();
+        ImGui::PushItemWidth(100.0f);
+        edited |= combo("##line coordinates", s.lines.coordinates, k_line_coordinates_names);
+        ImGui::PopItemWidth();
+        edited |=
+            slider("spacing", s.lines.spacing, 0.005f, 1.0f, "%.3f", ImGuiSliderFlags_Logarithmic);
+        edited |= slider("line width", s.lines.width, 0.25f, 6.0f, "%.2f");
+    }
+    return edited;
+}
+
 // Jan's surface colouring and camera pipeline (3D only).
 bool edit_look(ViewState& state) {
     // Jan's "adaptive orbit distance estimation" and its hit threshold, and his escape threshold.
@@ -101,6 +135,7 @@ bool edit_look(ViewState& state) {
     }
     edited |= combo("tone mapping", state.camera.tone_mapping, k_tone_mapping_names);
     edited |= combo("colour mode", state.surface.color_mode, k_color_mode_names);
+    edited |= edit_coloring(state.surface);
     edited |= combo("projection", state.lens.projection, k_projection_names);
     edited |= ImGui::Checkbox("depth of field", &state.lens.depth_of_field);
     if (state.lens.depth_of_field) {
@@ -159,7 +194,16 @@ bool section_edit(ViewState& state) {
         state.palette.phase = phase;
         edited = true;
     }
-    if (state.slice_dim == 3) edited |= edit_look(state);
+    if (state.slice_dim == 3) {
+        edited |= edit_look(state);
+    } else {
+        // The interior coloured by the period of c's attracting cycle (period.glsl).
+        bool period = state.surface.color_mode == ColorMode::period;
+        if (ImGui::Checkbox("interior period", &period)) {
+            state.surface.color_mode = period ? ColorMode::period : ColorMode::palette;
+            edited = true;
+        }
+    }
     ImGui::PopItemWidth();
     return edited;
 }

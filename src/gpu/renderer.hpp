@@ -133,6 +133,14 @@ public:
         u_unblocked,
         u_ghost_palette,
         u_ghost_rays,
+        u_period,
+        u_period_epsilon,
+        u_trap_mode,
+        u_trap,
+        u_trap_mix,
+        u_lines,
+        u_lines_params,
+        u_lines_color,
         uniform_count
     };
 

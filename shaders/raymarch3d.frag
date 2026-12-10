@@ -443,7 +443,7 @@ vec3 palette_color(float z_angle, float c_angle, float c_radius, float orbit) {
 }
 
 // Jan's surface colouring (MandelJulia.py, "Surface coloring"), before lighting.
-vec3 surface_color(vec4 p, float t, vec4 normal) {
+vec3 jan_surface_color(vec4 p, float t, vec4 normal) {
     bool smooth_on = flag(MJ_FLAG_SMOOTH);
     bool diagnostic = u_color_mode != 1 && u_palette_style >= 7; // unlit-style data palettes
     vec3 color;
@@ -474,6 +474,8 @@ vec3 surface_color(vec4 p, float t, vec4 normal) {
     }
     return color * exp(-0.10 * t) * (0.88 + 0.12 * cos(12.0 * length(p.xy) * u_detail_scale));
 }
+
+#include "coloring.glsl" // surface_color: Jan's, orbit traps, periods, lines
 
 // Jan's camera pipeline: exposure, saturation, contrast about 0.18, tone mapping, vignette.
 vec3 camera_post(vec3 color, vec2 screen) {
@@ -567,6 +569,8 @@ void main() {
     screen.x *= u_resolution.x / u_resolution.y;
     vec4 direction =
         normalize(u_tan_half_fov * (screen.x * u_axes[0] + screen.y * u_axes[1]) + u_axes[2]);
+    g_ray_direction = direction;
+    g_pixel_spread = vec2(0.0, 2.0 * u_tan_half_fov / u_resolution.y);
     vec3 color = camera_post(shade_ray(u_eye, direction, screen), screen);
 #endif
 #ifdef MJ_OUTPUT_VALUES

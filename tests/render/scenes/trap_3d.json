@@ -1,0 +1,18 @@
+{
+  "schema": 1,
+  "slice": 3,
+  "iterations": 200,
+  "frame": {
+    "origin": ["0", "0", "0", "0"],
+    "axes": [[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 1, 0], [0, 0, 0, 1]],
+    "scale": "1.7320508075688772"
+  },
+  "raymarch": {"normal": "escape"},
+  "light": {"position": ["0.0", "0.0", "-1.5", "0.0"]},
+  "surface": {
+    "palette": "electric",
+    "color_mode": "trap",
+    "trap": {"shape": "circle", "radius": 0.5, "scale": 0.1},
+    "lines": {"enabled": true, "coordinates": "all", "spacing": 0.25, "color": [1.0, 0.9, 0.7]}
+  }
+}
