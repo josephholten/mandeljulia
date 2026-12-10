@@ -291,22 +291,90 @@ RayHit march(const ViewState& state, const Ray& ray) {
     return result;
 }
 
-std::optional<double> centre_focus_distance(const ViewState& state, int height) {
-    if (state.slice_dim != 3 || state.formula != Formula::complex_pair) return std::nullopt;
+namespace {
+
+double smoothstep(double edge0, double edge1, double x) {
+    const double s = std::clamp((x - edge0) / (edge1 - edge0), 0.0, 1.0);
+    return s * s * (3.0 - 2.0 * s);
+}
+
+// lens.glsl's camera_ray through screen point (sx, sy): [-1, 1] vertically, x scaled by the
+// aspect ratio, after the distortion.
+Ray lens_ray(const ViewState& state, double sx, double sy) {
     const Frame& f = state.frame;
-    const double tan_half_fov = std::tan(degrees_to_radians(0.5 * state.raymarch.fov));
-    const double eye_distance = f.scale / tan_half_fov;
-    // The centre ray of lens.glsl's projections: from the eye along the view axis, except for
-    // the isometric and oblique ones, which look at frame.origin along another direction.
-    Ray ray{to_vec4(f.origin) + (-eye_distance) * f.axes[2], f.axes[2],
-            2.0 * tan_half_fov / std::max(height, 1)};
-    if (state.lens.projection == Projection::isometric ||
-        state.lens.projection == Projection::oblique) {
-        ray.direction = state.lens.projection == Projection::isometric
-                            ? 0.5 * (f.axes[0] + f.axes[1] + f.axes[2] + f.axes[3])
-                            : normalized(0.5 * f.axes[0] + f.axes[2]);
-        ray.origin = to_vec4(f.origin) + (-eye_distance) * ray.direction;
+    const Lens& lens = state.lens;
+    const double t = std::tan(degrees_to_radians(0.5 * state.raymarch.fov));
+    const double eye_distance = f.scale / t;
+    const Vec4 origin = to_vec4(f.origin);
+    const double reverse_depth = std::max(2.0, 0.75 * state.raymarch.max_distance);
+    Ray ray{origin + (-eye_distance) * f.axes[2], f.axes[2]};
+    double local_x = sx * t, local_y = sy * t; // perspective direction, per unit of forward
+    double offset_x = 0.0, offset_y = 0.0;     // parallel offset in the image plane
+    switch (lens.projection) {
+    case Projection::perspective:
+        break;
+    case Projection::orthographic:
+        offset_x = sx * f.scale;
+        offset_y = sy * f.scale;
+        local_x = local_y = 0.0;
+        break;
+    case Projection::isometric:
+    case Projection::oblique: { // they look at frame.origin along another direction
+        const bool iso = lens.projection == Projection::isometric;
+        const Vec4 forward = iso ? 0.5 * (f.axes[0] + f.axes[1] + f.axes[2] + f.axes[3])
+                                 : normalized(0.5 * f.axes[0] + f.axes[2]);
+        const Vec4 right = iso ? 0.70710678 * (f.axes[0] - f.axes[1]) : f.axes[0];
+        const Vec4 up =
+            iso ? 0.40824829 * (f.axes[0] + f.axes[1]) + (-0.81649658) * f.axes[2] : f.axes[1];
+        ray.origin =
+            origin + (-eye_distance) * forward + (f.scale * sx) * right + (f.scale * sy) * up;
+        ray.direction = forward;
+        return ray;
     }
+    case Projection::curvilinear: { // equidistant fisheye
+        const double radial = std::hypot(sx, sy);
+        const double theta = std::min(radial * std::atan(t), 1.553343);
+        const double ux = radial > 1e-6 ? sx / radial : 0.0, uy = radial > 1e-6 ? sy / radial : 0.0;
+        ray.direction = normalized(std::sin(theta) * (ux * f.axes[0] + uy * f.axes[1]) +
+                                   std::cos(theta) * f.axes[2]);
+        return ray;
+    }
+    case Projection::reverse:
+        offset_x = sx * f.scale;
+        offset_y = sy * f.scale;
+        local_x = -offset_x / reverse_depth;
+        local_y = -offset_y / reverse_depth;
+        break;
+    case Projection::morph: {
+        const double m = std::clamp(lens.morph, 0.0, 2.0);
+        const double parallel = smoothstep(0.0, 1.0, m), reverse = smoothstep(1.0, 2.0, m);
+        const double per_screen = t * (1.0 - parallel) - f.scale * reverse / reverse_depth;
+        offset_x = sx * f.scale * parallel;
+        offset_y = sy * f.scale * parallel;
+        local_x = sx * per_screen;
+        local_y = sy * per_screen;
+        break;
+    }
+    }
+    ray.origin = ray.origin + offset_x * f.axes[0] + offset_y * f.axes[1];
+    ray.direction = normalized(local_x * f.axes[0] + local_y * f.axes[1] + f.axes[2]);
+    return ray;
+}
+
+} // namespace
+
+std::optional<double> focus_distance_at(const ViewState& state, int width, int height,
+                                        const ScreenPoint& point) {
+    if (state.slice_dim != 3 || state.formula != Formula::complex_pair) return std::nullopt;
+    width = std::max(width, 1);
+    height = std::max(height, 1);
+    // lens.glsl's camera_sample: the screen [-1, 1] vertically, x scaled by the aspect ratio,
+    // then the radial distortion.
+    const double sx = (2.0 * point.x - 1.0) * width / height, sy = 2.0 * point.y - 1.0;
+    const double distortion = 1.0 + state.lens.distortion * (sx * sx + sy * sy) * 0.18;
+    Ray ray = lens_ray(state, sx * distortion, sy * distortion);
+    ray.pixel_angle = 2.0 * std::tan(degrees_to_radians(0.5 * state.raymarch.fov)) / height;
+    const Frame& f = state.frame;
     const RayHit hit = march(state, ray);
     double t = hit.hit ? hit.t : -1.0;
     if (const double floor_t = intersect_floor(state, ray);
@@ -316,6 +384,16 @@ std::optional<double> centre_focus_distance(const ViewState& state, int height) 
     // The lens focuses on the plane focus_distance along the view axis from the ray's start;
     // kept within the field's range.
     return std::min(t * dot(ray.direction, f.axes[2]), 1e3);
+}
+
+bool apply_autofocus(ViewState& state, int width, int height) {
+    Lens& lens = state.lens;
+    if (!lens.autofocus || !lens.depth_of_field) return false;
+    const auto focus = focus_distance_at(state, width, height, lens.focus_point);
+    // Unchanged, it must stay untouched: a new focus restarts the viewer's accumulation.
+    if (!focus || *focus == lens.focus_distance) return false;
+    lens.focus_distance = *focus;
+    return true;
 }
 
 double shadow_visibility(const ViewState& state, const Vec4& point, const Vec4& normal) {

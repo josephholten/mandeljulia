@@ -61,7 +61,8 @@ enum class ActionKind : std::uint8_t { held, pressed, physical };
     X(face_z, pressed, "face +z", "F3")                                                            \
     X(face_w, pressed, "face +w", "F4")                                                            \
     X(reset, pressed, "back to the view in the state file", "R", "Home")                           \
-    X(autofocus, pressed, "depth of field, focused on the centre (3D)", "F")                       \
+    X(autofocus, pressed, "depth of field, focused on the autofocus point (3D)", "F")              \
+    X(autofocus_lock, pressed, "autofocus lock: the focus follows the view (3D)", "Shift+F")       \
     X(mouse_look, pressed, "mouse look on/off (3D; Esc leaves)", "M")                              \
     X(overlay, pressed, "this panel", "Tab", "Return")                                             \
     X(overlay_anywhere, physical, "this panel, also while typing in it", "`")                      \

@@ -4,6 +4,7 @@
 
 #include "core/compat.hpp"
 #include "core/decimal.hpp"
+#include "core/formulas.hpp"
 #include "core/image.hpp"
 #include "core/path.hpp"
 #include "gpu/headless.hpp"
@@ -187,9 +188,17 @@ void progress(const Options& o, std::string_view text) {
     std::fflush(stdout);
 }
 
+// The view as drawn: the section placed, and the autofocus lock's focus found for this
+// image, every frame of a path anew (where it meets nothing, the state's focus_distance
+// stays).
+void prepare(ViewState& state, const Options& o) {
+    place_section(state);
+    apply_autofocus(state, o.width, o.height);
+}
+
 ViewState with_settings(ViewState state, const Options& o) {
     for (const auto& setting : o.settings) (void)apply_setting(state, setting); // checked before
-    place_section(state);
+    prepare(state, o);
     return state;
 }
 
@@ -334,7 +343,7 @@ int main(int argc, char** argv) {
                 if (auto applied = apply_setting(*state, setting); !applied)
                     state = mj::unexpected(applied.error());
         if (state) {
-            place_section(*state);
+            prepare(*state, o);
             warn_if_too_deep(*state, input.string());
         }
         auto image = state ? render_image(renderer, *state, o.width, o.height, o.supersample)

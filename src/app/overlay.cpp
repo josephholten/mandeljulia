@@ -137,7 +137,8 @@ bool edit_perspective(Lens& lens) {
 }
 
 // Jan's surface colouring and camera pipeline (3D only).
-bool edit_look(ViewState& state, const Bindings& bindings, OverlayRequests& requests) {
+bool edit_look(ViewState& state, const Bindings& bindings, const OverlayInfo& info,
+               OverlayRequests& requests) {
     // Jan's "adaptive orbit distance estimation" and its hit threshold, and his escape threshold.
     bool edited = combo("march", state.raymarch.march, k_march_step_names);
     if (state.raymarch.march == MarchStep::distance) {
@@ -163,17 +164,38 @@ bool edit_look(ViewState& state, const Bindings& bindings, OverlayRequests& requ
     edited |= edit_perspective(state.lens);
     edited |= ImGui::Checkbox("depth of field", &state.lens.depth_of_field);
     if (state.lens.depth_of_field) {
-        float focus = static_cast<float>(state.lens.focus_distance);
+        Lens& lens = state.lens;
+        // Locked, the slider shows the focus the lock found.
+        ImGui::BeginDisabled(lens.autofocus);
+        float focus = static_cast<float>(lens.focus_distance);
         if (ImGui::SliderFloat("focus", &focus, 0.1f, 20.0f, "%.2f",
                                ImGuiSliderFlags_Logarithmic)) {
-            state.lens.focus_distance = focus;
+            lens.focus_distance = focus;
             edited = true;
         }
+        ImGui::EndDisabled();
         ImGui::SameLine();
         if (ImGui::Button("auto")) requests.action = OverlayAction::focus;
         if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal))
-            ImGui::SetTooltip("%s: focus on what the centre of the view shows",
+            ImGui::SetTooltip("%s: focus on what the autofocus point shows",
                               bindings.keys_text(Action::autofocus).c_str());
+        // Jan's autofocus, locked on: the focus follows the view.
+        edited |= ImGui::Checkbox("lock", &lens.autofocus);
+        if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal))
+            ImGui::SetTooltip("%s: keep focusing on what the autofocus point shows",
+                              bindings.keys_text(Action::autofocus_lock).c_str());
+        ImGui::SameLine();
+        if (ImGui::Button(info.picking_focus ? "click the view###pick" : "pick point###pick"))
+            requests.action = OverlayAction::pick_focus;
+        if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal))
+            ImGui::SetTooltip("the next click on the view sets the autofocus point");
+        ImGui::SameLine();
+        if (ImGui::Button("centre")) {
+            lens.focus_point = {};
+            edited = true;
+        }
+        ImGui::SameLine();
+        ImGui::TextDisabled("%.2f, %.2f", lens.focus_point.x, lens.focus_point.y);
     }
     // Jan's ghost-ray overlay: rays tilted towards +-axis 3, the direction the slice leaves out.
     edited |= ImGui::Checkbox("ghost rays", &state.ghost_rays.enabled);
@@ -213,7 +235,8 @@ bool edit_look(ViewState& state, const Bindings& bindings, OverlayRequests& requ
     return edited;
 }
 
-bool section_edit(ViewState& state, const Bindings& bindings, OverlayRequests& requests) {
+bool section_edit(ViewState& state, const Bindings& bindings, const OverlayInfo& info,
+                  OverlayRequests& requests) {
     if (!ImGui::CollapsingHeader("look", ImGuiTreeNodeFlags_DefaultOpen)) return false;
     bool edited = false;
     ImGui::PushItemWidth(-90.0f);
@@ -243,7 +266,7 @@ bool section_edit(ViewState& state, const Bindings& bindings, OverlayRequests& r
         edited = true;
     }
     if (state.slice_dim == 3) {
-        edited |= edit_look(state, bindings, requests);
+        edited |= edit_look(state, bindings, info, requests);
     } else {
         // The interior coloured by the period of c's attracting cycle (period.glsl).
         bool period = state.surface.color_mode == ColorMode::period;
@@ -298,7 +321,8 @@ void section_keys(const Bindings& bindings) {
         ImGui::EndTable();
     }
     ImGui::TextWrapped("Esc leaves mouse look. Click or tap (2D): pick the point for 'Julia at "
-                       "tap'. Touch: drag as the left button; two fingers pinch to zoom and pan. "
+                       "tap'. Click after 'pick point' (3D, by the focus slider): the autofocus "
+                       "point. Touch: drag as the left button; two fingers pinch to zoom and pan. "
                        "Drop a .json to open it, a PNG for its view.");
     ImGui::PopStyleColor();
 }
@@ -615,6 +639,24 @@ void draw_picked(const ViewState& state, const OverlayInfo& info) {
     }
 }
 
+// A ring at the autofocus point while the autofocus lock follows it or a click is to pick it,
+// behind the panel.
+void draw_focus_point(const ViewState& state, const OverlayInfo& info) {
+    const Lens& lens = state.lens;
+    if (state.slice_dim != 3 || !(info.picking_focus || (lens.autofocus && lens.depth_of_field)))
+        return;
+    const ImGuiViewport* viewport = ImGui::GetMainViewport();
+    const ImVec2 p(viewport->Pos.x + static_cast<float>(lens.focus_point.x) * viewport->Size.x,
+                   viewport->Pos.y +
+                       static_cast<float>(1.0 - lens.focus_point.y) * viewport->Size.y);
+    ImDrawList* draw = ImGui::GetBackgroundDrawList();
+    for (const auto& [color, width] :
+         {std::pair{IM_COL32(0, 0, 0, 160), 3.0f}, std::pair{IM_COL32(255, 255, 255, 230), 1.5f}}) {
+        draw->AddCircle(p, 10.0f, color, 0, width);
+        draw->AddCircle(p, 1.5f, color, 0, width);
+    }
+}
+
 // Places the panel for this frame; returns whether it is the side strip.
 bool place_panel() {
     const ImGuiViewport* viewport = ImGui::GetMainViewport();
@@ -646,6 +688,7 @@ bool place_panel() {
 bool draw_overlay(ViewState& state, UserSettings& settings, const OverlayInfo& info,
                   OverlayRequests& requests) {
     draw_picked(state, info);
+    draw_focus_point(state, info);
     const bool side = place_panel();
     ImGui::SetNextWindowBgAlpha(0.85f);
     // Resizable at its free edge (the constraints fix the other size); no title, no moving.
@@ -668,7 +711,7 @@ bool draw_overlay(ViewState& state, UserSettings& settings, const OverlayInfo& i
             if (ImGui::BeginTabItem("quick")) {
                 if (ImGui::BeginChild("quick")) {
                     edited |= section_view(state, info, settings.bindings, requests);
-                    edited |= section_edit(state, settings.bindings, requests);
+                    edited |= section_edit(state, settings.bindings, info, requests);
                     if (state.slice_dim == 3 && state.formula == Formula::complex_pair) {
                         edited |= section_cut(state);
                         section_mesh(info, requests);

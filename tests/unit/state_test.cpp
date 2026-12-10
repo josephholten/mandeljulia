@@ -180,6 +180,27 @@ TEST_CASE("one field as JSON, as apply_setting takes it") {
     }
 }
 
+TEST_CASE("the autofocus lock's fields") {
+    ViewState state;
+    state.lens.depth_of_field = true;
+    state.lens.autofocus = true;
+    state.lens.focus_point = {0.25, 1.0 / 3.0};
+    state.lens.focus_distance = 1.0 / 7.0;
+    ViewState loaded;
+    REQUIRE(apply_json(loaded, to_json(state)));
+    CHECK(loaded == state);
+    REQUIRE(apply_setting(loaded, "lens.focus_point.y=0.75"));
+    CHECK(loaded.lens.focus_point == ScreenPoint{0.25, 0.75});
+    CHECK_FALSE(apply_setting(loaded, "lens.focus_point.x=1.5")); // within the image
+
+    // States from before the lock: off, at the centre.
+    ViewState old;
+    REQUIRE(apply_json(old, R"({"lens": {"depth_of_field": true, "focus_distance": 1.9}})"));
+    CHECK_FALSE(old.lens.autofocus);
+    CHECK(old.lens.focus_point == ScreenPoint{0.5, 0.5});
+    CHECK(old.lens.focus_distance == 1.9);
+}
+
 TEST_CASE("section mode puts the divider in front of the eye") {
     ViewState state;
     state.slice_dim = 3;

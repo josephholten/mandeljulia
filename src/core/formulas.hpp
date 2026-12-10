@@ -75,12 +75,19 @@ struct RayHit {
 // divider's clipping (not the flat lighting of its cut face).
 RayHit march(const ViewState& state, const Ray& ray);
 
-// Autofocus: the lens.focus_distance that puts what the centre of a 3D view shows in focus,
-// for the view as drawn (after place_section) at `height` pixels (the march refines hits to
-// half a pixel). That is the depth along the view axis of the first point of the set or of
-// the floor on the centre ray, as the shaders find it; the light, a small marker, is looked
-// past. Nothing if the ray meets neither, and for 2D views and functions.
-std::optional<double> centre_focus_distance(const ViewState& state, int height);
+// Autofocus: the lens.focus_distance that puts what `point` of a 3D view shows in focus, for
+// the view as drawn (after place_section) at width x height pixels (the march refines hits
+// to half a pixel). That is the depth along the view axis of the first point of the set or
+// of the floor on the ray of lens.glsl through `point` (its projection and distortion, not
+// the lens disk), as the shaders find it; the light, a small marker, is looked past. Nothing
+// if the ray meets neither, and for 2D views and functions.
+std::optional<double> focus_distance_at(const ViewState& state, int width, int height,
+                                        const ScreenPoint& point);
+
+// The autofocus lock: with lens.autofocus and depth of field on, focus_distance becomes
+// focus_distance_at lens.focus_point. Returns whether it changed; a miss keeps it. The viewer
+// calls it when the view changed, mjrender for every image, after place_section.
+bool apply_autofocus(ViewState& state, int width, int height);
 
 // Jan's shadow ray from a hit towards state.light: 1 if the light is visible, 0.2 if the ray
 // meets the set. It starts shadow_bias off the surface along `normal` and steps with the

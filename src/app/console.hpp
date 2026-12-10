@@ -10,6 +10,7 @@
 //   reset KEY, reset all           back to the default
 //   save, png                      the overlay's two buttons
 //   focus                          autofocus, as F
+//   focus lock                     the autofocus lock on or off, as Shift+F
 //   mesh [N] [stl|ply] [Nms]       the quick tab's mesh export, at N^3 voxels
 //   mesh cancel
 //   clear, help

@@ -114,6 +114,8 @@ TEST_CASE("the defaults fire today's actions") {
     CHECK(b.pressed(press(SDLK_EQUALS, SDL_SCANCODE_EQUALS, SDL_KMOD_LSHIFT)) ==
           only({Action::faster}));
     CHECK(b.pressed(press(SDLK_F, SDL_SCANCODE_F)) == only({Action::autofocus}));
+    CHECK(b.pressed(press(SDLK_F, SDL_SCANCODE_F, SDL_KMOD_RSHIFT)) ==
+          only({Action::autofocus_lock}));
     CHECK(b.pressed(press(SDLK_M, SDL_SCANCODE_M)) == only({Action::mouse_look}));
     // The backtick by physical key, whatever the layout makes of it.
     CHECK(b.pressed(press(SDLK_CARET, SDL_SCANCODE_GRAVE)) == only({Action::overlay_anywhere}));

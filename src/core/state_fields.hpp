@@ -188,12 +188,19 @@ template <class V, same_or_const<Divider> Self> void describe(V& v, Self& d) {
     v.enumeration("face", d.face, k_cut_face_names);
 }
 
+template <class V, same_or_const<ScreenPoint> Self> void describe(V& v, Self& p) {
+    v.number("x", p.x, {0.0, 1.0});
+    v.number("y", p.y, {0.0, 1.0});
+}
+
 template <class V, same_or_const<Lens> Self> void describe(V& v, Self& l) {
     v.enumeration("projection", l.projection, k_projection_names);
     v.number("morph", l.morph, {0.0, 2.0});
     v.number("distortion", l.distortion, {-1.0, 1.0});
     v.boolean("depth_of_field", l.depth_of_field);
     v.number("focus_distance", l.focus_distance, {0.0, 1e3});
+    v.boolean("autofocus", l.autofocus);
+    v.object("focus_point", l.focus_point);
     v.number("aperture", l.aperture, {0.0, 10.0});
     v.integer("samples", l.samples, 1, 256);
     v.number("chromatic_aberration", l.chromatic_aberration, {0.0, 0.1});

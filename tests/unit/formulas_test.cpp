@@ -198,7 +198,7 @@ TEST_CASE("autofocus: the depth of what the centre of the view shows") {
     const Ray centre_ray = camera_ray(state, 101, 101, 50, 50);
     const RayHit centre = march(state, centre_ray);
     REQUIRE(centre.hit);
-    CHECK(centre_focus_distance(state, 101) == centre.t);
+    CHECK(focus_distance_at(state, 101, 101, {}) == centre.t);
 
     // Isometric: the centre ray looks at frame.origin along (1, 1, 1, 1) / 2 in view axes;
     // the focus is the depth along the view axis.
@@ -209,14 +209,14 @@ TEST_CASE("autofocus: the depth of what the centre of the view shows") {
     const RayHit iso_hit =
         march(iso, Ray{(-eye_distance) * forward, forward, centre_ray.pixel_angle});
     REQUIRE(iso_hit.hit);
-    CHECK(centre_focus_distance(iso, 101) == doctest::Approx(0.5 * iso_hit.t));
+    CHECK(focus_distance_at(iso, 101, 101, {}) == doctest::Approx(0.5 * iso_hit.t));
 
     // Section mode through frame.origin, which lies in the set: the cut face is in focus.
     ViewState section = state;
     section.divider.enabled = section.divider.follow_camera = true;
     place_section(section);
     REQUIRE(centre.t < eye_distance - 0.1);
-    CHECK(centre_focus_distance(section, 101) == doctest::Approx(eye_distance).epsilon(1e-3));
+    CHECK(focus_distance_at(section, 101, 101, {}) == doctest::Approx(eye_distance).epsilon(1e-3));
 
     // Looking down -y from y = 3 at the disk |z0| <= 1 of c = 0: the floor where it lies
     // above the set.
@@ -224,18 +224,76 @@ TEST_CASE("autofocus: the depth of what the centre of the view shows") {
     down.frame.axes = {Vec4{1, 0, 0, 0}, Vec4{0, 0, 1, 0}, Vec4{0, -1, 0, 0}, Vec4{0, 0, 0, 1}};
     down.floor.enabled = true;
     down.floor.height = -1.5;
-    const auto set = centre_focus_distance(down, 101);
+    const auto set = focus_distance_at(down, 101, 101, {});
     REQUIRE(set);
     CHECK(*set == doctest::Approx(2.0).epsilon(0.01));
     down.floor.height = 1.5;
-    CHECK(centre_focus_distance(down, 101) == doctest::Approx(1.5));
+    CHECK(focus_distance_at(down, 101, 101, {}) == doctest::Approx(1.5));
 
     // Nothing at the centre, and 2D views.
     ViewState away = state;
     away.frame.origin = {5, 5, 0, 0};
-    CHECK_FALSE(centre_focus_distance(away, 101));
+    CHECK_FALSE(focus_distance_at(away, 101, 101, {}));
     state.slice_dim = 2;
-    CHECK_FALSE(centre_focus_distance(state, 101));
+    CHECK_FALSE(focus_distance_at(state, 101, 101, {}));
+}
+
+TEST_CASE("autofocus: off-centre points are the march of their pixel") {
+    ViewState state = jan_startup_view();
+    state.frame.axes = rotate_local(rotate_local(state.frame.axes, 0, 2, 0.4), 1, 2, -0.3);
+    constexpr int width = 151, height = 101; // the aspect ratio scales x
+    int hits = 0;
+    for (int y = 4; y < height; y += 12)
+        for (int x = 4; x < width; x += 12) {
+            CAPTURE(x);
+            CAPTURE(y);
+            const Ray ray = camera_ray(state, width, height, x, y);
+            const RayHit hit = march(state, ray);
+            const ScreenPoint point{(x + 0.5) / width, 1.0 - (y + 0.5) / height}; // y up
+            const auto focus = focus_distance_at(state, width, height, point);
+            REQUIRE(focus.has_value() == hit.hit);
+            if (!hit.hit) continue;
+            CHECK(*focus ==
+                  doctest::Approx(hit.t * dot(ray.direction, state.frame.axes[2])).epsilon(1e-9));
+            ++hits;
+        }
+    CHECK(hits > 10);
+
+    // Orthographic, with barrel distortion: the ray starts in the image plane at the
+    // distorted screen point and runs along the view axis.
+    ViewState ortho = jan_startup_view();
+    ortho.lens.projection = Projection::orthographic;
+    ortho.lens.distortion = -0.5;
+    const ScreenPoint point{0.4, 0.62};
+    const double sx = (2.0 * point.x - 1.0) * 2.0, sy = 2.0 * point.y - 1.0; // 2:1
+    const double k = 1.0 - 0.5 * (sx * sx + sy * sy) * 0.18;
+    const Ray ray{Vec4{ortho.frame.scale * k * sx, ortho.frame.scale * k * sy, -3.0, 0.0},
+                  Vec4{0, 0, 1, 0}, camera_ray(ortho, 202, 101, 0, 0).pixel_angle};
+    const RayHit hit = march(ortho, ray);
+    REQUIRE(hit.hit);
+    CHECK(focus_distance_at(ortho, 202, 101, point) == doctest::Approx(hit.t));
+}
+
+TEST_CASE("autofocus lock: focus_distance follows the focus point, a miss keeps it") {
+    ViewState state = jan_startup_view();
+    state.lens.focus_point = {0.45, 0.55};
+    const double manual = state.lens.focus_distance;
+    CHECK_FALSE(apply_autofocus(state, 160, 100)); // off
+    state.lens.autofocus = true;
+    CHECK_FALSE(apply_autofocus(state, 160, 100)); // without depth of field: nothing to focus
+    CHECK(state.lens.focus_distance == manual);
+
+    state.lens.depth_of_field = true;
+    const auto expected = focus_distance_at(state, 160, 100, state.lens.focus_point);
+    REQUIRE(expected);
+    REQUIRE(*expected != manual);
+    CHECK(apply_autofocus(state, 160, 100));
+    CHECK(state.lens.focus_distance == *expected);
+    CHECK_FALSE(apply_autofocus(state, 160, 100)); // unchanged: untouched
+
+    state.frame.origin = {5, 5, 0, 0}; // nothing there
+    CHECK_FALSE(apply_autofocus(state, 160, 100));
+    CHECK(state.lens.focus_distance == *expected);
 }
 
 TEST_CASE("shadow rays: blocked by the set, free outside it") {

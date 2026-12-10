@@ -44,6 +44,7 @@ struct OverlayInfo {
     std::string precision_detail; // one line: arithmetic, progress or a warning
     bool precision_warning = false;
     std::optional<Point4> picked; // the last click or tap on a 2D view
+    bool picking_focus = false;   // the next click on the view sets lens.focus_point
     std::string mesh_status;      // the mesh export's line
     bool mesh_busy = false, mesh_failed = false;
     double mesh_progress = 0.0; // while busy: 0 to 1, in mesh_stage
@@ -51,8 +52,9 @@ struct OverlayInfo {
 };
 
 // What a button asked for (the web build has no keys for these: browsers keep F12); focus
-// is the autofocus of the F key.
-enum class OverlayAction { none, open, save, screenshot, focus };
+// is the autofocus of the F key, pick_focus arms (or disarms) the next click on the view to
+// set the autofocus point.
+enum class OverlayAction { none, open, save, screenshot, focus, pick_focus };
 
 struct OverlayRequests {
     OverlayAction action = OverlayAction::none;

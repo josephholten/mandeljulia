@@ -83,6 +83,16 @@ TEST_CASE("paths: other fields interpolate by kind") {
     CHECK(m.raymarch.fov == doctest::Approx(50.0));
     CHECK(m.raymarch.shadows); // switches at the key
     CHECK(m.slice_dim == 2);   // rounds: switches half way
+
+    // The autofocus lock switches at the key; its point moves.
+    const Path focus = parse(R"({"keys": [
+        {"t": 0, "state": {"lens": {"focus_point": {"x": 0.2, "y": 0.5}}}},
+        {"t": 1, "state": {"lens": {"autofocus": true, "focus_point": {"x": 0.6, "y": 0.9}}}}]})");
+    const Lens lens = state_at(focus, 0.5).lens;
+    CHECK_FALSE(lens.autofocus);
+    CHECK(lens.focus_point.x == doctest::Approx(0.4));
+    CHECK(lens.focus_point.y == doctest::Approx(0.7));
+    CHECK(state_at(focus, 1.0).lens.autofocus);
 }
 
 TEST_CASE("paths: errors name the key") {
