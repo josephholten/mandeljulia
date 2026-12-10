@@ -1,13 +1,20 @@
 #pragma once
 
-// The overlay: a fixed strip along the right edge (no floating windows). Shows the state
-// file and its status, the values that differ from the defaults, the 4D cursor and timings;
-// allows a few simple edits, which stay in memory until saved.
+// The overlay: one panel with tabs, a strip along the right edge of a landscape window and a
+// drop-down from the top of a portrait one (phones), resizable at its free edge; no floating
+// windows. Above the tabs: the state file, its status and errors, save and screenshot. Tabs:
+//   quick    2D/3D, Mandelbrot/Julia, the 4D offset, rotations and views, the common look
+//            settings, section mode and the divider, status
+//   fields   every field of the state (app/field_editor.hpp), with a filter
+//   console  commands in mjrender's --set syntax and the log (app/console.hpp)
+//   help     keys, the non-default fields, credits and licences
+// Edits stay in memory until saved.
 
 #include "core/state.hpp"
 
 #include <SDL3/SDL_events.h>
 
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -33,14 +40,19 @@ struct OverlayInfo {
     std::string precision;        // one line, e.g. "precision: perturbation, ref 1234 it, 0.4 s"
     std::string precision_detail; // one line: arithmetic, progress or a warning
     bool precision_warning = false;
+    std::optional<Point4> picked; // the last click or tap on a 2D view
 };
 
-// What a button asked for (the web build has buttons for what keys do natively).
+// What a button asked for (the web build has no keys for these: browsers keep F12).
 enum class OverlayAction { none, save, screenshot };
 
-// Returns true if the user edited `state`. With `action`, shows the buttons and reports a
-// click there.
-bool draw_overlay(ViewState& state, const OverlayInfo& info, OverlayAction* action = nullptr);
+struct OverlayRequests {
+    OverlayAction action = OverlayAction::none;
+    std::vector<SDL_KeyboardEvent> keys; // buttons standing in for keys (rotations, views)
+};
+
+// Returns true if the user edited `state`.
+bool draw_overlay(ViewState& state, const OverlayInfo& info, OverlayRequests& requests);
 
 // On-screen controls for touch screens: buttons standing in for the navigation keys.
 struct TouchPad {

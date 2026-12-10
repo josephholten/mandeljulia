@@ -1,54 +1,13 @@
 #include "app/function_overlay.hpp"
 
+#include "app/widgets.hpp"
 #include "core/state_fields.hpp"
 
 #include <imgui.h>
 
 #include <array>
-#include <cmath>
-#include <string>
 
 namespace mj {
-namespace {
-
-// ImGui::InputText on a std::string, growing it as needed (as misc/cpp/imgui_stdlib does).
-bool input_text(const char* label, std::string& text) {
-    constexpr auto resize = [](ImGuiInputTextCallbackData* data) {
-        if (data->EventFlag == ImGuiInputTextFlags_CallbackResize) {
-            auto& string = *static_cast<std::string*>(data->UserData);
-            string.resize(static_cast<size_t>(data->BufTextLen));
-            data->Buf = string.data();
-        }
-        return 0;
-    };
-    return ImGui::InputText(label, text.data(), text.capacity() + 1,
-                            ImGuiInputTextFlags_CallbackResize, resize, &text);
-}
-
-template <class E, size_t N>
-bool combo(const char* label, E& value, const std::string_view (&names)[N]) {
-    int index = static_cast<int>(value);
-    bool changed = false;
-    if (ImGui::BeginCombo(label, std::string(names[index]).c_str())) {
-        for (size_t i = 0; i < N; ++i)
-            if (ImGui::Selectable(std::string(names[i]).c_str(), int(i) == index)) {
-                value = static_cast<E>(i);
-                changed = true;
-            }
-        ImGui::EndCombo();
-    }
-    return changed;
-}
-
-bool slider(const char* label, double& value, float min, float max, const char* format,
-            ImGuiSliderFlags flags = 0) {
-    float x = static_cast<float>(value);
-    if (!ImGui::SliderFloat(label, &x, min, max, format, flags)) return false;
-    value = x;
-    return true;
-}
-
-} // namespace
 
 bool edit_function(ViewState& state) {
     ComplexFunction& f = state.function;

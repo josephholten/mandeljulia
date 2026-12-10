@@ -108,12 +108,15 @@ endif()
 # --- app: SDL3 + Dear ImGui viewer --------------------------------------------------------------
 if(MJ_BUILD_APP)
     add_executable(mj
+        src/app/console.cpp
         src/app/controls.cpp
+        src/app/field_editor.cpp
         src/app/file_watch.cpp
         src/app/function_overlay.cpp
         src/app/main.cpp
         src/app/overlay.cpp
         src/app/reference_job.cpp
+        src/app/widgets.cpp
     )
     target_link_libraries(mj PRIVATE mj_gpu mj_imgui SDL3::SDL3 mj_warnings)
 

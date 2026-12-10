@@ -166,7 +166,8 @@ mouse events SDL synthesises from touches only reach the overlay). Two buttons i
 left corner toggle the overlay and an on-screen pad whose buttons stand in for the movement
 keys (held), the rotations 1–6 and speed (repeating while held); touches that start on the
 overlay or a button do not move the view. Windows narrower than 700 points start with the
-overlay hidden.
+overlay hidden, and portrait windows get it as a drop-down below those buttons, with larger
+widgets. A tap that moves less than 8 points (and a click) picks a point on a 2D view.
 
 Materials, floor, divider and lens (`material.*`, `floor.*`, `divider.*`, `lens.*`, all off
 by default):
@@ -186,7 +187,13 @@ by default):
 - `divider.*`: his half-space cutaway (`point`, `normal`, `keep_positive`): marches, shadow
   rays, the light sphere and its glow are clipped to the kept side, nudged 0.00025 off the
   plane. As in his deferred lighting, a cut-away light still lights the surface (its shadow
-  test then gives 0.2).
+  test then gives 0.2). mj's section mode (`follow_camera`, off by default): `place_section`
+  (core/state) sets point = eye + depth · d · axes[2] and normal = axes[2], d the eye's
+  distance to frame.origin; the viewer calls it every frame and on loading, mjrender for
+  every image, so a saved state carries the plane it shows. `face`: `orbit` (his) lights
+  the cut face by the orbit gradient there, which inside the set is chaotic; `flat` takes
+  the plane's normal for hits on the march's first sample within 1e-3 of the plane, which
+  also skips the normal's orbit there.
 - `lens.*`: his projections (`perspective`, `orthographic`, `isometric`, `oblique`,
   `curvilinear`, `reverse`, `morph` with `morph` 0–2), radial `distortion` (screen ×
   1 + k\|s\|² · 0.18), `depth_of_field` (`focus_distance`, `aperture`, `samples`) and
@@ -505,7 +512,20 @@ No second window and no floating panels. The render fills the window.
 
 **State files are the main interface.** A state file is the JSON `ViewState`, edited in your editor and hot-reloaded. Each file is a preset. Partial files layer on top of a full one (e.g. `materials/glass.json` over `views/rabbit.json`), so Jan's separate bookmarks, render profiles, material profiles and export presets collapse into this one mechanism. A file that fails to parse or validate keeps the last good state and shows the error in the overlay.
 
-**The overlay is a fixed strip along one edge**, toggled with a key and drawn with ImGui. It shows:
+**The overlay is one panel at a window edge**, toggled with a key (the backtick, Quake-style,
+also while typing in it; Tab and Enter) and drawn with ImGui: a strip along the right edge of
+landscape windows, a drop-down from the top of portrait ones, resizable at its free edge.
+On a landscape screen a top drop-down would cover the middle of the picture, where the view
+centre is; on a phone a 300-point strip would cover all of it, while a drop-down leaves the
+lower part and the touch pad free. Its tabs are *quick* (the common controls), *fields*,
+*console* and *help*. *fields* is generated from the field descriptions
+(core/state_fields.hpp) by an ImGui visitor (app/field_editor.cpp), like the JSON reader
+and writer, so every field has a widget and a new field needs no UI work: a slider over the
+bounds (logarithmic where they span decades), a drag where they are open or huge, combos for
+enumerations and small integer ranges, checkboxes, colour and 4-vector drags, trees for
+objects; the defaults are paired with the fields by walking both in description order. The
+console (app/console.cpp) takes `mjrender --set` settings through `apply_setting` and
+shows what mj logs through SDL. It shows:
 
 - the state file name, its reload status and any errors;
 - the current state, by default only values that differ from the defaults (formula, slice frame, zoom, iterations, palette, flags);
@@ -520,7 +540,7 @@ Simple edits happen in the overlay: iterations, exposure, palette, and flag togg
 - picking with the mouse: c from the M view, the light position;
 - A/B toggling a flag with one key, `jan` vs. the alternative, for comparing heuristics.
 
-**Web:** there are no files to edit there, so the overlay is the whole UI and the URL hash holds the state. The overlay's edit features must therefore cover the basics, but nothing more.
+**Web:** there are no files to edit there, so the overlay is the whole UI and the URL hash holds the state. The *quick* tab covers the basics; *fields* and the console reach everything else.
 
 ## Hot reload
 

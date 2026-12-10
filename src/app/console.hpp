@@ -1,0 +1,28 @@
+#pragma once
+
+// The overlay's console tab: commands on the state in mjrender's --set syntax (KEY=VALUE),
+// with history and Tab completion of keys, and the log of everything mj reports through
+// SDL_Log (errors, warnings, information).
+//
+//   set KEY VALUE, set KEY=VALUE   change a field (VALUE is JSON; a bare word is a string)
+//   get [KEY]                      a field or object in that syntax; without KEY, every
+//                                  field that differs from the defaults
+//   reset KEY, reset all           back to the default
+//   save, png                      the overlay's two buttons
+//   clear, help
+
+#include "app/overlay.hpp"
+#include "core/state.hpp"
+
+namespace mj {
+
+// Routes SDL's log output through the console as well. Call once, before anything logs.
+void install_console_log();
+
+// Errors and warnings logged since the console tab was last shown.
+int unseen_console_problems();
+
+// Draws the tab. Returns true if a command changed `state`; `action` gets save and png.
+bool draw_console(ViewState& state, OverlayAction& action);
+
+} // namespace mj

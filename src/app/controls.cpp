@@ -100,4 +100,44 @@ void orbit(Frame& frame, double right, double down) {
     frame.axes = rotate_local(rotate_local(frame.axes, 0, 2, -right), 1, 2, down);
 }
 
+void set_slice(ViewState& state, int slice_dim) {
+    if (slice_dim == 3 && state.slice_dim != 3)
+        state.frame.scale = std::max(state.frame.scale, k_min_3d_scale);
+    state.slice_dim = slice_dim;
+}
+
+Plane classic_plane(const Frame& frame) {
+    // Both slice axes inside the plane of world coordinates i and i + 1.
+    const auto spans = [&](int i) {
+        for (int axis = 0; axis < 2; ++axis) {
+            const Vec4& a = frame.axes[axis];
+            if (a[i] * a[i] + a[i + 1] * a[i + 1] < 1.0 - 1e-9) return false;
+        }
+        return true;
+    };
+    return spans(2) ? Plane::mandelbrot : spans(0) ? Plane::julia : Plane::other;
+}
+
+void show_julia(ViewState& state, const Point4& point, double scale) {
+    state.slice_dim = 2;
+    state.frame.origin = {Decimal(0.0), Decimal(0.0), point[2], point[3]};
+    state.frame.axes = identity4();
+    state.frame.scale = scale;
+}
+
+void show_mandelbrot(ViewState& state, const Point4& point, double scale) {
+    state.slice_dim = 2;
+    state.frame.origin = {Decimal(0.0), Decimal(0.0), point[2], point[3]};
+    state.frame.axes = Frame{}.axes;
+    state.frame.scale = scale;
+}
+
+double axis_offset(const Frame& frame, int axis) {
+    return dot(to_vec4(frame.origin), frame.axes[axis]);
+}
+
+void set_axis_offset(Frame& frame, int axis, double offset) {
+    frame.move((offset - axis_offset(frame, axis)) * frame.axes[axis]);
+}
+
 } // namespace mj
