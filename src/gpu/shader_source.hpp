@@ -6,6 +6,7 @@
 
 #include "core/state.hpp"
 
+#include <array>
 #include <filesystem>
 #include <optional>
 #include <span>
@@ -56,49 +57,76 @@ std::string map_log_to_files(const std::string& log, const ShaderSource& source)
 
 // Every shader program the renderer uses; shared with the shader validation test.
 struct ProgramSpec {
-    const char* name;
-    const char* vertex;
-    const char* fragment;
+    const char* name = nullptr;
+    const char* vertex = nullptr;
+    const char* fragment = nullptr;
     const char* define = nullptr; // a variant of `fragment`: "NAME value", or none
 };
 
-// The renderer draws ViewState::slice_dim 2 with the first, or the third when deep (see
-// core/perturbation.hpp), and 3 with the second, or a variant for Jan's materials and floor
-// (optics), his lens, his ghost colouring, his ghost-ray overlay, or several of them (built on
-// first use).
-inline constexpr ProgramSpec k_programs[] = {
-    {"slice2d", "fullscreen.vert", "slice2d.frag"},
-    {"raymarch3d", "fullscreen.vert", "raymarch3d.frag"},
-    {"slice2d_perturb", "fullscreen.vert", "slice2d_perturb.frag"},
-    {"present", "fullscreen.vert", "present.frag"}, // Renderer::present
-    // Variants of raymarch3d, index 3 + (optics 1 | lens 2 | ghost 4 | ghostrays 8):
-    {"raymarch3d_optics", "fullscreen.vert", "raymarch3d.frag", "MJ_OPTICS 1"},
-    {"raymarch3d_lens", "fullscreen.vert", "raymarch3d.frag", "MJ_LENS 1"},
-    {"raymarch3d_optics_lens", "fullscreen.vert", "raymarch3d.frag",
-     "MJ_OPTICS 1\n#define MJ_LENS 1"},
-    {"raymarch3d_ghost", "fullscreen.vert", "raymarch3d.frag", "MJ_GHOST 1"},
-    {"raymarch3d_optics_ghost", "fullscreen.vert", "raymarch3d.frag",
-     "MJ_OPTICS 1\n#define MJ_GHOST 1"},
-    {"raymarch3d_lens_ghost", "fullscreen.vert", "raymarch3d.frag",
-     "MJ_LENS 1\n#define MJ_GHOST 1"},
-    {"raymarch3d_optics_lens_ghost", "fullscreen.vert", "raymarch3d.frag",
-     "MJ_OPTICS 1\n#define MJ_LENS 1\n#define MJ_GHOST 1"},
-    {"raymarch3d_ghostrays", "fullscreen.vert", "raymarch3d.frag", "MJ_GHOST_RAYS 1"},
-    {"raymarch3d_optics_ghostrays", "fullscreen.vert", "raymarch3d.frag",
-     "MJ_OPTICS 1\n#define MJ_GHOST_RAYS 1"},
-    {"raymarch3d_lens_ghostrays", "fullscreen.vert", "raymarch3d.frag",
-     "MJ_LENS 1\n#define MJ_GHOST_RAYS 1"},
-    {"raymarch3d_optics_lens_ghostrays", "fullscreen.vert", "raymarch3d.frag",
-     "MJ_OPTICS 1\n#define MJ_LENS 1\n#define MJ_GHOST_RAYS 1"},
-    {"raymarch3d_ghost_ghostrays", "fullscreen.vert", "raymarch3d.frag",
-     "MJ_GHOST 1\n#define MJ_GHOST_RAYS 1"},
-    {"raymarch3d_optics_ghost_ghostrays", "fullscreen.vert", "raymarch3d.frag",
-     "MJ_OPTICS 1\n#define MJ_GHOST 1\n#define MJ_GHOST_RAYS 1"},
-    {"raymarch3d_lens_ghost_ghostrays", "fullscreen.vert", "raymarch3d.frag",
-     "MJ_LENS 1\n#define MJ_GHOST 1\n#define MJ_GHOST_RAYS 1"},
-    {"raymarch3d_optics_lens_ghost_ghostrays", "fullscreen.vert", "raymarch3d.frag",
-     "MJ_OPTICS 1\n#define MJ_LENS 1\n#define MJ_GHOST 1\n#define MJ_GHOST_RAYS 1"},
+// Features compiled into variants of raymarch3d.frag, each one bit: a state that needs some
+// of them is drawn with k_programs[3 + the sum of their bits], built on first use.
+struct ProgramFeature {
+    int bit;
+    const char* name;   // in the program's name
+    const char* define; // defined as 1
 };
+inline constexpr ProgramFeature k_raymarch_features[] = {
+    {1, "optics", "MJ_OPTICS"},        // Jan's materials and floor (optics.glsl)
+    {2, "lens", "MJ_LENS"},            // his lens (lens.glsl)
+    {4, "ghost", "MJ_GHOST"},          // his ghost colouring
+    {8, "ghostrays", "MJ_GHOST_RAYS"}, // his ghost-ray overlay (ghost_rays.glsl)
+    {16, "lighting", "MJ_LIGHTING"},   // AO, soft shadows, GI (lighting.glsl)
+};
+inline constexpr int k_raymarch_variants = 1 << std::size(k_raymarch_features);
+
+namespace detail {
+
+struct VariantText {
+    char name[96]{};
+    char define[192]{};
+};
+
+constexpr void append(char* out, const char* text) {
+    while (*out) ++out;
+    while (*text) *out++ = *text++;
+}
+
+constexpr std::array<VariantText, k_raymarch_variants> variant_texts() {
+    std::array<VariantText, k_raymarch_variants> texts{};
+    for (int variant = 1; variant < k_raymarch_variants; ++variant) {
+        VariantText& text = texts[variant];
+        append(text.name, "raymarch3d");
+        for (const ProgramFeature& feature : k_raymarch_features) {
+            if (!(variant & feature.bit)) continue;
+            append(text.name, "_");
+            append(text.name, feature.name);
+            if (text.define[0]) append(text.define, "\n#define ");
+            append(text.define, feature.define);
+            append(text.define, " 1");
+        }
+    }
+    return texts;
+}
+inline constexpr auto k_variant_texts = variant_texts();
+
+constexpr auto programs() {
+    std::array<ProgramSpec, 3 + k_raymarch_variants> specs{{
+        {"slice2d", "fullscreen.vert", "slice2d.frag"},
+        {"raymarch3d", "fullscreen.vert", "raymarch3d.frag"},
+        {"slice2d_perturb", "fullscreen.vert", "slice2d_perturb.frag"},
+        {"present", "fullscreen.vert", "present.frag"}, // Renderer::present
+    }};
+    for (int variant = 1; variant < k_raymarch_variants; ++variant)
+        specs[3 + variant] = {k_variant_texts[variant].name, "fullscreen.vert", "raymarch3d.frag",
+                              k_variant_texts[variant].define};
+    return specs;
+}
+
+} // namespace detail
+
+// The renderer draws ViewState::slice_dim 2 with the first, or the third when deep (see
+// core/perturbation.hpp), and 3 with the second or one of its variants.
+inline constexpr auto k_programs = detail::programs();
 
 // Programs of the command-line tools, which build their own; validated like k_programs.
 inline constexpr ProgramSpec k_tool_programs[] = {

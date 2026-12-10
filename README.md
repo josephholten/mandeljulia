@@ -186,6 +186,14 @@ Julia sets the slice is stacked from) or z₀ on the surface:
 ./build/release/mjrender --set surface.color_mode=trap --set surface.trap.shape=circle states/jan_look.json
 ```
 
+and lighting beyond his (DESIGN.md, "Lighting"): ambient occlusion, soft shadows and global
+illumination, which the viewer accumulates while the view rests:
+
+```sh
+./build/release/mjrender --set lighting.ao=true --set lighting.soft_shadows=true --set lighting.gi=true states/jan_distance.json
+./build/release/mjrender states/jan_lit.json   # all three, 32 bounces per pixel
+```
+
 ### Tests
 
 `ctest` runs the unit tests and, when the tools are installed, the shader validation

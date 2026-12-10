@@ -306,11 +306,18 @@ Hit march(vec4 origin, vec4 direction, float t, float t_end, int max_steps) {
     return result;
 }
 
+#ifdef MJ_LIGHTING
+#include "lighting.glsl"
+#endif
+
 // Jan clips shadow rays to the divider's kept side. Hits are kept, so with the light kept
 // too all of the ray is; with the light cut away, his clipped ray ends early: shadowed. So an
 // unblocked ray returns u_unblocked, 0.2 for a cut-away light (a branch on that here slows
 // the march down by a third on radeonsi).
 float shadow_visibility(vec4 point, vec4 normal) {
+#ifdef MJ_LIGHTING
+    if (u_lighting.z > 0.0) return soft_shadow_visibility(point, normal);
+#endif
     const float shadowed = 0.2;
     vec4 to_light = u_light - point;
     float light_distance = length(to_light);
@@ -549,8 +556,14 @@ vec3 shade_ray(vec4 origin, vec4 direction, vec2 screen) {
         diffuse = max(dot(hit.normal, to_light / max(light_distance, 1e-5)), 0.0);
         if (u_shadow_steps > 0 && diffuse > 0.0) visibility = shadow_visibility(p, hit.normal);
         float attenuation = 1.0 / (1.0 + 0.04 * light_distance * light_distance);
+#ifdef MJ_LIGHTING
+        color = albedo * (0.82 * diffuse * visibility * attenuation
+                          + indirect_light(p, hit.normal, direction,
+                                           0.18 * attenuation + u_surface_glow));
+#else
         color = albedo * (0.18 + 0.82 * diffuse * visibility) * attenuation
               + albedo * u_surface_glow;
+#endif
     }
     g_values = vec4(hit.hit ? hit.t : -1.0, diffuse, visibility, float(hit.steps));
     return color;

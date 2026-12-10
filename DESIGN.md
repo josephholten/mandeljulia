@@ -309,6 +309,59 @@ Deviations and details:
   ≤ 100000, period ≤ 1024) and added to the 2D slice's iteration budget for the GPU-timeout
   banding.
 
+### Lighting (beyond Jan's)
+
+Three additions to Jan's lighting, all off by default (`lighting.*`), in `shaders/lighting.glsl`:
+the `MJ_LIGHTING` variant of `raymarch3d.frag`, built on first use like the optics, lens and
+ghost variants, so the plain shader runs the code it ran before. All three use the distance
+estimate DE = 0.5 |z| ln|z| / |∇z| (`orbit_with_derivatives`), available at any point whatever
+`raymarch.march` is. It is the distance to the set in R⁴, at most the distance within the 3D
+view, so stepping by it is safe, but parts of the set just outside the view count as near.
+Jan's shading is `albedo · ((0.18 + 0.82 · diffuse · visibility) · attenuation + surface_glow)`;
+the ambient share A = 0.18 · attenuation + surface_glow (about a third of a lit surface) is
+what ambient occlusion and global illumination replace.
+
+- **Ambient occlusion** (`ao`, `ao_strength` s = 1, `ao_radius` r = 0.12): five taps along the
+  normal, hᵢ = i·r/5, from o = p + b·(n − v) (b the shadow bias, n the normal in the view
+  turned towards the eye, v the ray direction: Jan's escape-count hits lie up to a step
+  inside the set, where the normal can point anywhere, and the ray came through free space).
+  Near a flat surface the estimate grows by half the distance, so
+  occlusion = Σ wᵢ clamp((DE(o) + hᵢ/2 − DE(o + hᵢ n)) / (hᵢ/2), 0, 1) / Σ wᵢ with
+  wᵢ = 0.7ⁱ, and A becomes A · clamp(1 − s · occlusion, 0, 1). Six orbits per pixel at
+  min(iterations, shading_iterations): +10–25 % (mjbench, 1080p, Radeon 780M).
+- **Soft shadows** (`soft_shadows`, `softness` k = 24): Inigo Quilez's penumbra
+  min(k · DE / t) along the shadow ray, through smoothstep, from Jan's 0.2 to 1. The ray steps
+  by 0.9 DE (the estimate is about half the distance) whatever the march, with Jan's
+  distance-mode hit test (DE ≤ max(0.001, b/2) or bounded) and step budget (64–192). Cost:
+  none to −8 % (the rays stop at the first blocker). It changes the look more than its name
+  says: Jan's rays mostly run out of steps (24 escape-count steps of ~0.15, or 64 DE steps of
+  0.35 DE) and count as unblocked, whereas these reach the light, and the fractal's hairy
+  parts pass within k·t of nearly every ray. So the image gets darker, and the per-pixel
+  speckle of binary shadows on hairy parts turns into smooth shading. A smaller k is softer
+  and darker. With `march: escape_count` the shadow ray uses the DE all the same.
+- **Global illumination** (`gi`, `gi_samples` 16, `sky_color` (0.8, 0.88, 1),
+  `sky_strength` 1.6, `bounce` 1): one bounce per pixel and sample, in a cosine-weighted
+  direction about the normal projected into the 3D view (so the bounce stays in the space
+  the camera sees). Directions come from the R2 sequence over the samples, shifted per pixel
+  by a hash, so a pixel's samples spread evenly. The bounce is sphere-traced with the DE
+  (≤ 96 steps, ≤ 96 iterations, hit at DE ≤ max(h, 0.002 t), clipped to the bounding sphere
+  and the divider). A miss sees the sky, A · sky(d) with sky(d) = sky_strength · sky_color ·
+  (0.75 + 0.25 d·up), up the camera's (as Jan's studio environment); a hit at q returns
+  bounce · albedo(q) · (0.82 · diffuse · visibility · attenuation + A(q) · sky(n)/2): the key
+  light with its shadow, half its own ambient for further bounces, coloured as the eye sees
+  q. The mean over directions replaces A, so open surfaces get the sky (brighter than Jan's
+  flat share at strength 1.6), crevices the dimmer light of the set around them, with its
+  colour. Samples are draws of their own, like depth of field's lens samples (and shared with
+  them): offscreen renders blend `max(gi_samples, lens.samples)` passes; the viewer's
+  accumulator draws one per frame while the view rests, up to 64. Its sample 0, the one shown
+  while the view moves, gets ambient occlusion instead (with `ao_strength`, tinted by the
+  mean sky over the hemisphere), so moving stays interactive and looks close to the converged
+  image. One sample costs +30–110 %; 16 offscreen are 16 such passes.
+
+The materials variant (`MJ_OPTICS`) applies all three to the primary hit (fractal and
+floor); reflections keep Jan's lighting, and bounce rays do not see the floor. Banding for
+the GPU timeout counts AO as half a ray, soft shadows one, a bounce two.
+
 ## Performance plan
 
 - A lean shader per mode: a few hundred lines, not Jan's ~4k. Compile in under a second, which also makes hot reload pleasant.

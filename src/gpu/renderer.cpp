@@ -43,6 +43,8 @@ constexpr const char* k_uniform_names[] = {
     "u_trap_mode",      "u_trap",
     "u_trap_mix",       "u_lines",
     "u_lines_params",   "u_lines_color",
+    "u_lighting",       "u_sky",
+    "u_gi_sample",
 };
 static_assert(std::size(k_uniform_names) == Renderer::uniform_count);
 
@@ -83,18 +85,43 @@ bool needs_ghost_rays(const ViewState& state) {
     return state.slice_dim == 3 && state.ghost_rays.enabled && state.ghost_rays.strength > 0.0;
 }
 
+// Ambient occlusion, soft shadows and global illumination need a lighting program.
+bool needs_lighting(const ViewState& state) {
+    const Lighting& l = state.lighting;
+    return state.slice_dim == 3 && (l.ao || l.soft_shadows || l.gi);
+}
+
+// Bits of the raymarch3d variants (k_raymarch_features).
+constexpr int k_variant_optics = 1, k_variant_lens = 2, k_variant_ghost = 4,
+              k_variant_ghost_rays = 8, k_variant_lighting = 16;
+static_assert(k_raymarch_features[1].bit == k_variant_lens &&
+              k_raymarch_features[3].bit == k_variant_ghost_rays &&
+              k_raymarch_features[4].bit == k_variant_lighting);
+
+// Whether k_programs[index] is a raymarch3d variant with feature `bit`.
+bool has_variant(int index, int bit) {
+    return index >= 4 && ((index - 3) & bit) != 0;
+}
+
 // The 3D program for `state`: k_programs index.
 int raymarch_program(const ViewState& state) {
-    const int variant = (needs_optics(state) ? 1 : 0) | (needs_lens(state) ? 2 : 0) |
-                        (state.surface.color_mode == ColorMode::ghost ? 4 : 0) |
-                        (needs_ghost_rays(state) ? 8 : 0);
+    const int variant = (needs_optics(state) ? k_variant_optics : 0) |
+                        (needs_lens(state) ? k_variant_lens : 0) |
+                        (state.surface.color_mode == ColorMode::ghost ? k_variant_ghost : 0) |
+                        (needs_ghost_rays(state) ? k_variant_ghost_rays : 0) |
+                        (needs_lighting(state) ? k_variant_lighting : 0);
     return variant == 0 ? 1 : 3 + variant;
 }
 
 // Rays per pixel at most in one pass, relative to the plain 3D view.
 double rays_per_pixel(const ViewState& state) {
+    const Lighting& l = state.lighting;
+    const double lighting =
+        needs_lighting(state)
+            ? (l.ao || l.gi ? 0.5 : 0.0) + (l.soft_shadows ? 1.0 : 0.0) + (l.gi ? 2.0 : 0.0)
+            : 0.0;
     return (needs_optics(state) ? 2.0 + state.material.bounces : 1.0) +
-           (needs_ghost_rays(state) ? 2.0 * state.ghost_rays.count : 0.0);
+           (needs_ghost_rays(state) ? 2.0 * state.ghost_rays.count : 0.0) + lighting;
 }
 
 // surface.lines as bits of world coordinates (coloring.glsl), without those constant in the
@@ -393,6 +420,14 @@ void Renderer::draw(const ViewState& state, int width, int height, DrawOptions o
         const GhostRays& g = state.ghost_rays;
         glUniform3f(loc[u_ghost_rays], to_float(g.strength),
                     to_float(g.angle * std::numbers::pi / 180.0), static_cast<float>(g.count));
+        const Lighting& li = state.lighting;
+        // Ambient occlusion also stands in for global illumination in the viewer's preview.
+        glUniform4f(loc[u_lighting], li.ao || li.gi ? to_float(li.ao_strength) : 0.0f,
+                    to_float(li.ao_radius), li.soft_shadows ? to_float(li.softness) : 0.0f,
+                    to_float(li.bounce));
+        glUniform3f(loc[u_sky], to_float(li.sky_strength * li.sky_color[0]),
+                    to_float(li.sky_strength * li.sky_color[1]),
+                    to_float(li.sky_strength * li.sky_color[2]));
     } else {
         glUniform1f(loc[u_bailout2], to_float(state.bailout * state.bailout));
         glUniform1i(loc[u_color_mode], static_cast<int>(state.surface.color_mode));
@@ -450,10 +485,15 @@ void Renderer::draw(const ViewState& state, int width, int height, DrawOptions o
     // pixels (red outwards, blue inwards), and several lens samples blend into a running
     // mean (the viewer's accumulator instead draws one per frame).
     const double shift = state.lens.chromatic_aberration * std::min(width, height);
-    const bool lens_program = index >= 4 && ((index - 3) & 2) != 0;
+    const bool lens_program = has_variant(index, k_variant_lens);
     const bool single = output_ == RenderOutput::values || !lens_program;
     const int passes = shift > 0.0 && !single ? 3 : 1;
-    const int samples = single ? 1 : lens_samples;
+    // Global illumination: one bounce per pixel and sample, taking the lens samples' passes.
+    const bool gi = state.lighting.gi && has_variant(index, k_variant_lighting);
+    const int gi_samples = !gi || output_ == RenderOutput::values ? 1
+                           : options.lens_count > 0               ? options.lens_count
+                                                                  : state.lighting.gi_samples;
+    const int samples = std::max(single ? 1 : lens_samples, gi_samples);
     const int total = options.lens_total > 0 ? options.lens_total : samples;
     if (samples > 1) {
         glEnable(GL_BLEND);
@@ -461,6 +501,9 @@ void Renderer::draw(const ViewState& state, int width, int height, DrawOptions o
     }
     for (int i = 0; i < samples; ++i) {
         glUniform2i(loc[u_lens], options.lens_first + i, total);
+        // Sample index for the bounce: -1 none, 0 ambient occlusion instead (the preview).
+        glUniform2i(loc[u_gi_sample],
+                    !gi ? -1 : options.lens_first + i + (options.preview_first ? 0 : 1), total);
         if (samples > 1) glBlendColor(0.0f, 0.0f, 0.0f, 1.0f / static_cast<float>(i + 1));
         for (int pass = 0; pass < passes; ++pass) {
             glUniform1f(loc[u_chromatic], static_cast<float>((1 - pass) * shift));
