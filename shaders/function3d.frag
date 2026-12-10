@@ -42,7 +42,7 @@ void main() {
     // like the phase.
     vec3 albedo = u_color == 1 ? hue_color(v_fourth) : phase_color(function_w(v_u));
     if (u_band == 1 && !in_band)
-        albedo = 0.3 * mix(vec3(dot(albedo, vec3(0.2126, 0.7152, 0.0722))), albedo, 0.25);
+        albedo = 0.45 * mix(vec3(dot(albedo, vec3(0.2126, 0.7152, 0.0722))), albedo, 0.35);
     vec3 eye = vec3(0.0, 0.0, -u_scale / u_tan_half_fov);
     vec3 to_eye = normalize(eye - v_view);
     vec3 normal = dot(v_normal, v_normal) > 0.0 ? normalize(v_normal) : to_eye;

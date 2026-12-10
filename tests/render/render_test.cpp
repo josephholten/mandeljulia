@@ -11,6 +11,7 @@
 #include "core/formulas.hpp"
 #include "core/image.hpp"
 #include "core/perturbation.hpp"
+#include "gpu/accumulator.hpp"
 #include "gpu/headless.hpp"
 #include "gpu/offscreen.hpp"
 
@@ -65,6 +66,16 @@ ViewState load(const std::filesystem::path& scene) {
 // fractal from the camera, the divider cuts it.
 bool modelled_by_cpu(const ViewState& state) {
     return !state.floor.enabled && !state.divider.enabled && state.lens == Lens{};
+}
+
+// glReadPixels returns rows bottom to top.
+void flip_rows(Image& image) {
+    const size_t row = 4 * static_cast<size_t>(image.width);
+    for (int y = 0; y < image.height / 2; ++y)
+        std::swap_ranges(image.rgba.begin() + static_cast<std::ptrdiff_t>(y * row),
+                         image.rgba.begin() + static_cast<std::ptrdiff_t>((y + 1) * row),
+                         image.rgba.begin() +
+                             static_cast<std::ptrdiff_t>((image.height - 1 - y) * row));
 }
 
 bool updating_goldens() {
@@ -324,6 +335,65 @@ TEST_CASE("complex function values agree with the CPU") {
         CHECK(median < 1e-5);
         CHECK(p99 < 1e-4); // a pixel on a branch cut may land on its other side in fp32
     }
+}
+
+// The viewer draws the surface mesh into its running mean (gpu/accumulator) with a depth
+// buffer of its own, depth first and then one colour per pixel; drawing every layer would
+// blend hidden ones into the mean. The complete mean must look like the supersampled
+// offscreen render, also after a change of resolution (adaptive resolution).
+TEST_CASE("the viewer's accumulated surface matches the offscreen render") {
+    Renderer renderer(shaders(), context().target());
+    const ViewState state = load(k_scenes / "function_gamma_3d.json");
+    constexpr int w = 128, h = 80;
+    auto reference = render_image(renderer, state, w, h, 4);
+    REQUIRE_MESSAGE(reference, (reference ? "" : reference.error().message));
+
+    GLuint texture = 0, framebuffer = 0;
+    glGenTextures(1, &texture);
+    glBindTexture(GL_TEXTURE_2D, texture);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+    glGenFramebuffers(1, &framebuffer);
+    glBindFramebuffer(GL_FRAMEBUFFER, framebuffer);
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, texture, 0);
+    REQUIRE(glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE);
+    Image image{w, h, std::vector<std::uint8_t>(4 * static_cast<size_t>(w) * h)};
+    {
+        Accumulator accumulator;
+        renderer.prepare(state);
+        REQUIRE(renderer.wait_for_shaders().empty());
+        accumulator.draw(renderer, state, w, h, 0.5);
+        for (int i = 0; i <= Accumulator::k_max_samples; ++i)
+            accumulator.draw(renderer, state, w, h);
+        CHECK(accumulator.samples() == Accumulator::k_max_samples);
+        glBindFramebuffer(GL_FRAMEBUFFER, framebuffer);
+        glPixelStorei(GL_PACK_ALIGNMENT, 1);
+        glReadPixels(0, 0, w, h, GL_RGBA, GL_UNSIGNED_BYTE, image.rgba.data());
+    }
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    glDeleteFramebuffers(1, &framebuffer);
+    glDeleteTextures(1, &texture);
+    CHECK(glGetError() == GL_NO_ERROR);
+
+    flip_rows(image);
+    std::filesystem::create_directories(k_out);
+    REQUIRE(write_png(k_out / "accumulated_surface.png", image, to_json(state)));
+    REQUIRE(write_png(k_out / "accumulated_surface.reference.png", *reference, to_json(state)));
+    // The mean is of display values, the reference of linear light, so edges differ a little.
+    double total = 0.0;
+    int far_off = 0;
+    for (int y = 0; y < h; ++y)
+        for (int x = 0; x < w; ++x)
+            for (int c = 0; c < 3; ++c) {
+                const int a = image.rgba[4 * (static_cast<size_t>(y) * w + x) + c];
+                const int b = reference->rgba[4 * (static_cast<size_t>(y) * w + x) + c];
+                total += std::abs(a - b);
+                far_off += std::abs(a - b) > 40;
+            }
+    const double mean = total / (3.0 * w * h);
+    MESSAGE("accumulated surface: mean channel difference " << mean << ", " << far_off
+                                                            << " channels off by more than 40");
+    CHECK(mean < 3.0);
+    CHECK(far_off < w * h * 3 / 100);
 }
 
 TEST_CASE("scenes match their golden images") {
