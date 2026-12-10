@@ -31,6 +31,7 @@ endif()
 # --- core: pure C++, no GL, no SDL --------------------------------------------------------------
 add_library(mj_core STATIC
     src/core/decimal.cpp
+    src/core/expression.cpp
     src/core/formulas.cpp
     src/core/image.cpp
     src/core/path.cpp
