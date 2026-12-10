@@ -101,6 +101,40 @@ bool edit_coloring(Surface& s) {
     return edited;
 }
 
+// Jan's morph projection as a slider over perspective (0), orthographic (1) and reverse (2),
+// which it equals at those values. The ends and the middle switch to the named projection, so
+// states keep their names and the plain perspective path; the other projections hide it.
+bool edit_perspective(Lens& lens) {
+    float morph = 0.0f;
+    switch (lens.projection) {
+    case Projection::perspective:
+        morph = 0.0f;
+        break;
+    case Projection::orthographic:
+        morph = 1.0f;
+        break;
+    case Projection::reverse:
+        morph = 2.0f;
+        break;
+    case Projection::morph:
+        morph = static_cast<float>(lens.morph);
+        break;
+    default:
+        return false;
+    }
+    const char* format = morph == 0.0f   ? "perspective"
+                         : morph == 1.0f ? "orthographic"
+                         : morph == 2.0f ? "reverse"
+                                         : "%.3f";
+    if (!ImGui::SliderFloat("perspective", &morph, 0.0f, 2.0f, format)) return false;
+    lens.projection = morph == 0.0f   ? Projection::perspective
+                      : morph == 1.0f ? Projection::orthographic
+                      : morph == 2.0f ? Projection::reverse
+                                      : Projection::morph;
+    lens.morph = morph;
+    return true;
+}
+
 // Jan's surface colouring and camera pipeline (3D only).
 bool edit_look(ViewState& state, OverlayRequests& requests) {
     // Jan's "adaptive orbit distance estimation" and its hit threshold, and his escape threshold.
@@ -125,6 +159,7 @@ bool edit_look(ViewState& state, OverlayRequests& requests) {
     edited |= combo("colour mode", state.surface.color_mode, k_color_mode_names);
     edited |= edit_coloring(state.surface);
     edited |= combo("projection", state.lens.projection, k_projection_names);
+    edited |= edit_perspective(state.lens);
     edited |= ImGui::Checkbox("depth of field", &state.lens.depth_of_field);
     if (state.lens.depth_of_field) {
         float focus = static_cast<float>(state.lens.focus_distance);
