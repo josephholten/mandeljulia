@@ -21,10 +21,11 @@ jobs:
     runs-on: ubuntu-24.04
     container: archlinux:latest
     steps:
-      # gcc, m4 and make build GMP and MPFR for the reference worker (cmake/WebMpfr.cmake).
+      # gcc, m4, make and diffutils build GMP and MPFR for the reference worker
+      # (cmake/WebMpfr.cmake).
       - name: Install toolchain
         run: |
-          pacman -Syu --noconfirm --needed cmake ninja git python emscripten gcc m4 make
+          pacman -Syu --noconfirm --needed cmake ninja git python emscripten gcc m4 make diffutils
           echo "EMSCRIPTEN_VERSION=$(pacman -Q emscripten | cut -d' ' -f2)" >> $GITHUB_ENV
       - uses: actions/checkout@v4
       # GMP and MPFR compiled to wasm: rebuilt only when their versions or flags change (the
