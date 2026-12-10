@@ -61,9 +61,10 @@ ViewState load(const std::filesystem::path& scene) {
 }
 
 // Scene features the CPU oracle (core/formulas) does not model: the floor hides parts of the
-// fractal from the camera, the divider cuts it.
+// fractal from the camera, the divider cuts it, soft shadows change the shadow visibility.
 bool modelled_by_cpu(const ViewState& state) {
-    return !state.floor.enabled && !state.divider.enabled && state.lens == Lens{};
+    return !state.floor.enabled && !state.divider.enabled && state.lens == Lens{} &&
+           !state.lighting.soft_shadows;
 }
 
 bool updating_goldens() {
