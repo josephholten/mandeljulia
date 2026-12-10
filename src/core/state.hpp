@@ -317,6 +317,37 @@ struct Lighting {
     bool operator==(const Lighting&) const = default;
 };
 
+// Atmosphere of the 3D view, all off by default: a glow where rays pass close to the set,
+// depth fog, and bloom (bright parts bleed into their surroundings).
+enum class GlowColor {
+    palette, // the surface colouring where the ray passes closest, at full brightness
+    color,   // glow_color
+};
+
+struct Atmosphere {
+    // glow_strength times the sum of exp(-d / glow_radius) * step over the primary ray's march
+    // steps, d the distance estimate (march = escape_count: from the escape count): about
+    // the length of the ray within glow_radius of the set.
+    bool glow = false;
+    double glow_strength = 0.3;
+    double glow_radius = 0.06; // world units
+    GlowColor glow_color_mode = GlowColor::palette;
+    Color glow_color{0.30, 0.55, 1.00};
+    // Exponential fog towards fog_color (with the background's vertical gradient), over the
+    // depth beyond frame.scale / 2 in front of the point looked at.
+    bool fog = false;
+    double fog_density = 1.5;              // per frame.scale of depth
+    Color fog_color{0.014, 0.020, 0.0455}; // the background's mean: the set fades into it
+    // Bright parts bleed: what exceeds the threshold (soft knee) of the finished image,
+    // blurred over up to bloom_radius of its height, is added to it.
+    bool bloom = false;
+    double bloom_strength = 1.0;
+    double bloom_threshold = 0.3; // Jan's look stays below 1, his light aside
+    double bloom_radius = 0.08;
+
+    bool operator==(const Atmosphere&) const = default;
+};
+
 // Arithmetic of the 2D slice. `automatic` uses fp32 while the pixels are well above fp32's
 // resolution and perturbation below (see perturbation.hpp); goldens are rendered with it.
 enum class Precision {
@@ -344,6 +375,7 @@ struct ViewState {
     GhostRays ghost_rays;
     Light light;
     Lighting lighting;
+    Atmosphere atmosphere;
 
     bool operator==(const ViewState&) const = default;
 };

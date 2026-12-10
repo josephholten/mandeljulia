@@ -8,9 +8,11 @@
 
 #include <array>
 #include <filesystem>
+#include <iterator>
 #include <optional>
 #include <span>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace mj {
@@ -110,7 +112,7 @@ constexpr std::array<VariantText, k_raymarch_variants> variant_texts() {
 inline constexpr auto k_variant_texts = variant_texts();
 
 constexpr auto programs() {
-    std::array<ProgramSpec, 3 + k_raymarch_variants> specs{{
+    std::array<ProgramSpec, 3 + k_raymarch_variants + 3> specs{{
         {"slice2d", "fullscreen.vert", "slice2d.frag"},
         {"raymarch3d", "fullscreen.vert", "raymarch3d.frag"},
         {"slice2d_perturb", "fullscreen.vert", "slice2d_perturb.frag"},
@@ -119,6 +121,10 @@ constexpr auto programs() {
     for (int variant = 1; variant < k_raymarch_variants; ++variant)
         specs[3 + variant] = {k_variant_texts[variant].name, "fullscreen.vert", "raymarch3d.frag",
                               k_variant_texts[variant].define};
+    // atmosphere.bloom (gpu/bloom.cpp), found by name with program_index:
+    specs[3 + k_raymarch_variants] = {"bloom_down", "fullscreen.vert", "bloom_down.frag"};
+    specs[4 + k_raymarch_variants] = {"bloom_up", "fullscreen.vert", "bloom_up.frag"};
+    specs[5 + k_raymarch_variants] = {"bloom_present", "fullscreen.vert", "bloom_present.frag"};
     return specs;
 }
 
@@ -135,6 +141,13 @@ inline constexpr ProgramSpec k_function_programs[] = {
     {"function2d", "fullscreen.vert", "function2d.frag"},
     {"function3d", "function3d.vert", "function3d.frag"},
 };
+
+// The k_programs index of the program called `name`, -1 if none.
+constexpr int program_index(std::string_view name) {
+    for (int i = 0; i < static_cast<int>(std::size(k_programs)); ++i)
+        if (name == k_programs[i].name) return i;
+    return -1;
+}
 
 // Programs of the command-line tools, which build their own; validated like k_programs.
 inline constexpr ProgramSpec k_tool_programs[] = {

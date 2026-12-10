@@ -137,6 +137,9 @@ vec3 shade_ray(vec4 origin, vec4 direction, vec2 screen) {
     float ior = max(u_material_params.y, 1.001);
     float strength = u_material_params.z;
     float transmission = u_material_params.w;
+    atmosphere_begin();
+    vec4 primary_origin = origin, primary_direction = direction;
+    float depth = -1.0; // where the primary ray ends; -1 on a miss
     vec3 glow = light_glow(origin, direction);
     vec3 radiance = vec3(0.0);
     vec3 weight = vec3(1.0);              // of what the current ray sees
@@ -157,6 +160,7 @@ vec3 shade_ray(vec4 origin, vec4 direction, vec2 screen) {
         float surface_t = hit.hit ? hit.t : 1e30;
         if (light_t >= 0.0 && light_t <= u_max_distance && light_t < surface_t &&
             (floor_t < 0.0 || light_t < floor_t)) {
+            if (primary) depth = light_t;
             vec3 light = shade_light(origin + light_t * direction);
 #ifdef MJ_GHOST_RAYS
             if (primary) light = ghost_rays(light, origin, direction, false, vec4(0.0));
@@ -187,6 +191,7 @@ vec3 shade_ray(vec4 origin, vec4 direction, vec2 screen) {
         // the thin sheets of the set, from its lit side: a faint, light reflection of the set
         // in a mirror floor rather than its dark underside).
         float t = on_floor ? floor_t : hit.t;
+        if (primary) depth = t;
         vec4 p = origin + t * direction;
         vec4 normal = on_floor ? vec4(0.0, 1.0, 0.0, 0.0) : hit.normal;
         vec4 facing = dot(normal, direction) > 0.0 ? -normal : normal;
@@ -282,5 +287,7 @@ vec3 shade_ray(vec4 origin, vec4 direction, vec2 screen) {
         origin = p + (primary ? 0.012 : 0.0035) * facing + (primary ? 0.0 : 0.0035) * direction;
         roughness = on_floor ? u_floor_params.y : max(roughness, material_roughness);
     }
-    return radiance + weight * studio_environment(direction, roughness);
+    return atmosphere(radiance + weight * studio_environment(direction, roughness),
+                      primary_origin, primary_direction, depth < 0.0 ? u_max_distance : depth,
+                      screen);
 }

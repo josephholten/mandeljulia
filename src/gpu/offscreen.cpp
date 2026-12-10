@@ -1,9 +1,11 @@
 #include "gpu/offscreen.hpp"
 
+#include "gpu/bloom.hpp"
 #include "gpu/function_renderer.hpp"
 
 #include <algorithm>
 #include <format>
+#include <optional>
 
 namespace mj {
 namespace {
@@ -15,6 +17,9 @@ public:
            bool with_depth = false) {
         glGenTextures(1, &texture_);
         glBindTexture(GL_TEXTURE_2D, texture_);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR); // read by bloom
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
         glTexImage2D(GL_TEXTURE_2D, 0, static_cast<GLint>(internal_format), width, height, 0,
                      format, type, nullptr);
         glGenFramebuffers(1, &framebuffer_);
@@ -37,6 +42,8 @@ public:
         if (depth_) glDeleteRenderbuffers(1, &depth_);
     }
     bool complete() const { return complete_; }
+    GLuint texture() const { return texture_; }
+    void bind() const { glBindFramebuffer(GL_FRAMEBUFFER, framebuffer_); }
 
 private:
     GLuint texture_ = 0, framebuffer_ = 0, depth_ = 0;
@@ -62,6 +69,37 @@ Result<void> draw(Renderer& renderer, const ViewState& state, int width, int hei
         return std::unexpected(Error{std::format("GL error 0x{:x} while rendering", error)});
     return {};
 }
+
+// With bloom (gpu/bloom), the image is drawn into a half-float target, blurred and drawn
+// with its bloom into the output target; without half-float targets, without bloom.
+class BloomTarget {
+public:
+    BloomTarget(const ViewState& state, int width, int height) {
+        if (uses_bloom(state))
+            image_.emplace(width, height, GL_RGBA16F, GL_RGBA, GL_HALF_FLOAT, needs_depth(state));
+        used_ = image_ && image_->complete();
+    }
+
+    // Draws `state` into `output` (width x height) and leaves `output` bound.
+    Result<void> draw(Renderer& renderer, const ViewState& state, int width, int height,
+                      const Target& output) {
+        if (used_)
+            image_->bind();
+        else
+            output.bind();
+        if (auto ok = mj::draw(renderer, state, width, height); !ok) return ok;
+        if (!used_) return {};
+        bloom_.update(renderer, image_->texture(), width, height, state.atmosphere);
+        output.bind();
+        bloom_.present(renderer, image_->texture(), width, height, state.atmosphere);
+        return {};
+    }
+
+private:
+    std::optional<Target> image_;
+    bool used_ = false;
+    Bloom bloom_;
+};
 
 // glReadPixels returns rows bottom to top.
 template <class T> void flip_rows(std::vector<T>& pixels, size_t row_length, int height) {
@@ -89,7 +127,9 @@ Result<Image> render_image(Renderer& renderer, const ViewState& state, int width
     if (auto ok = check_size(w, h); !ok) return std::unexpected(ok.error());
     Target target(w, h, GL_RGBA8, GL_RGBA, GL_UNSIGNED_BYTE, needs_depth(state));
     if (!target.complete()) return std::unexpected(Error{"offscreen framebuffer incomplete"});
-    if (auto ok = draw(renderer, state, w, h); !ok) return std::unexpected(ok.error());
+    BloomTarget bloom(state, w, h);
+    if (auto ok = bloom.draw(renderer, state, w, h, target); !ok)
+        return std::unexpected(ok.error());
 
     Image image{w, h, std::vector<std::uint8_t>(4 * static_cast<size_t>(w) * h)};
     glPixelStorei(GL_PACK_ALIGNMENT, 1);
@@ -104,8 +144,10 @@ Result<std::vector<double>> time_frames(Renderer& renderer, const ViewState& sta
     Target target(width, height, GL_RGBA8, GL_RGBA, GL_UNSIGNED_BYTE, needs_depth(state));
     if (!target.complete()) return std::unexpected(Error{"offscreen framebuffer incomplete"});
     prepare_reference(renderer, state);
+    BloomTarget bloom(state, width, height); // timed with the frame
     for (int i = 0; i < warmup; ++i)
-        if (auto ok = draw(renderer, state, width, height); !ok) return std::unexpected(ok.error());
+        if (auto ok = bloom.draw(renderer, state, width, height, target); !ok)
+            return std::unexpected(ok.error());
     glFinish();
 
 #ifdef __EMSCRIPTEN__
@@ -117,7 +159,10 @@ Result<std::vector<double>> time_frames(Renderer& renderer, const ViewState& sta
     std::vector<double> milliseconds;
     for (int i = 0; i < frames; ++i) {
         glBeginQuery(GL_TIME_ELAPSED, query);
-        renderer.draw(state, width, height);
+        if (uses_bloom(state))
+            (void)bloom.draw(renderer, state, width, height, target);
+        else
+            renderer.draw(state, width, height);
         glEndQuery(GL_TIME_ELAPSED);
         GLuint64 nanoseconds = 0;
         glGetQueryObjectui64v(query, GL_QUERY_RESULT, &nanoseconds); // waits for the GPU

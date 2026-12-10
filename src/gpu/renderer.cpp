@@ -46,7 +46,10 @@ constexpr const char* k_uniform_names[] = {
     "u_trap_mix",       "u_lines",
     "u_lines_params",   "u_lines_color",
     "u_lighting",       "u_sky",
-    "u_gi_sample",
+    "u_gi_sample",      "u_glow",
+    "u_glow_color",     "u_fog",
+    "u_fog_color",      "u_bloom",
+    "u_texel",          "u_bloom_image",
 };
 static_assert(std::size(k_uniform_names) == Renderer::uniform_count);
 
@@ -301,6 +304,11 @@ void Renderer::present(GLuint texture, int width, int height) {
     glDrawArrays(GL_TRIANGLES, 0, 3);
 }
 
+void Renderer::draw_fullscreen() const {
+    glBindVertexArray(empty_vao_);
+    glDrawArrays(GL_TRIANGLES, 0, 3);
+}
+
 void Renderer::draw(const ViewState& state, int width, int height, DrawOptions options) {
     glViewport(0, 0, width, height);
     if (options.clear) {
@@ -441,6 +449,16 @@ void Renderer::draw(const ViewState& state, int width, int height, DrawOptions o
         glUniform3f(loc[u_sky], to_float(li.sky_strength * li.sky_color[0]),
                     to_float(li.sky_strength * li.sky_color[1]),
                     to_float(li.sky_strength * li.sky_color[2]));
+        const Atmosphere& a = state.atmosphere;
+        glUniform4f(loc[u_glow], a.glow ? to_float(a.glow_strength) : 0.0f,
+                    to_float(1.0 / a.glow_radius), static_cast<float>(a.glow_color_mode), 0.0f);
+        glUniform3f(loc[u_glow_color], to_float(a.glow_color[0]), to_float(a.glow_color[1]),
+                    to_float(a.glow_color[2]));
+        // Fog from frame.scale / 2 in front of the point looked at, in units of frame.scale.
+        glUniform2f(loc[u_fog], to_float(f.scale / tan_half_fov - 0.5 * f.scale),
+                    a.fog ? to_float(a.fog_density / f.scale) : 0.0f);
+        glUniform3f(loc[u_fog_color], to_float(a.fog_color[0]), to_float(a.fog_color[1]),
+                    to_float(a.fog_color[2]));
     } else {
         glUniform1f(loc[u_bailout2], to_float(state.bailout * state.bailout));
         glUniform1i(loc[u_color_mode], static_cast<int>(state.surface.color_mode));

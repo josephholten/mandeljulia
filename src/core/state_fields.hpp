@@ -54,6 +54,7 @@ inline constexpr std::string_view k_material_mode_names[] = {"standard", "metall
 inline constexpr std::string_view k_floor_mode_names[] = {"standard", "metallic", "mirror"};
 inline constexpr std::string_view k_projection_names[] = {
     "perspective", "orthographic", "isometric", "oblique", "curvilinear", "reverse", "morph"};
+inline constexpr std::string_view k_glow_color_names[] = {"palette", "color"};
 
 template <class Self, class T>
 concept same_or_const = std::same_as<std::remove_const_t<Self>, T>;
@@ -219,6 +220,21 @@ template <class V, same_or_const<Lighting> Self> void describe(V& v, Self& l) {
     v.number("bounce", l.bounce, {0.0, 10.0});
 }
 
+template <class V, same_or_const<Atmosphere> Self> void describe(V& v, Self& a) {
+    v.boolean("glow", a.glow);
+    v.number("glow_strength", a.glow_strength, {0.0, 100.0});
+    v.number("glow_radius", a.glow_radius, {1e-6, 100.0});
+    v.enumeration("glow_color_mode", a.glow_color_mode, k_glow_color_names);
+    v.color("glow_color", a.glow_color);
+    v.boolean("fog", a.fog);
+    v.number("fog_density", a.fog_density, {0.0, 1e3});
+    v.color("fog_color", a.fog_color);
+    v.boolean("bloom", a.bloom);
+    v.number("bloom_strength", a.bloom_strength, {0.0, 10.0});
+    v.number("bloom_threshold", a.bloom_threshold, {0.0, 100.0});
+    v.number("bloom_radius", a.bloom_radius, {0.0, 1.0});
+}
+
 template <class V, same_or_const<ViewState> Self> void describe(V& v, Self& state) {
     v.enumeration("formula", state.formula, k_formula_names);
     v.object("function", state.function);
@@ -238,6 +254,7 @@ template <class V, same_or_const<ViewState> Self> void describe(V& v, Self& stat
     v.object("ghost_rays", state.ghost_rays);
     v.object("light", state.light);
     v.object("lighting", state.lighting);
+    v.object("atmosphere", state.atmosphere);
 }
 
 } // namespace mj

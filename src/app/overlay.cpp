@@ -176,6 +176,12 @@ bool edit_look(ViewState& state) {
     edited |= ImGui::Checkbox("soft shadows", &state.lighting.soft_shadows);
     ImGui::SameLine();
     edited |= ImGui::Checkbox("GI", &state.lighting.gi);
+    // The atmosphere, with its defaults (state files and --set tune it).
+    edited |= ImGui::Checkbox("glow", &state.atmosphere.glow);
+    ImGui::SameLine();
+    edited |= ImGui::Checkbox("fog", &state.atmosphere.fog);
+    ImGui::SameLine();
+    edited |= ImGui::Checkbox("bloom", &state.atmosphere.bloom);
     return edited;
 }
 

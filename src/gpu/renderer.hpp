@@ -66,6 +66,11 @@ public:
     // Counts finished shader builds, so a cached image can tell it is stale.
     int build_generation() const { return build_generation_; }
     DrawMode last_draw_mode() const { return last_mode_; }
+    // For passes drawn elsewhere (gpu/bloom): the k_programs program `index` (0 while it
+    // builds), a uniform's location in it, and one triangle covering the viewport.
+    GLuint program(int index) const { return programs_[index].id(); }
+    GLint location(int index, int uniform) const { return locations_[index][uniform]; }
+    void draw_fullscreen() const;
 
     // The reference orbit for deep zoom (core/perturbation.hpp), uploaded as a texture. A 2D
     // view with use_perturbation(state) is drawn with it when reference_fit is not `none`.
@@ -150,6 +155,13 @@ public:
         u_lighting,
         u_sky,
         u_gi_sample,
+        u_glow,
+        u_glow_color,
+        u_fog,
+        u_fog_color,
+        u_bloom,
+        u_texel,
+        u_bloom_image,
         uniform_count
     };
 

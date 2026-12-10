@@ -442,3 +442,57 @@ TEST_CASE("scenes match their golden images") {
         CHECK(fraction < 0.002);
     }
 }
+
+// The viewer shows bloom on its accumulated image at a fraction of the window's resolution
+// (gpu/accumulator, gpu/bloom); it must add as much light as an offscreen render does.
+TEST_CASE("bloom in the viewer matches bloom offscreen") {
+    Renderer renderer(shaders(), context().target());
+    const ViewState state = load(k_scenes / "atmosphere_bloom_3d.json");
+    REQUIRE(state.atmosphere.bloom);
+    ViewState plain = state;
+    plain.atmosphere.bloom = false;
+    constexpr int w = 160, h = 100;
+    auto mean = [](const std::vector<std::uint8_t>& rgba) {
+        double sum = 0.0;
+        for (size_t i = 0; i < rgba.size(); i += 4) sum += rgba[i] + rgba[i + 1] + rgba[i + 2];
+        return sum / (3.0 * static_cast<double>(rgba.size() / 4));
+    };
+    auto offscreen = [&](const ViewState& s) {
+        auto image = render_image(renderer, s, w, h, 1);
+        REQUIRE_MESSAGE(image, (image ? "" : image.error().message));
+        return mean(image->rgba);
+    };
+    auto viewer = [&](const ViewState& s) {
+        GLuint texture = 0, framebuffer = 0;
+        glGenTextures(1, &texture);
+        glBindTexture(GL_TEXTURE_2D, texture);
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+        glGenFramebuffers(1, &framebuffer);
+        glBindFramebuffer(GL_FRAMEBUFFER, framebuffer);
+        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, texture, 0);
+        {
+            Accumulator accumulator;
+            // The first draw allocates the mean, which leaves framebuffer 0 bound, and shows
+            // it there: a headless context has none.
+            accumulator.draw(renderer, s, w, h, 0.5);
+            while (glGetError() != GL_NO_ERROR) {
+            }
+            glBindFramebuffer(GL_FRAMEBUFFER, framebuffer);
+            for (int i = 0; i < 4; ++i) accumulator.draw(renderer, s, w, h, 0.5);
+        }
+        std::vector<std::uint8_t> rgba(4 * static_cast<size_t>(w) * h);
+        glPixelStorei(GL_PACK_ALIGNMENT, 1);
+        glReadPixels(0, 0, w, h, GL_RGBA, GL_UNSIGNED_BYTE, rgba.data());
+        glBindFramebuffer(GL_FRAMEBUFFER, 0);
+        glDeleteFramebuffers(1, &framebuffer);
+        glDeleteTextures(1, &texture);
+        REQUIRE(glGetError() == GL_NO_ERROR);
+        return mean(rgba);
+    };
+    const double offscreen_gain = offscreen(state) - offscreen(plain);
+    const double viewer_gain = viewer(state) - viewer(plain);
+    MESSAGE("bloom adds " << offscreen_gain << " levels offscreen, " << viewer_gain
+                          << " in the viewer at half resolution");
+    CHECK(offscreen_gain > 1.0);
+    CHECK(std::abs(viewer_gain - offscreen_gain) < 0.25 * offscreen_gain);
+}
