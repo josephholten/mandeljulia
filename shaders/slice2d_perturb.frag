@@ -32,6 +32,12 @@ uniform vec2 u_palette;     // (frequency, phase)
 uniform highp sampler2D u_orbit; // RGBA32F, row-major, 2^u_orbit_shift texels per row
 uniform int u_orbit_shift;
 uniform ivec3 u_orbit_layout; // primary length, critical offset, critical length
+// BLA (perturbation.hpp, BlaTable): two RGBA32F texels per step, rows as u_orbit's;
+// u_bla_tree = (steps, first entry) of the primary orbit's tree, then the critical one's;
+// steps 0: none.
+uniform highp sampler2D u_bla;
+uniform ivec4 u_bla_tree;
+uniform int u_bla_min_level;
 
 layout(location = 0) out vec4 frag_color;
 
@@ -59,6 +65,11 @@ vec3 orbit_point(int i) {
     return texelFetch(u_orbit, ivec2(i & mask, i >> u_orbit_shift), 0).xyz;
 }
 
+vec4 bla_texel(int i) {
+    int mask = (1 << u_orbit_shift) - 1;
+    return texelFetch(u_bla, ivec2(i & mask, i >> u_orbit_shift), 0);
+}
+
 void main() {
     vec2 uv = (2.0 * (gl_FragCoord.xy + u_jitter) - u_resolution) / u_resolution.y;
     vec4 d = u_scale * (u_offset + uv.x * u_axes[0] + uv.y * u_axes[1]); // delta / 2^e
@@ -77,8 +88,50 @@ void main() {
     float r2 = dot(z, z);
     float w2 = dot(w, w);
     int n = 0;
+    int bla_mask = (1 << u_bla_min_level) - 1;
     for (; n < u_max_iterations && r2 <= u_bailout2; ++n) {
-        if (Z.z == 0.0 && (e >= -96 || Z.x != 0.0 || Z.y != 0.0)) {
+        // BLA: the longest valid step from m, found by climbing the tree while the steps that
+        // start at m are valid for |delta| (a valid step needs no rebase and stays inside the
+        // orbit, perturbation.hpp). Steps of 2^level iterations start at m = 1 + j 2^level.
+        int found = -1, found_length = 0;
+        int bla_steps = base == 0 ? u_bla_tree.x : u_bla_tree.z; // the current orbit's tree
+        if (((m - 1) & bla_mask) == 0 && bla_steps > 0) { // m = 0 has all bits of m - 1 set
+            int k = m - 1;
+            float log2_delta = 0.5 * log2(max(w2, 1e-37)) + float(e);
+            int entry = base == 0 ? u_bla_tree.y : u_bla_tree.w;
+            for (int level = u_bla_min_level; level < 31; ++level) {
+                int count = bla_steps >> level;
+                int j = k >> level;
+                if (count == 0 || (k & ((1 << level) - 1)) != 0 || j >= count ||
+                    n + (1 << level) > u_max_iterations || !(log2_delta < bla_texel(2 * (entry + j)).x))
+                    break;
+                found = entry + j;
+                found_length = 1 << level;
+                entry += count;
+            }
+        }
+        if (found >= 0) {
+            // delta <- A delta + B dc, A = Am 2^ka and B = Bm 2^kb: in units of the larger of
+            // 2^(ka + e) and 2^(kb + u_scale_exp) (B dc = 0 on a Julia plane).
+            vec4 head = bla_texel(2 * found);
+            vec4 ab = bla_texel(2 * found + 1);
+            int ea = int(head.y) + e;
+            int eb = int(head.z) + u_scale_exp;
+            vec2 a_term = cmul(ab.xy, w);
+            vec2 b_term = cmul(ab.zw, dcm);
+            if (ea >= eb || dot(b_term, b_term) == 0.0) {
+                w = a_term + scale2(b_term, max(eb - ea, -300));
+                e = ea;
+            } else {
+                w = scale2(a_term, max(ea - eb, -300)) + b_term;
+                e = eb;
+            }
+            wc = scale2(dcm, min(u_scale_exp - e, 250));
+            s = e >= -126 ? pow2(e) : 0.0;
+            inv_s = e >= -100 ? pow2(-e) : 0.0;
+            m += found_length - 1;
+            n += found_length - 1;
+        } else if (Z.z == 0.0 && (e >= -96 || Z.x != 0.0 || Z.y != 0.0)) {
             if (e >= -100) {
                 // Rebase onto the critical orbit W (W_0 = 0) if |z| < |delta|, or at the end
                 // of the current orbit. |w| < 2^26, so a larger |z / 2^e| never rebases.

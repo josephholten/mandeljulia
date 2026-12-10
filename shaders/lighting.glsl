@@ -86,7 +86,7 @@ float soft_shadow_visibility(vec4 point, vec4 normal) {
         if (orbit.escape < 0 || d <= max(0.001, 0.5 * u_shadow_bias)) return shadowed;
         penumbra = min(penumbra, k * d / travel);
         if (penumbra < 0.001) return shadowed;
-        travel += min(clamp(0.9 * d, 0.00025, 0.25), len - travel);
+        travel += min(u_coarse * clamp(0.9 * d, 0.00025, 0.25), len - travel);
     }
     penumbra = clamp(penumbra, 0.0, 1.0);
     return mix(shadowed, u_unblocked, penumbra * penumbra * (3.0 - 2.0 * penumbra));

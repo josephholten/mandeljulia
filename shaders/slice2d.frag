@@ -27,9 +27,27 @@ void main() {
     vec2 c = p.zw;
     float r2 = dot(z, z);
     int n = 0;
-    for (; n < u_max_iterations && r2 <= u_bailout2; ++n) {
-        z = cmul(z, z) + c;
-        r2 = dot(z, z);
+    // Periodicity check (Brent): an fp32 orbit that comes back exactly to an earlier point
+    // repeats forever and never escapes, so it ends here with the result of running all
+    // iterations. Attracting cycles get there within a few dozen periods. The check runs
+    // between blocks of 16 plain iterations, from the 64th on, so that the inner loop stays
+    // as short as without it (a check every iteration made boundary-heavy views 50% slower).
+    vec2 saved = vec2(1e30);
+    int save_at = 64;
+    while (true) {
+        for (int stop = min(n + 16, u_max_iterations); n < stop && r2 <= u_bailout2; ++n) {
+            z = cmul(z, z) + c;
+            r2 = dot(z, z);
+        }
+        if (n >= u_max_iterations || r2 > u_bailout2) break;
+        if (z == saved) {
+            n = u_max_iterations;
+            break;
+        }
+        if (n >= save_at) {
+            saved = z;
+            save_at *= 2;
+        }
     }
     bool escaped = r2 > u_bailout2;
     // Continuous escape count: n + 1 - log2(ln|z_n|), exact in the limit of large bailout.

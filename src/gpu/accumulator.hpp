@@ -26,10 +26,11 @@ public:
 
     // Draws `state` into the current framebuffer (width x height pixels): one more sample if
     // the mean is not complete, at `scale` times the resolution, then the mean. Returns
-    // whether it drew the fractal. Falls back to drawing directly at full resolution if
-    // half-float render targets are not available.
-    bool draw(Renderer& renderer, const ViewState& state, int width, int height,
-              double scale = 1.0);
+    // whether it drew the fractal. `preview` (the view moves) draws coarser 3D samples
+    // (Renderer::DrawOptions::preview); the mean restarts when it changes. Falls back to
+    // drawing directly at full resolution if half-float render targets are not available.
+    bool draw(Renderer& renderer, const ViewState& state, int width, int height, double scale = 1.0,
+              bool preview = false);
     int samples() const { return samples_; }
 
 private:
@@ -46,6 +47,7 @@ private:
     ViewState state_;
     const ReferenceOrbit* reference_ = nullptr;
     DrawMode mode_ = DrawMode::float32;
+    bool preview_ = false; // drawn with Renderer::DrawOptions::preview
     int build_generation_ = -1;
     Bloom bloom_;
     bool bloom_current_ = false; // bloom_ was updated from the current mean
