@@ -101,9 +101,10 @@ The view's origin is stored as exact decimal strings, as many digits as the dept
 state files, PNG metadata and paths keep deep views exactly. `"precision"` in a state file
 is `"auto"` (the default), `"float"` (never perturbation) or `"perturbation"` (always, in 2D).
 
-Depth limits: with MPFR, a scale of about 1e-300 (the scale is a double). Without MPFR,
-reference orbits are computed in double-double, which is enough down to about 1e-23; deeper
-views still render, but blocky and wrong, and the overlay, `mjrender` and `mjbench` say so.
+Depth limits: with MPFR (and in the web build), a scale of about 1e-300 (the scale is a
+double). Without MPFR, reference orbits are computed in double-double, which is enough down
+to about 1e-23; deeper views still render, but blocky and wrong, and the overlay, `mjrender`
+and `mjbench` say so.
 CMake uses MPFR when it finds it (`-DMJ_MPFR=AUTO`, the default; `ON` requires it, `OFF`
 leaves it out). The `windows` preset builds it with vcpkg (feature `deepzoom`); on macOS,
 `brew install mpfr`.
@@ -219,7 +220,7 @@ committing them.
 ### Web
 
 The same viewer runs in the browser on WebGL 2, built with Emscripten (`pacman -S
-emscripten`):
+emscripten`; building GMP and MPFR for it also needs `m4`, `make` and a native C compiler):
 
 ```sh
 emcmake cmake --preset web && cmake --build --preset web
@@ -230,9 +231,16 @@ python -m http.server -d build/web 8000   # then open http://localhost:8000/mj.h
 packed into `mj.data`. Ctrl+S (or the overlay's button) puts the view into the URL as a
 link, copies it, and downloads the state file; F12 or the button downloads a PNG. Dropping a
 state, path or PNG onto the page opens it. On phones the overlay starts hidden; touch
-gestures and the *controls* pad stand in for mouse and keys. Deep zoom goes down to about 1e-23 there (no
-MPFR, and the reference orbit is computed between frames). Every push to `main` deploys the
-build to GitHub Pages (`.github/workflows/pages.yml`).
+gestures and the *controls* pad stand in for mouse and keys.
+
+Deep zoom goes as deep as natively, to about 1e-300. Beyond 1e-23 the reference orbit
+comes from GMP and MPFR compiled to WebAssembly, in a separate module (`mj_reference.js` and
+`.wasm`, 0.5 MB) that runs in a Web Worker, so the page stays responsive while it computes.
+The page fetches it only once a view is deeper than about 1e-18, so the first load is
+unchanged. The first build compiles GMP and MPFR from source (pinned versions, about a
+minute; `cmake/WebMpfr.cmake`), later builds reuse them. If the worker cannot be loaded,
+deep zoom stops at 1e-23 as before. Every push to `main` deploys the build to GitHub Pages
+(`.github/workflows/pages.yml`), which caches GMP and MPFR between runs.
 
 ### Releases
 

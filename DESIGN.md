@@ -543,9 +543,9 @@ and the shaders are the built-in `es300` copies. `states/`, `paths/` and `docs/t
 preloaded into MEMFS (`mj.data`, 15 kB); `?state=` / `?path=` pick one, `#{json}` is a
 state link holding only the fields that differ from the defaults. Ctrl+S writes the link
 into the URL, copies it and downloads the file; F12 downloads the PNG; both also have
-overlay buttons, since browsers keep F12 for themselves. Without threads, the reference
-orbit for deep zoom is computed inside `request()` (milliseconds without MPFR, so down to
-~1e-23). On the 780M through Chrome/ANGLE, Jan's 3D view runs at the native frame time
+overlay buttons, since browsers keep F12 for themselves. Without threads, reference orbits
+in double and double-double are computed inside `request()` (milliseconds), and MPFR orbits
+in a Web Worker (see "Deep zoom", Web). On the 780M through Chrome/ANGLE, Jan's 3D view runs at the native frame time
 (16.7 ms vsync-bound) and renders identically. Not yet: parallel shader compile on the web,
 WebGL context loss, touch input, a file picker.
 
@@ -559,7 +559,7 @@ Known issues, and what they force on the design (most also help native):
 | No fp64 in WebGL2/WebGPU | Deep zoom via perturbation + floatexp (better than fp64 anyway; consumer fp64 runs at 1/16–1/32 rate). Native may still offer fp64 as an option |
 | No compute shaders in WebGL2 | Native uses compute where it measurably helps (histogram colouring, BLA builds, stats); web uses fragment fallbacks or lacks the feature |
 | GPU timer queries usually disabled in browsers | Benchmarks are native-only |
-| Threads need SharedArrayBuffer → COOP/COEP headers (GitHub Pages can't set them; coi-serviceworker workaround) | CPU work (MPFR orbits) runs behind a job API: `std::thread` native, a worker or chunked on web. MPFR/GMP in wasm works, but slower and +~1 MB |
+| Threads need SharedArrayBuffer → COOP/COEP headers (GitHub Pages can't set them; coi-serviceworker workaround) | CPU work (MPFR orbits) runs behind a job API: `std::thread` native, a Web Worker with its own module on the web (postMessage, no shared memory). GMP/MPFR in wasm: +0.5 MB, fetched only for deep views |
 | No filesystem | Save = download, load = drag & drop / file picker; shaders embedded; hot reload via dev-server polling |
 | wasm32 memory (≤ 4 GB) | Stream tiles row-wise into the PNG encoder instead of assembling in RAM (also helps native giant exports) |
 | Browser owns F1/F5/F11/F12, Ctrl+W, …; pointer lock and fullscreen need a user gesture | Remappable keybindings; web defaults avoid browser keys |
@@ -626,6 +626,27 @@ Built: perturbation for the 2D slice, on any plane in C², down to a scale of ab
   A running job whose result would not fit at all is cancelled and left to wind down. The
   overlay's status section has two fixed lines: mode, reference length and time, then the
   arithmetic, progress or a warning. Offscreen rendering computes references synchronously.
+- **Web.** `cmake/WebMpfr.cmake` compiles GMP 6.3.0 and MPFR 4.2.2 with Emscripten (generic
+  C, `--disable-assembly`) into a prefix whose name carries the versions and a hash of the
+  flags, so CI can cache it. GMP's configure gives a 32-bit `long` host 32-bit limbs;
+  `limb=longlong` gets 64-bit ones, which wasm32 does natively (i64; only 64×64→128
+  multiplies are split): references are 2.4-2.6× faster than with 32-bit limbs, and MPFR's
+  test suite passes under node (191 of 198; the rest test aborts or are skipped). They are
+  linked only into `mj_reference.wasm` (`app/reference_worker.cpp`, 0.5 MB) with
+  `perturbation.cpp` and `decimal.cpp`; the page's module is compiled with
+  `MJ_MPFR_WORKER`, which makes `have_mpfr()` true without MPFR in it. `ReferenceJob` posts
+  MPFR jobs (the origin as decimal strings) to the worker and polls for the result in
+  `take()`; the orbit comes back as a transferred `Float64Array`. A worker cannot be
+  interrupted inside a computation, so cancelling terminates it, and the next job starts a
+  new one (the browser has the module cached: 30-50 ms). `anticipate()` creates the worker
+  once a view is within 2¹⁶ of needing MPFR, so a zoom never waits for the download; if it
+  fails to load, `mpfr_unavailable()` turns the build into one without MPFR. Reference
+  times in Chrome's worker against native GMP (with its assembly), 6000 iterations at the
+  bench spiral: 1e-50 0.6 / 0.24 ms, 1e-100 1.2 / 0.6 ms, 1e-300 5.7 / 1.4 ms; the first
+  job after loading runs on V8's baseline compiler and takes up to 2× longer. F12 needs a
+  reference that is exact for the view and computes one in the page otherwise, which there
+  means double-double: deeper than 1e-23 a screenshot taken before the worker's reference
+  arrived is blocky.
 - **GPU timeouts.** A deep view with tens of thousands of iterations takes ~1 s per 1080p
   frame. Drivers reset the GPU when one submission runs over ~2 s (amdgpu), so the renderer
   splits expensive 2D frames into bands of rows, each flushed on its own, at most 4e9
@@ -645,7 +666,11 @@ Built: perturbation for the 2D slice, on any plane in C², down to a scale of ab
   918 ms (5141 it/px, 30000 limit); reference orbits take 1–10 ms there.
 - **Licence.** MPFR and GMP are LGPL-3.0-or-later (GMP also GPL-2.0). Linux and macOS
   builds link the system's copies dynamically. The Windows build links vcpkg's statically,
-  which the LGPL allows as long as users can relink, as for FFmpeg (see below). Their notices
+  which the LGPL allows as long as users can relink, as for FFmpeg (see below). The web
+  build links them statically too, but only into `mj_reference.wasm`, a separate file that
+  talks to the viewer through messages: it can be rebuilt against a modified GMP/MPFR from
+  the published source or swapped in a copy of the site, which is closer to dynamic linking
+  than the Windows build is. Their notices
   and the LGPL/GPL texts are in `third_party/licenses/`, compiled into the overlay's licence
   page and installed as `licenses/` in the package.
 
