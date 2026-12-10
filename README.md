@@ -70,11 +70,9 @@ sudo apt install build-essential cmake ninja-build pkg-config libx11-dev libxext
 ```
 
 plus `libavcodec-dev libavformat-dev libswscale-dev` for video and `libmpfr-dev` for deep
-zoom. The presets need CMake 3.25; with Ubuntu 22.04's 3.22, configure without them:
-`cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release`. The render tests' golden images come
-from a current Mesa; the llvmpipe of these distributions (Mesa 22 to 25) differs from them in a
-few hundred pixels in some scenes, so there only that test case fails
-(`mj_render_tests -tce='*golden*'` runs the rest).
+zoom. The render tests' golden images come from a current Mesa; the llvmpipe of these
+distributions (Mesa 22 to 25) differs from them in a few hundred pixels in some scenes, so
+there only that test case fails (`mj_render_tests -tce='*golden*'` runs the rest).
 
 ### Keys
 
