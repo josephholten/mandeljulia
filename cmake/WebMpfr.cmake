@@ -52,7 +52,12 @@ if(EXISTS ${mj_libmpfr} AND EXISTS ${mj_libgmp} AND EXISTS ${mj_prefix}/include/
 endif()
 
 find_program(MJ_MAKE NAMES gmake make REQUIRED)
-cmake_host_system_information(RESULT mj_jobs QUERY NUMBER_OF_LOGICAL_CORES)
+# make's parallelism: CMAKE_BUILD_PARALLEL_LEVEL from the environment, else every core.
+if(DEFINED ENV{CMAKE_BUILD_PARALLEL_LEVEL})
+    set(mj_jobs $ENV{CMAKE_BUILD_PARALLEL_LEVEL})
+else()
+    cmake_host_system_information(RESULT mj_jobs QUERY NUMBER_OF_LOGICAL_CORES)
+endif()
 set(mj_emconfigure ${EMSCRIPTEN_ROOT_PATH}/emconfigure)
 set(mj_emmake ${EMSCRIPTEN_ROOT_PATH}/emmake)
 
