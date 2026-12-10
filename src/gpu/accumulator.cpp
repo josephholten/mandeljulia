@@ -1,5 +1,7 @@
 #include "gpu/accumulator.hpp"
 
+#include "gpu/function_renderer.hpp"
+
 #include <algorithm>
 #include <cmath>
 
@@ -21,6 +23,18 @@ float halton(int i, int base) {
 Accumulator::~Accumulator() {
     if (framebuffer_) glDeleteFramebuffers(1, &framebuffer_);
     if (texture_) glDeleteTextures(1, &texture_);
+    if (depth_) glDeleteRenderbuffers(1, &depth_);
+}
+
+void Accumulator::attach_depth() {
+    if (depth_ && depth_width_ == width_ && depth_height_ == height_) return;
+    if (!depth_) glGenRenderbuffers(1, &depth_);
+    depth_width_ = width_;
+    depth_height_ = height_;
+    glBindRenderbuffer(GL_RENDERBUFFER, depth_);
+    glRenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH_COMPONENT24, width_, height_);
+    glBindRenderbuffer(GL_RENDERBUFFER, 0);
+    glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, depth_);
 }
 
 bool Accumulator::resize(int width, int height) {
@@ -64,6 +78,7 @@ bool Accumulator::draw(Renderer& renderer, const ViewState& state, int window_wi
         GLint target = 0;
         glGetIntegerv(GL_FRAMEBUFFER_BINDING, &target);
         glBindFramebuffer(GL_FRAMEBUFFER, framebuffer_);
+        if (needs_depth(state)) attach_depth(); // only for the views that use it
         // mean_{n+1} = mean_n + (sample - mean_n) / (n + 1); the first sample, at the pixel
         // centre, replaces whatever was there.
         glEnable(GL_BLEND);

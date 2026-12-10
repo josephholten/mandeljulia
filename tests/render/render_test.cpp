@@ -7,6 +7,7 @@
 // After an intended visual change, regenerate the goldens and look at them before committing:
 //   MJ_UPDATE_GOLDENS=1 ctest --preset dev -R render
 
+#include "core/expression.hpp"
 #include "core/formulas.hpp"
 #include "core/image.hpp"
 #include "core/perturbation.hpp"
@@ -79,7 +80,7 @@ TEST_CASE("shader escape values agree with the CPU oracle") {
     for (const auto& scene : scenes()) {
         CAPTURE(scene.filename());
         ViewState state = load(scene);
-        if (state.slice_dim != 2) continue;
+        if (state.slice_dim != 2 || state.formula != Formula::complex_pair) continue;
         // Zoomed views test fp32 precision, not the formula: the GPU's sample points are off
         // by ~1e-7 absolute, which chaotic orbits near the boundary amplify into different
         // escapes (the deep-zoom problem). The golden images cover those views.
@@ -212,7 +213,7 @@ TEST_CASE("raymarch values agree with the CPU oracle") {
     for (const auto& scene : scenes()) {
         CAPTURE(scene.filename());
         const ViewState state = load(scene);
-        if (state.slice_dim != 3) continue;
+        if (state.slice_dim != 3 || state.formula != Formula::complex_pair) continue;
         if (!modelled_by_cpu(state)) {
             MESSAGE(scene.filename().string() << ": not modelled by the CPU oracle, skipped");
             continue;
@@ -262,6 +263,66 @@ TEST_CASE("raymarch values agree with the CPU oracle") {
         CHECK(t_far_off / double(hits) < 0.04);
         CHECK(diffuse_off / double(hits) < 0.05);
         CHECK(visibility_off / double(hits) < 0.05);
+    }
+}
+
+// The phase portrait's w(u) per pixel (fp32, shaders/complex.glsl) against the CPU's
+// evaluation of the same expression (double, core/expression) at the same u: every function
+// of the library, and the 2D scenes of the complex function view.
+TEST_CASE("complex function values agree with the CPU") {
+    Renderer renderer(shaders(), context().target(), RenderOutput::values);
+    constexpr int w = 64, h = 40;
+    std::vector<ViewState> states;
+    for (const char* expression :
+         {"exp(u)", "log(u)", "sqrt(u)", "sin(u)", "cos(u)", "tan(u)", "sinh(u)", "cosh(u)",
+          "tanh(u)", "conj(u)", "abs(u)", "arg(u)", "re(u) + im(u) i", "gamma(u)", "u^2.5 - u^-3",
+          "u^(1+i)", "1/(u^2+1)", "2xy + 3i - pi e"}) {
+        ViewState state;
+        state.formula = Formula::surface;
+        state.function.w = expression;
+        state.frame.origin = {0.0, 0.0, 0.0, 0.0};
+        state.frame.axes = identity4(); // u = (x, y) of the pixel's point
+        state.frame.scale = 2.2;
+        states.push_back(state);
+    }
+    for (const auto& scene : scenes()) {
+        const ViewState state = load(scene);
+        if (state.formula == Formula::surface && state.slice_dim == 2) states.push_back(state);
+    }
+    for (const ViewState& state : states) {
+        CAPTURE(state.function.w);
+        auto values = render_values(renderer, state, w, h);
+        REQUIRE_MESSAGE(values, (values ? "" : values.error().message));
+        auto expression = Expression::parse(state.function.w);
+        REQUIRE(expression);
+        const Vec4 origin = to_vec4(state.frame.origin);
+        const double center_x = dot(origin, state.frame.axes[0]);
+        const double center_y = dot(origin, state.frame.axes[1]);
+        std::vector<double> errors;
+        int u_off = 0;
+        for (int y = 0; y < h; ++y)
+            for (int x = 0; x < w; ++x) {
+                const float* gpu = &(*values)[4 * (static_cast<size_t>(y) * w + x)];
+                const std::complex<double> u(gpu[2], gpu[3]);
+                // u is where the frame puts the pixel's centre (core/function_view.hpp).
+                const double su = (2.0 * (x + 0.5) - w) / h, sv = (h - 2.0 * (y + 0.5)) / h;
+                u_off += std::abs(u - std::complex<double>(center_x + state.frame.scale * su,
+                                                           center_y + state.frame.scale * sv)) >
+                         1e-5 * state.frame.scale;
+                const std::complex<double> cpu = expression->evaluate(u);
+                if (!std::isfinite(std::abs(cpu))) continue;
+                errors.push_back(std::abs(std::complex<double>(gpu[0], gpu[1]) - cpu) /
+                                 std::max(1.0, std::abs(cpu)));
+            }
+        REQUIRE(errors.size() > w * h / 2);
+        std::ranges::sort(errors);
+        const double median = errors[errors.size() / 2];
+        const double p99 = errors[errors.size() * 99 / 100];
+        MESSAGE(state.function.w << ": relative error median " << median << " p99 " << p99
+                                 << " max " << errors.back());
+        CHECK(u_off == 0);
+        CHECK(median < 1e-5);
+        CHECK(p99 < 1e-4); // a pixel on a branch cut may land on its other side in fp32
     }
 }
 

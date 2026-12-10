@@ -32,9 +32,12 @@ public:
 
 private:
     bool resize(int width, int height);
+    void attach_depth(); // to the bound framebuffer_, at its size
 
     GLuint texture_ = 0, framebuffer_ = 0;
+    GLuint depth_ = 0; // a depth buffer, created when a view needs one (the function mesh)
     int width_ = 0, height_ = 0;
+    int depth_width_ = 0, depth_height_ = 0;
     bool complete_ = false;
     int samples_ = 0;
     // What the mean was drawn from; it restarts when any of these changes.

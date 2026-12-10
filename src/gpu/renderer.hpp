@@ -15,6 +15,8 @@
 
 namespace mj {
 
+class FunctionRenderer; // the complex function view (formula surface)
+
 enum class RenderOutput {
     color,  // display / PNG colours
     values, // RGBA32F, for testing against the CPU. 2D: (smooth escape count or -1, steps,
@@ -156,6 +158,7 @@ private:
     DrawMode last_mode_ = DrawMode::float32;
     std::vector<std::filesystem::path> shader_files_;
     std::string assemble_error_;
+    std::unique_ptr<FunctionRenderer> function_;
 };
 
 } // namespace mj
