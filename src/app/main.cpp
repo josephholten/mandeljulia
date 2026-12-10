@@ -66,6 +66,9 @@ constexpr float k_tap_travel = 8.0f;            // points a click or tap may mov
 constexpr double k_moving_frame_seconds = 1.0 / 30.0;
 constexpr double k_resting_frame_seconds = 0.25;
 constexpr double k_min_resolution = 0.2;
+// 3D views draw coarser steps (Renderer::DrawOptions::preview) until the view has stayed the
+// same for this many frames, so that a drag slower than the frame rate does not alternate.
+constexpr int k_preview_frames = 3;
 constexpr const char* k_default_state_file = "state.json";
 #ifdef __EMSCRIPTEN__
 constexpr const char* k_web_start_state = "states/jan_distance.json";
@@ -111,10 +114,13 @@ struct App {
         int settle = 0;      // frames to wait before the next change shows in the frame time
         bool drew = false;   // whether the last frame drew the fractal (or only showed it)
         ViewState drawn;     // what it drew: the view rests while this stays the same
+        int still = 0;       // frames since `drawn` last changed
     } resolution;
     std::string logged_shader_error;
     std::string gpu;     // GL_RENDERER, or on the web the name WebGL hides behind it
     std::string message; // last screenshot / dropped file
+    // F12 waits for the worker's reference orbit (web, deep zoom).
+    bool screenshot_waiting = false;
 
     // An open path: P plays and pauses, R restarts, Esc leaves it. While paused the view can
     // be moved freely; playing overrides it.
@@ -305,8 +311,24 @@ std::filesystem::path dated_file(const App& app, std::string_view extension) {
                                              t.hour, t.minute, t.second, extension));
 }
 
+// Whether a screenshot should wait for the reference job: the view needs a reference this
+// module cannot compute itself (the web page, whose MPFR runs in a worker) and the exact one
+// is still being computed.
+bool screenshot_needs_reference(const App& app) {
+    if (!use_perturbation(app.state) || computes_reference_here(app.state.frame.scale))
+        return false;
+    const auto& reference = app.renderer->reference();
+    return app.reference_job.running() &&
+           !(reference && reference_fit(*reference, app.state) == ReferenceFit::exact);
+}
+
 // A dated PNG next to the state file, carrying the state.
 void screenshot(App& app) {
+    app.screenshot_waiting = screenshot_needs_reference(app);
+    if (app.screenshot_waiting) {
+        app.message = "screenshot: waiting for the reference orbit";
+        return;
+    }
     int width = 0, height = 0;
     SDL_GetWindowSizeInPixels(app.window, &width, &height);
     auto image = render_image(*app.renderer, app.state, width, height, k_screenshot_supersample);
@@ -802,10 +824,16 @@ SDL_AppResult SDL_AppIterate(void* appstate) {
     int width = 0, height = 0;
     SDL_GetWindowSizeInPixels(app.window, &width, &height);
     update_reference(app);
+    if (app.screenshot_waiting && !screenshot_needs_reference(app)) screenshot(app);
     update_resolution(app, dt);
-    app.resolution.drew =
-        app.accumulator->draw(*app.renderer, app.state, width, height, app.resolution.scale);
+    app.resolution.still = app.state != app.resolution.drawn ? 0 : app.resolution.still + 1;
+    const bool preview = app.state.slice_dim == 3 && app.resolution.still < k_preview_frames;
+    app.resolution.drew = app.accumulator->draw(*app.renderer, app.state, width, height,
+                                                app.resolution.scale, preview);
     if (app.resolution.drawn != app.state) app.resolution.drawn = app.state;
+    // Variants a toggle away compile in the background, but only once the image is complete:
+    // in a browser a big compile can still hold up the GPU process for a moment.
+    if (app.accumulator->samples() >= Accumulator::k_max_samples) app.renderer->prewarm(app.state);
 
     ImGui_ImplOpenGL3_NewFrame();
     ImGui_ImplSDL3_NewFrame();

@@ -114,8 +114,14 @@ template <class T> void flip_rows(std::vector<T>& pixels, size_t row_length, int
 
 double prepare_reference(Renderer& renderer, const ViewState& state) {
     if (!use_perturbation(state)) return 0.0;
-    if (renderer.reference() && reference_fit(*renderer.reference(), state) == ReferenceFit::exact)
-        return 0.0;
+    if (const auto& current = renderer.reference()) {
+        const ReferenceFit fit = reference_fit(*current, state);
+        // In the web page a deep reference computed here would be double-double, worse than
+        // a usable one from the worker.
+        if (fit == ReferenceFit::exact ||
+            (fit == ReferenceFit::usable && !computes_reference_here(state.frame.scale)))
+            return 0.0;
+    }
     auto reference = std::make_shared<const ReferenceOrbit>(compute_reference(state));
     renderer.set_reference(reference);
     return reference->seconds;
@@ -139,7 +145,7 @@ Result<Image> render_image(Renderer& renderer, const ViewState& state, int width
 }
 
 Result<std::vector<double>> time_frames(Renderer& renderer, const ViewState& state, int width,
-                                        int height, int frames, int warmup) {
+                                        int height, int frames, int warmup, bool preview) {
     if (auto ok = check_size(width, height); !ok) return mj::unexpected(ok.error());
     Target target(width, height, GL_RGBA8, GL_RGBA, GL_UNSIGNED_BYTE, needs_depth(state));
     if (!target.complete()) return mj::unexpected(Error{"offscreen framebuffer incomplete"});
@@ -152,17 +158,20 @@ Result<std::vector<double>> time_frames(Renderer& renderer, const ViewState& sta
 
 #ifdef __EMSCRIPTEN__
     (void)frames;
+    (void)preview;
     return mj::unexpected(Error{"no GPU timer queries in WebGL"});
 #else
     GLuint query = 0;
     glGenQueries(1, &query);
     std::vector<double> milliseconds;
+    Renderer::DrawOptions options;
+    options.preview = preview;
     for (int i = 0; i < frames; ++i) {
         glBeginQuery(GL_TIME_ELAPSED, query);
-        if (uses_bloom(state))
+        if (uses_bloom(state) && !preview)
             (void)bloom.draw(renderer, state, width, height, target);
         else
-            renderer.draw(state, width, height);
+            renderer.draw(state, width, height, options);
         glEndQuery(GL_TIME_ELAPSED);
         GLuint64 nanoseconds = 0;
         glGetQueryObjectui64v(query, GL_QUERY_RESULT, &nanoseconds); // waits for the GPU

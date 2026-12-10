@@ -55,6 +55,9 @@ int supported_bits();
 bool have_mpfr();
 // True if the reference for a view at `scale` is computed with MPFR (on the web: in the worker).
 bool uses_mpfr(double scale);
+// False if compute_reference in this module falls short of that: the web page's module, whose
+// MPFR is in the worker (app/reference_job), computes in double-double.
+bool computes_reference_here(double scale);
 // Web build: the MPFR worker could not be loaded, so from now on this build behaves as one
 // without MPFR. Nothing else calls it.
 void mpfr_unavailable();
@@ -94,11 +97,50 @@ ReferenceFit reference_fit(const ReferenceOrbit& reference, const ViewState& sta
 // How well compute_reference(target) will fit `state`, without computing it.
 ReferenceFit planned_fit(const ViewState& target, const ViewState& state);
 
+// Bilinear approximation (BLA; Zhuoran, and Claude Heiland-Allen's construction in
+// Fraktaler 3): while delta is small next to Z, the step delta <- 2 Z delta + delta^2 + dc is
+// linear in (delta, dc), and so are l of them in a row:
+//
+//   delta_{m+l} = A delta_m + B dc,   valid while |delta_m| < r.
+//
+// One step from m: A = 2 Z_m, B = 1, r = eps |Z_m| (delta^2 below eps of 2 Z delta). Steps x
+// then y merge into A = Ay Ax, B = Ay Bx + By, r = min(rx, (ry - |Bx| c) / |Ax|), with c the
+// largest |dc| in the image, so a table only serves views whose |dc| stays below its c.
+// Each orbit of the reference (primary, critical) gets a binary tree of steps: level k has the
+// steps of 2^k iterations from m = 1 + j 2^k, levels below k_bla_min_level are left out
+// (a step that short costs more than the iterations it skips on the GPU). r decreases up the
+// tree, so the longest valid step is found by climbing until the first invalid level.
+//
+// A valid step never needs a rebase (|z| = |Z + delta| > |delta|) and never crosses the end
+// of its orbit, so step counts, escapes and smooth values stay those of plain iteration up
+// to the approximation, a relative error of about eps per step.
+inline constexpr int k_bla_min_level = 3;
+inline constexpr double k_bla_epsilon = 0x1p-24; // fp32 deltas on the GPU
+
+struct BlaTable {
+    double max_dc = 0.0; // the c it was built for: valid for views with |dc| <= max_dc
+    // Per orbit (0 primary, 1 critical; the same orbit twice if critical_offset is 0): the
+    // number of level-0 steps (level k has count >> k of them) and the entry index of its
+    // first stored level. Entries are ordered by orbit, then level, then m.
+    int steps[2] = {0, 0};
+    int first_entry[2] = {0, 0};
+    // Two RGBA texels per entry, as uploaded: (log2 r, exponent of A, exponent of B, 0) and
+    // (A, B) as mantissas, A = (re, im) 2^exponent with max(|re|, |im|) in [1, 2).
+    std::vector<float> texels;
+
+    int entries() const { return static_cast<int>(texels.size() / 8); }
+};
+
+// The largest |dc| over a view of width x height pixels (the jittered samples included).
+double max_dc(const ReferenceOrbit& reference, const ViewState& state, int width, int height);
+BlaTable build_bla(const ReferenceOrbit& reference, double max_dc);
+
 // The pixel at reference.point + delta, iterated by perturbation with the rebasing rule
 // above, in double (deltas down to ~1e-300 need no extra exponent on the CPU). Matches
-// escape_complex_pair's step count and smooth value.
+// escape_complex_pair's step count and smooth value. With `bla`, built for a max_dc at least
+// |dc|, it skips iterations as slice2d_perturb.frag does.
 Escape escape_perturbed(const ReferenceOrbit& reference, const Vec4& delta, int max_iterations,
-                        double bailout);
+                        double bailout, const BlaTable* bla = nullptr);
 
 // Direct iteration of `point` in `bits` of precision (MPFR, or double-double if this build
 // has no MPFR): the slow, unambiguous oracle for deep pixels.

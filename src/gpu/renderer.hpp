@@ -45,6 +45,11 @@ public:
     // Start building the programs `state` needs that are built on first use (draw() does
     // this too, and draws without them until they are ready).
     void prepare(const ViewState& state);
+    // With background compiles only (parallel_shader_compile()): while nothing else builds,
+    // starts building one of the variants a single feature away from what `state` uses, so
+    // that switching a feature in the overlay finds its program ready. The viewer calls it
+    // every frame; finishing such a build does not count as a new build_generation.
+    void prewarm(const ViewState& state);
     // Block until no build is in flight (headless rendering). Returns error().
     std::string wait_for_shaders();
 
@@ -58,7 +63,12 @@ public:
         // draw offscreen. The viewer sets this: its sample 0, the one shown while the view
         // moves, gets ambient occlusion instead of a bounce.
         bool preview_first = false;
+        // The viewer's view is moving: 3D marches and shadow rays take k_preview_coarse times
+        // longer steps and skip bisection. Iteration counts stay, they define the shape; an
+        // image drawn without preview is the state's exactly.
+        bool preview = false;
     };
+    static constexpr float k_preview_coarse = 2.0f;
     void draw(const ViewState& state, int width, int height, DrawOptions options);
     void draw(const ViewState& state, int width, int height) { draw(state, width, height, {}); }
     // Stretches `texture` over the current framebuffer, width x height (gpu/accumulator).
@@ -162,6 +172,10 @@ public:
         u_bloom,
         u_texel,
         u_bloom_image,
+        u_bla,
+        u_bla_tree,
+        u_bla_min_level,
+        u_coarse,
         uniform_count
     };
 
@@ -170,18 +184,25 @@ private:
 
     void build_program(int index);
     void request(int index);
+    // The BLA table for the current reference and a view whose largest |dc| is `max_dc`:
+    // rebuilt and uploaded when it does not cover max_dc or covers far more.
+    void update_bla(double max_dc);
 
     ShaderFiles shader_source_;
     GlslTarget target_;
     RenderOutput output_;
     Program programs_[k_program_count];
-    bool wanted_[k_program_count] = {}; // built (or building); variants only once used
+    bool wanted_[k_program_count] = {};    // built (or building); variants only once used
+    bool prewarmed_[k_program_count] = {}; // built by prewarm() and not asked for since
     int build_generation_ = 0;
     GLint locations_[k_program_count][uniform_count];
     GLuint empty_vao_ = 0;
     GLuint orbit_texture_ = 0;
     int orbit_shift_ = 0;
     bool orbit_uploaded_ = false;
+    GLuint bla_texture_ = 0;
+    BlaTable bla_;                                  // uploaded to bla_texture_
+    const ReferenceOrbit* bla_reference_ = nullptr; // what bla_ was built from
     std::shared_ptr<const ReferenceOrbit> reference_;
     DrawMode last_mode_ = DrawMode::float32;
     std::vector<std::filesystem::path> shader_files_;

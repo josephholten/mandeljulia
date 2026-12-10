@@ -10,7 +10,10 @@
 
 namespace mj {
 
+// Turns on background compiles where the driver or browser has them (Renderer does this).
 void enable_parallel_shader_compile();
+// Whether builds run in the background; else Program::poll blocks until a build is done.
+bool parallel_shader_compile();
 
 class Program {
 public:

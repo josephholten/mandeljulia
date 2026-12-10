@@ -29,6 +29,7 @@ constexpr const char* k_usage = R"(usage: mjbench [options] SCENE...
   --set KEY=VALUE   override a state field in every scene, e.g. --set raymarch.march=distance
                     (repeatable)
   --shaders DIR     read shaders from DIR
+  --preview         time the viewer's drawing of a moving view (coarser 3D steps)
   --csv             one line per scene: name,ms_median,ms_min,mpix_per_s,work,hit_fraction,
                     reference_s (deep 2D scenes: seconds for the reference orbit, else 0)
 )";
@@ -38,7 +39,7 @@ struct Options {
     std::vector<std::string> settings;
     std::filesystem::path shader_dir;
     int width = 1920, height = 1080, frames = 10;
-    bool csv = false;
+    bool csv = false, preview = false;
 };
 
 bool parse_int(std::string_view text, int& out) {
@@ -55,6 +56,8 @@ Result<Options> parse(int argc, char** argv) {
         if (arg == "-h" || arg == "--help") return fail("");
         if (arg == "--csv")
             o.csv = true;
+        else if (arg == "--preview")
+            o.preview = true;
         else if (arg == "--set" && has_value)
             o.settings.emplace_back(argv[++i]);
         else if (arg == "--shaders" && has_value)
@@ -152,8 +155,9 @@ int main(int argc, char** argv) {
             reference_seconds = prepare_reference(renderer, *state);
             values.set_reference(renderer.reference());
         }
-        auto times = state ? time_frames(renderer, *state, o.width, o.height, o.frames)
-                           : mj::unexpected(state.error());
+        auto times = state
+                         ? time_frames(renderer, *state, o.width, o.height, o.frames, 2, o.preview)
+                         : mj::unexpected(state.error());
         auto work = times ? measure_work(values, *state, o.width, o.height)
                           : mj::unexpected(times.error());
         if (!work) {

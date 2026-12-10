@@ -7,6 +7,8 @@
 #include <climits>
 #include <cmath>
 #include <functional>
+#include <limits>
+#include <numbers>
 
 #ifdef MJ_HAVE_MPFR
 #include <mpfr.h>
@@ -246,6 +248,15 @@ bool uses_mpfr(double scale) {
     return computed_bits(scale) > k_double_double_bits;
 }
 
+bool computes_reference_here(double scale) {
+#ifdef MJ_HAVE_MPFR
+    (void)scale;
+    return true;
+#else
+    return !uses_mpfr(scale);
+#endif
+}
+
 bool too_deep_for_build(const ViewState& state) {
     return use_perturbation(state) && reference_bits(state.frame.scale) > supported_bits();
 }
@@ -336,8 +347,119 @@ ReferenceFit planned_fit(const ViewState& target, const ViewState& state) {
     return reference_fit(planned, state);
 }
 
+namespace {
+
+// --- BLA: complex numbers with an exponent, m 2^exp, max(|m.re|, |m.im|) in [1, 2) or 0 ---
+
+struct ScaledComplex {
+    double re = 0.0, im = 0.0;
+    int exp = 0;
+};
+
+ScaledComplex normalized(double re, double im, int exp) {
+    const double magnitude = std::max(std::abs(re), std::abs(im));
+    if (magnitude == 0.0) return {};
+    const int k = std::ilogb(magnitude);
+    return {std::ldexp(re, -k), std::ldexp(im, -k), exp + k};
+}
+
+ScaledComplex operator*(const ScaledComplex& a, const ScaledComplex& b) {
+    return normalized(a.re * b.re - a.im * b.im, a.re * b.im + a.im * b.re, a.exp + b.exp);
+}
+
+ScaledComplex operator+(const ScaledComplex& a, const ScaledComplex& b) {
+    if (a.re == 0.0 && a.im == 0.0) return b;
+    if (b.re == 0.0 && b.im == 0.0) return a;
+    const int e = std::max(a.exp, b.exp);
+    return normalized(std::ldexp(a.re, a.exp - e) + std::ldexp(b.re, b.exp - e),
+                      std::ldexp(a.im, a.exp - e) + std::ldexp(b.im, b.exp - e), e);
+}
+
+constexpr double k_no_radius = -1e30; // log2 r of a step that is never valid
+
+double log2_abs(const ScaledComplex& a) {
+    if (a.re == 0.0 && a.im == 0.0) return -std::numeric_limits<double>::infinity();
+    return a.exp + 0.5 * std::log2(a.re * a.re + a.im * a.im);
+}
+
+struct BlaStep {
+    ScaledComplex a, b;
+    double log2_r = k_no_radius;
+};
+
+// x, then y.
+BlaStep merge(const BlaStep& x, const BlaStep& y, double log2_c) {
+    BlaStep z;
+    z.a = y.a * x.a;
+    z.b = y.a * x.b + y.b;
+    if (x.log2_r <= k_no_radius || y.log2_r <= k_no_radius) return z;
+    // (ry - |Bx| c) / |Ax|, in logarithms
+    const double shrink = log2_abs(x.b) + log2_c;
+    if (shrink >= y.log2_r) return z;
+    const double rest = y.log2_r + std::log1p(-std::exp2(shrink - y.log2_r)) / std::numbers::ln2;
+    z.log2_r = std::max(std::min(x.log2_r, rest - log2_abs(x.a)), k_no_radius);
+    return z;
+}
+
+// Appends the stored levels of one orbit's tree; returns its number of level-0 steps.
+int append_bla(const std::vector<double>& orbit, int offset, int length, double log2_c,
+               std::vector<float>& texels) {
+    const int steps = std::max(0, length - 2); // from m = 1 to length - 2, onto m + 1
+    std::vector<BlaStep> level(static_cast<size_t>(steps));
+    for (int j = 0; j < steps; ++j) {
+        const double re = orbit[2 * (offset + 1 + j)], im = orbit[2 * (offset + 1 + j) + 1];
+        BlaStep& step = level[static_cast<size_t>(j)];
+        step.a = normalized(2.0 * re, 2.0 * im, 0);
+        step.b = {1.0, 0.0, 0};
+        const double z = std::hypot(re, im);
+        step.log2_r = z > 0.0 ? std::log2(k_bla_epsilon * z) : k_no_radius;
+    }
+    for (int k = 0; !level.empty(); ++k) {
+        if (k >= k_bla_min_level)
+            for (const BlaStep& step : level)
+                texels.insert(texels.end(),
+                              {static_cast<float>(step.log2_r), static_cast<float>(step.a.exp),
+                               static_cast<float>(step.b.exp), 0.0f, static_cast<float>(step.a.re),
+                               static_cast<float>(step.a.im), static_cast<float>(step.b.re),
+                               static_cast<float>(step.b.im)});
+        std::vector<BlaStep> next(level.size() / 2);
+        for (size_t j = 0; j < next.size(); ++j)
+            next[j] = merge(level[2 * j], level[2 * j + 1], log2_c);
+        level = std::move(next);
+    }
+    return steps;
+}
+
+} // namespace
+
+double max_dc(const ReferenceOrbit& reference, const ViewState& state, int width, int height) {
+    const Frame& f = state.frame;
+    const Vec4 offset = difference(f.origin, reference.point);
+    const double u = (width + 1.0) / height, v = (height + 1.0) / height;
+    return std::hypot(offset[2], offset[3]) +
+           f.scale * (u * std::hypot(f.axes[0][2], f.axes[0][3]) +
+                      v * std::hypot(f.axes[1][2], f.axes[1][3]));
+}
+
+BlaTable build_bla(const ReferenceOrbit& reference, double max_dc) {
+    BlaTable table;
+    table.max_dc = max_dc;
+    if (reference.orbit.empty() || reference.cancelled) return table;
+    const double log2_c =
+        max_dc > 0.0 ? std::log2(max_dc) : -std::numeric_limits<double>::infinity();
+    table.steps[0] = append_bla(reference.orbit, 0, reference.primary_length, log2_c, table.texels);
+    if (reference.critical_offset == 0) {
+        table.steps[1] = table.steps[0];
+    } else {
+        table.first_entry[1] = table.entries();
+        table.steps[1] = append_bla(reference.orbit, reference.critical_offset,
+                                    reference.critical_length, log2_c, table.texels);
+    }
+    return table;
+}
+
 Escape escape_perturbed(const ReferenceOrbit& reference, const Vec4& delta, int max_iterations,
-                        double bailout) {
+                        double bailout, const BlaTable* bla) {
     const double bailout2 = bailout * bailout;
     const double* orbit = reference.orbit.data();
     int base = 0, length = reference.primary_length, m = 0;
@@ -347,6 +469,37 @@ Escape escape_perturbed(const ReferenceOrbit& reference, const Vec4& delta, int 
     Escape e;
     e.r2 = zr * zr + zi * zi;
     for (; e.iterations < max_iterations && e.r2 <= bailout2; ++e.iterations) {
+        if (bla && m >= 1) { // the longest valid step from m, if any
+            const int orbit_index = base == 0 ? 0 : 1, k = m - 1;
+            const int steps = bla->steps[orbit_index];
+            const double log2_delta = 0.5 * std::log2(dr * dr + di * di);
+            int entry = bla->first_entry[orbit_index], found = -1, found_length = 0;
+            for (int level = k_bla_min_level; level < 31; ++level) {
+                const int count = steps >> level, j = k >> level;
+                if (count == 0 || (k & ((1 << level) - 1)) != 0 || j >= count ||
+                    e.iterations + (1 << level) > max_iterations ||
+                    !(log2_delta < bla->texels[8 * static_cast<size_t>(entry + j)]))
+                    break;
+                found = entry + j;
+                found_length = 1 << level;
+                entry += count;
+            }
+            if (found >= 0) {
+                const float* t = &bla->texels[8 * static_cast<size_t>(found)];
+                const int a_exp = static_cast<int>(t[1]), b_exp = static_cast<int>(t[2]);
+                const double ar = std::ldexp(t[4], a_exp), ai = std::ldexp(t[5], a_exp);
+                const double br = std::ldexp(t[6], b_exp), bi = std::ldexp(t[7], b_exp);
+                const double next_r = ar * dr - ai * di + br * dcr - bi * dci;
+                di = ar * di + ai * dr + br * dci + bi * dcr;
+                dr = next_r;
+                m += found_length;
+                e.iterations += found_length - 1;
+                zr = orbit[2 * (base + m)] + dr;
+                zi = orbit[2 * (base + m) + 1] + di;
+                e.r2 = zr * zr + zi * zi;
+                continue;
+            }
+        }
         if (e.r2 < dr * dr + di * di || m == length - 1) { // rebase onto W_0 = 0
             dr = zr;
             di = zi;

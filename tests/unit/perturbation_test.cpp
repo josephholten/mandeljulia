@@ -58,10 +58,12 @@ struct Agreement {
     double worst_smooth = 0.0;
 };
 
-// Perturbation against direct iteration in high precision, on a grid over the view.
-Agreement compare_with_exact(const ViewState& s, int columns, int rows) {
+// Perturbation (with BLA if asked) against direct iteration in high precision, on a grid over
+// the view.
+Agreement compare_with_exact(const ViewState& s, int columns, int rows, bool with_bla = false) {
     const ReferenceOrbit ref = compute_reference(s);
     REQUIRE_FALSE(ref.cancelled);
+    const BlaTable bla = build_bla(ref, max_dc(ref, s, columns, rows));
     Agreement a;
     for (int y = 0; y < rows; ++y)
         for (int x = 0; x < columns; ++x) {
@@ -69,7 +71,8 @@ Agreement compare_with_exact(const ViewState& s, int columns, int rows) {
                          v = (rows - 2.0 * (y + 0.5)) / rows;
             const Vec4 d =
                 (s.frame.scale * u) * s.frame.axes[0] + (s.frame.scale * v) * s.frame.axes[1];
-            const Escape perturbed = escape_perturbed(ref, d, s.max_iterations, s.bailout);
+            const Escape perturbed =
+                escape_perturbed(ref, d, s.max_iterations, s.bailout, with_bla ? &bla : nullptr);
             const Escape exact =
                 escape_exact(add(s.frame.origin, d, origin_places(s.frame.scale) + 10),
                              reference_bits(s.frame.scale) + 16, s.max_iterations, s.bailout);
@@ -83,10 +86,11 @@ Agreement compare_with_exact(const ViewState& s, int columns, int rows) {
                 a.worst_smooth =
                     std::max(a.worst_smooth, std::abs(perturbed.smooth() - exact.smooth()));
         }
-    MESSAGE(ref.arithmetic << ", orbit " << ref.primary_length << " + " << ref.critical_length
-                           << ": " << a.escaped << "/" << a.pixels << " escaped, status differs "
-                           << a.status_differs << ", steps differ " << a.steps_differ
-                           << ", worst smooth difference " << a.worst_smooth);
+    MESSAGE(std::string(with_bla ? "BLA, " : "")
+            << ref.arithmetic << ", orbit " << ref.primary_length << " + " << ref.critical_length
+            << ": " << a.escaped << "/" << a.pixels << " escaped, status differs "
+            << a.status_differs << ", steps differ " << a.steps_differ
+            << ", worst smooth difference " << a.worst_smooth);
     return a;
 }
 
@@ -95,6 +99,16 @@ void check_agreement(const Agreement& a) {
     CHECK(a.status_differs == 0);
     CHECK(a.steps_differ <= a.pixels / 50);
     CHECK(a.worst_smooth < 1e-3); // ~1e-4 after 10^4 chaotic steps with double deltas
+}
+
+// BLA approximates each step to a relative 2^-24 (the GPU's fp32 rounding, which it is built
+// for), not to double's 2^-53: after 10^4 chaotic steps next to a minibrot that moves a few
+// iteration bands, as fp32 does on the GPU. The shape must not change.
+void check_bla_agreement(const Agreement& a, double smooth_tolerance) {
+    CHECK(a.escaped > 0);
+    CHECK(a.status_differs == 0);
+    CHECK(a.steps_differ <= a.pixels / 6);
+    CHECK(a.worst_smooth < smooth_tolerance);
 }
 
 } // namespace
@@ -191,4 +205,37 @@ TEST_CASE("perturbation agrees with exact iteration at 1e-50 (MPFR)") {
     check_agreement(compare_with_exact(misiurewicz_i(1e-50), 24, 15));
     check_agreement(compare_with_exact(rabbit_alpha(1e-50), 24, 15));
     check_agreement(compare_with_exact(tilted_i(1e-50), 24, 15));
+}
+
+// BLA skips iterations where the deltas are linear; the result must not change beyond the
+// approximation's ~2^-24 per step.
+TEST_CASE("perturbation with BLA agrees with exact iteration") {
+    check_bla_agreement(compare_with_exact(seahorse(1e-20), 8, 5, true), 0.05); // 2 10^4 steps
+    check_bla_agreement(compare_with_exact(misiurewicz_i(1e-20), 24, 15, true), 1e-3);
+    check_bla_agreement(compare_with_exact(rabbit_alpha(1e-20), 24, 15, true), 5e-3);
+    check_bla_agreement(compare_with_exact(tilted_i(1e-20), 24, 15, true), 1e-3);
+    if (!have_mpfr()) return;
+    check_bla_agreement(compare_with_exact(misiurewicz_i(1e-50), 24, 15, true), 1e-3);
+    check_bla_agreement(compare_with_exact(rabbit_alpha(1e-50), 24, 15, true), 5e-3);
+    check_bla_agreement(compare_with_exact(tilted_i(1e-50), 24, 15, true), 5e-3);
+}
+
+TEST_CASE("BLA: the table's layout") {
+    const ViewState s = seahorse(1e-20);
+    const ReferenceOrbit ref = compute_reference(s);
+    const BlaTable bla = build_bla(ref, max_dc(ref, s, 16, 10));
+    CHECK(bla.steps[0] == ref.primary_length - 2);
+    CHECK(bla.steps[1] == bla.steps[0]); // Z0 = 0: one orbit, one tree
+    int entries = 0;
+    for (int level = k_bla_min_level; (bla.steps[0] >> level) > 0; ++level)
+        entries += bla.steps[0] >> level;
+    CHECK(bla.entries() == entries);
+    // A one-level-up step from m = 1 spans 2^k_bla_min_level iterations and is valid for the
+    // view's deltas at this depth.
+    CHECK(bla.texels[0] > std::log2(s.frame.scale) + 1.0f);
+
+    const ReferenceOrbit julia = compute_reference(rabbit_alpha(1e-20));
+    const BlaTable julia_bla = build_bla(julia, 0.0); // Julia plane: dc = 0
+    CHECK(julia_bla.first_entry[1] > 0);
+    CHECK(julia_bla.steps[1] == julia.critical_length - 2);
 }
