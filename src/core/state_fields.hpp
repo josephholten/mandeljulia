@@ -40,7 +40,11 @@ inline constexpr std::string_view k_escape_radius_names[] = {"fixed", "parameter
 inline constexpr std::string_view k_surface_palette_names[] = {
     "classic", "electric", "fire",   "ocean",          "prismatic",
     "ice",     "icebox",   "normal", "point_distance", "travel_distance"};
-inline constexpr std::string_view k_color_mode_names[] = {"palette", "monochrome", "ghost"};
+inline constexpr std::string_view k_color_mode_names[] = {"palette", "monochrome", "ghost", "trap",
+                                                          "period"};
+inline constexpr std::string_view k_trap_shape_names[] = {"point", "circle", "line", "cross"};
+inline constexpr std::string_view k_period_fallback_names[] = {"palette", "grey"};
+inline constexpr std::string_view k_line_coordinates_names[] = {"c", "z0", "all"};
 inline constexpr std::string_view k_ghost_palette_names[] = {"neon",   "fire",       "ocean",
                                                              "aurora", "monochrome", "ice"};
 inline constexpr std::string_view k_tone_mapping_names[] = {"off", "reinhard", "aces"};
@@ -84,6 +88,33 @@ template <class V, same_or_const<Raymarch> Self> void describe(V& v, Self& r) {
     v.enumeration("escape_radius", r.escape_radius, k_escape_radius_names);
 }
 
+template <class V, same_or_const<Trap> Self> void describe(V& v, Self& t) {
+    v.enumeration("shape", t.shape, k_trap_shape_names);
+    v.number("center_re", t.center_re, {-1e3, 1e3});
+    v.number("center_im", t.center_im, {-1e3, 1e3});
+    v.number("radius", t.radius, {0.0, 1e3});
+    v.number("scale", t.scale, {1e-6, 1e3});
+    v.integer("iterations", t.iterations, 1, 4096);
+    v.boolean("iteration", t.iteration);
+    v.number("mix", t.mix, {0.0, 1.0});
+}
+
+template <class V, same_or_const<Period> Self> void describe(V& v, Self& p) {
+    v.integer("iterations", p.iterations, 0, 100'000);
+    v.integer("max_period", p.max_period, 1, 1024);
+    v.number("epsilon", p.epsilon, {1e-7, 1.0});
+    v.integer("rings", p.rings, 0, 100);
+    v.enumeration("fallback", p.fallback, k_period_fallback_names);
+}
+
+template <class V, same_or_const<Lines> Self> void describe(V& v, Self& l) {
+    v.boolean("enabled", l.enabled);
+    v.enumeration("coordinates", l.coordinates, k_line_coordinates_names);
+    v.number("spacing", l.spacing, {1e-6, 1e3});
+    v.number("width", l.width, {0.0, 100.0});
+    v.color("color", l.color);
+}
+
 template <class V, same_or_const<Surface> Self> void describe(V& v, Self& s) {
     v.enumeration("palette", s.palette, k_surface_palette_names);
     v.enumeration("color_mode", s.color_mode, k_color_mode_names);
@@ -92,6 +123,9 @@ template <class V, same_or_const<Surface> Self> void describe(V& v, Self& s) {
     v.color("mono_color", s.mono_color);
     v.coordinates("palette_point", s.palette_point);
     v.enumeration("ghost_palette", s.ghost_palette, k_ghost_palette_names);
+    v.object("trap", s.trap);
+    v.object("period", s.period);
+    v.object("lines", s.lines);
 }
 
 template <class V, same_or_const<Camera> Self> void describe(V& v, Self& c) {

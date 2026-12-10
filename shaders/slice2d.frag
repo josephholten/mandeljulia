@@ -5,6 +5,7 @@
 
 #include "complex.glsl"
 #include "palette.glsl"
+#include "period.glsl"
 
 uniform vec4 u_origin;
 uniform mat4 u_axes;     // columns: frame axes in world coordinates
@@ -14,6 +15,7 @@ uniform vec2 u_jitter; // sub-pixel sample offset, pixels (viewer accumulation)
 uniform int u_max_iterations;
 uniform float u_bailout2;
 uniform vec2 u_palette;  // (frequency, phase)
+uniform int u_color_mode; // surface.color_mode; 4 (period): the interior by its period
 
 layout(location = 0) out vec4 frag_color;
 
@@ -37,5 +39,13 @@ void main() {
 #else
     frag_color = escaped ? vec4(palette(u_palette.x * smooth_n + u_palette.y), 1.0)
                          : vec4(0.0, 0.0, 0.0, 1.0);
+    if (!escaped && u_color_mode == 4) { // the period of c's attracting cycle, as in 3D
+        float multiplier;
+        int period = attracting_period(c, multiplier);
+        if (period > 0)
+            frag_color.rgb = period_color(period, multiplier);
+        else if (u_period.w != 0)
+            frag_color.rgb = vec3(period == 0 ? 0.55 : 0.28);
+    }
 #endif
 }
