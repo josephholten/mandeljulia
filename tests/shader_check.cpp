@@ -3,6 +3,7 @@
 // The complex function programs are built with expressions that use every function of
 // complex.glsl, translated by core/expression.
 
+#include "core/compat.hpp"
 #include "core/expression.hpp"
 #include "gpu/shader_source.hpp"
 
@@ -10,7 +11,6 @@
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
-#include <format>
 #include <fstream>
 #include <iterator>
 #include <string>
@@ -65,18 +65,18 @@ int main(int argc, char** argv) {
                 if (is_function_program(program)) defines = function_defines; // both stages
                 auto source = mj::assemble_shader(mj::ShaderFiles::directory(root), path,
                                                   target.target, defines);
-                const std::string label = std::format("{} {} {}", program.name, target.name, file);
+                const std::string label = mj::format("{} {} {}", program.name, target.name, file);
                 if (!source) {
                     std::printf("FAIL %s: %s\n", label.c_str(), source.error().message.c_str());
                     ++failures;
                     continue;
                 }
                 // glslang infers the stage from the extension.
-                const auto assembled = out / std::format("{}.{}.{}{}", program.name, path.stem().string(),
+                const auto assembled = out / mj::format("{}.{}.{}{}", program.name, path.stem().string(),
                                                          target.name, path.extension().string());
                 std::ofstream(assembled, std::ios::binary) << source->text;
                 const std::string command =
-                    std::format("\"{}\" \"{}\"", validator.string(), assembled.string());
+                    mj::format("\"{}\" \"{}\"", validator.string(), assembled.string());
                 const int status = std::system(command.c_str());
                 std::printf("%s %s\n", status == 0 ? "ok  " : "FAIL", label.c_str());
                 failures += status != 0;

@@ -1,8 +1,8 @@
 #include "gpu/headless.hpp"
 
+#include "core/compat.hpp"
 #include "gpu/gl.hpp"
 
-#include <format>
 
 #if defined(__linux__)
 #include <glad/egl.h>
@@ -66,19 +66,19 @@ EGLDisplay open_display() {
 
 Result<std::unique_ptr<HeadlessContext>> HeadlessContext::create() {
     std::unique_ptr<HeadlessContext> result(new HeadlessContext);
-    if (!gladLoaderLoadEGL(EGL_NO_DISPLAY)) return std::unexpected(Error{"cannot load libEGL"});
+    if (!gladLoaderLoadEGL(EGL_NO_DISPLAY)) return mj::unexpected(Error{"cannot load libEGL"});
     auto platform = std::make_unique<Platform>();
     platform->display = open_display();
     if (platform->display == EGL_NO_DISPLAY) {
         gladLoaderUnloadEGL();
-        return std::unexpected(Error{"no usable EGL display"});
+        return mj::unexpected(Error{"no usable EGL display"});
     }
     Platform& p = *platform;
     result->platform_ = std::move(platform);
     gladLoaderLoadEGL(p.display); // display extensions
     if (!GLAD_EGL_KHR_surfaceless_context)
-        return std::unexpected(Error{"EGL_KHR_surfaceless_context missing"});
-    if (!eglBindAPI(EGL_OPENGL_API)) return std::unexpected(Error{"EGL has no desktop OpenGL"});
+        return mj::unexpected(Error{"EGL_KHR_surfaceless_context missing"});
+    if (!eglBindAPI(EGL_OPENGL_API)) return mj::unexpected(Error{"EGL has no desktop OpenGL"});
 
     const EGLint config_attributes[] = {EGL_RENDERABLE_TYPE, EGL_OPENGL_BIT, EGL_SURFACE_TYPE, 0,
                                         EGL_NONE};
@@ -102,11 +102,11 @@ Result<std::unique_ptr<HeadlessContext>> HeadlessContext::create() {
         }
     }
     if (p.context == EGL_NO_CONTEXT)
-        return std::unexpected(Error{"EGL: no OpenGL 4.1+ core context"});
+        return mj::unexpected(Error{"EGL: no OpenGL 4.1+ core context"});
     if (!eglMakeCurrent(p.display, EGL_NO_SURFACE, EGL_NO_SURFACE, p.context))
-        return std::unexpected(Error{"eglMakeCurrent failed"});
+        return mj::unexpected(Error{"eglMakeCurrent failed"});
     if (!gladLoadGL(reinterpret_cast<GLADloadfunc>(eglGetProcAddress)))
-        return std::unexpected(Error{"cannot load OpenGL functions"});
+        return mj::unexpected(Error{"cannot load OpenGL functions"});
     return result;
 }
 
@@ -126,12 +126,12 @@ struct HeadlessContext::Platform {
 Result<std::unique_ptr<HeadlessContext>> HeadlessContext::create() {
     std::unique_ptr<HeadlessContext> result(new HeadlessContext);
     if (!SDL_InitSubSystem(SDL_INIT_VIDEO))
-        return std::unexpected(Error{std::format("SDL_Init: {}", SDL_GetError())});
+        return mj::unexpected(Error{mj::format("SDL_Init: {}", SDL_GetError())});
     result->platform_ = std::make_unique<Platform>();
     Platform& p = *result->platform_;
     p.window = SDL_CreateWindow("mjrender", 64, 64, SDL_WINDOW_OPENGL | SDL_WINDOW_HIDDEN);
     if (!p.window)
-        return std::unexpected(Error{std::format("SDL_CreateWindow: {}", SDL_GetError())});
+        return mj::unexpected(Error{mj::format("SDL_CreateWindow: {}", SDL_GetError())});
     for (const GlVersion& version : k_versions) {
         SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, version.major);
         SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, version.minor);
@@ -143,9 +143,9 @@ Result<std::unique_ptr<HeadlessContext>> HeadlessContext::create() {
             break;
         }
     }
-    if (!p.context) return std::unexpected(Error{"no OpenGL 4.1+ core context"});
+    if (!p.context) return mj::unexpected(Error{"no OpenGL 4.1+ core context"});
     if (!gladLoadGL(reinterpret_cast<GLADloadfunc>(SDL_GL_GetProcAddress)))
-        return std::unexpected(Error{"cannot load OpenGL functions"});
+        return mj::unexpected(Error{"cannot load OpenGL functions"});
     return result;
 }
 
@@ -154,7 +154,7 @@ Result<std::unique_ptr<HeadlessContext>> HeadlessContext::create() {
 HeadlessContext::~HeadlessContext() = default;
 
 std::string HeadlessContext::description() const {
-    return std::format("GL {}, {}", reinterpret_cast<const char*>(glGetString(GL_VERSION)),
+    return mj::format("GL {}, {}", reinterpret_cast<const char*>(glGetString(GL_VERSION)),
                        reinterpret_cast<const char*>(glGetString(GL_RENDERER)));
 }
 

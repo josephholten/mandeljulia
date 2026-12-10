@@ -5,6 +5,7 @@
 #include "app/field_editor.hpp"
 #include "app/function_overlay.hpp"
 #include "app/widgets.hpp"
+#include "core/compat.hpp"
 #include "core/embedded.hpp"
 #include "core/formulas.hpp"
 #include "core/state_fields.hpp"
@@ -14,7 +15,6 @@
 
 #include <algorithm>
 #include <cmath>
-#include <format>
 #include <vector>
 
 namespace mj {
@@ -42,7 +42,7 @@ void colored(const ImVec4& color, const std::string& s) {
 }
 
 std::string vec4_string(const Vec4& v) {
-    return std::format("({:.6g}, {:.6g}, {:.6g}, {:.6g})", v[0], v[1], v[2], v[3]);
+    return mj::format("({:.6g}, {:.6g}, {:.6g}, {:.6g})", v[0], v[1], v[2], v[3]);
 }
 
 // The layout must not jump while navigating: everything that changes often keeps a fixed
@@ -50,7 +50,7 @@ std::string vec4_string(const Vec4& v) {
 // rare and should catch the eye, add lines near the top.
 void section_file(const OverlayInfo& info) {
     text(info.state_path.empty() ? "no state file (Ctrl+S needs a path)"
-                                 : std::format("{}{}", info.state_path, info.dirty ? "  *" : ""));
+                                 : mj::format("{}{}", info.state_path, info.dirty ? "  *" : ""));
     ImGui::PushStyleColor(ImGuiCol_Text, k_dim);
     text(info.message.empty() ? " " : info.message); // one line, clipped, always there
     ImGui::PopStyleColor();
@@ -69,7 +69,7 @@ void section_state(const ViewState& state) {
     bool any = false;
     for (size_t i = 0; i < fields.size(); ++i) {
         if (fields[i].value == defaults[i].value) continue;
-        text(std::format("{:<18} {}", fields[i].path, fields[i].value));
+        text(mj::format("{:<18} {}", fields[i].path, fields[i].value));
         any = true;
     }
     if (!any) colored(k_dim, "all defaults");
@@ -218,8 +218,8 @@ bool section_edit(ViewState& state) {
 void section_status(const OverlayInfo& info) {
     if (!ImGui::CollapsingHeader("status", ImGuiTreeNodeFlags_DefaultOpen)) return;
     text(info.cursor_valid ? "cursor " + vec4_string(info.cursor) : "cursor -");
-    text(std::format("frame  {:.2f} ms   speed {:.3g}", info.frame_ms, info.move_speed));
-    text(std::format("resolution {:.0f}%   samples {}", 100.0 * info.resolution, info.samples));
+    text(mj::format("frame  {:.2f} ms   speed {:.3g}", info.frame_ms, info.move_speed));
+    text(mj::format("resolution {:.0f}%   samples {}", 100.0 * info.resolution, info.samples));
     text(info.precision);
     ImGui::PushStyleColor(ImGuiCol_Text, info.precision_warning ? k_yellow : k_dim);
     text(info.precision_detail); // one line, clipped, always there
@@ -227,7 +227,7 @@ void section_status(const OverlayInfo& info) {
     if (info.shaders_building)
         colored(k_yellow, "shaders building ...");
     else
-        text(std::format("shaders built in {:.0f} ms", 1000.0 * info.shader_build_seconds));
+        text(mj::format("shaders built in {:.0f} ms", 1000.0 * info.shader_build_seconds));
     colored(k_dim, "gpu: " + info.gpu);
     colored(k_dim, "shaders: " + info.shader_source);
 }
@@ -289,7 +289,7 @@ Panel& panel() {
 
 std::string complex_string(const Decimal& re, const Decimal& im) {
     const double x = re.to_double(), y = im.to_double();
-    return std::format("{:.6g} {} {:.6g}i", x, y < 0.0 ? '-' : '+', std::abs(y));
+    return mj::format("{:.6g} {} {:.6g}i", x, y < 0.0 ? '-' : '+', std::abs(y));
 }
 
 // 2D/3D, Mandelbrot/Julia (2D), the offsets out of the slice, rotations and views.
@@ -347,7 +347,7 @@ bool section_view(ViewState& state, const OverlayInfo& info, OverlayRequests& re
         double offset = axis_offset(frame, axis);
         const double min = -2.5, max = 2.5;
         const std::string label =
-            std::format("{} offset ({})", axis == 3 ? "4D" : "3D", axis == 3 ? "E/Q" : "W/S");
+            mj::format("{} offset ({})", axis == 3 ? "4D" : "3D", axis == 3 ? "E/Q" : "W/S");
         ImGui::PushItemWidth(-ImGui::CalcTextSize("4D offset (E/Q)").x - 8.0f);
         if (ImGui::SliderScalar(label.c_str(), ImGuiDataType_Double, &offset, &min, &max, "%.5f")) {
             set_axis_offset(frame, axis, offset);
@@ -366,7 +366,7 @@ bool section_view(ViewState& state, const OverlayInfo& info, OverlayRequests& re
         ImGui::PushID(i);
         for (const bool back : {true, false}) {
             if (!back) ImGui::SameLine();
-            const std::string label = std::format("{}{}", planes[i], back ? "-" : "+");
+            const std::string label = mj::format("{}{}", planes[i], back ? "-" : "+");
             if (ImGui::Button(label.c_str(), ImVec2(width, 0.0f)))
                 requests.keys.push_back(
                     key_event(SDLK_1 + i, back ? SDL_KMOD_LSHIFT : SDL_KMOD_NONE));
@@ -380,7 +380,7 @@ bool section_view(ViewState& state, const OverlayInfo& info, OverlayRequests& re
     constexpr const char* faces[] = {"+x", "+y", "+z", "+w"};
     for (int axis = 0; axis < 4; ++axis) {
         if (axis) ImGui::SameLine();
-        if (ImGui::Button(std::format("face {}", faces[axis]).c_str()))
+        if (ImGui::Button(mj::format("face {}", faces[axis]).c_str()))
             requests.keys.push_back(key_event(SDLK_F1 + axis));
         if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal))
             ImGui::SetTooltip("F%d: look along world axis %s", axis + 1, faces[axis] + 1);
@@ -609,7 +609,7 @@ bool draw_overlay(ViewState& state, const OverlayInfo& info, OverlayRequests& re
             // Problems logged while the console was not shown are counted on its tab.
             const int problems = unseen_console_problems();
             const std::string console =
-                problems ? std::format("console ({})###console", problems) : "console###console";
+                problems ? mj::format("console ({})###console", problems) : "console###console";
             if (problems) ImGui::PushStyleColor(ImGuiCol_Text, k_yellow);
             const bool console_open = ImGui::BeginTabItem(console.c_str());
             if (problems) ImGui::PopStyleColor();
@@ -662,7 +662,7 @@ void pad_contents(TouchPad& pad) {
         ImGui::PushID(i);
         for (const bool back : {true, false}) {
             if (!back) ImGui::SameLine(0.0f, 2.0f);
-            const std::string label = std::format("{}{}", planes[i], back ? "-" : "+");
+            const std::string label = mj::format("{}{}", planes[i], back ? "-" : "+");
             if (ImGui::Button(label.c_str(), ImVec2(k_pad_button.x + 10.0f, k_pad_button.y)))
                 pad.keys.push_back(key_event(SDLK_1 + i, back ? SDL_KMOD_LSHIFT : SDL_KMOD_NONE));
         }

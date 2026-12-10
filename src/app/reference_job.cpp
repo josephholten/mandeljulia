@@ -1,10 +1,11 @@
 #include "app/reference_job.hpp"
 
+#include "core/compat.hpp"
+
 #include <chrono>
 #include <string>
 #ifdef __EMSCRIPTEN__
 #include <emscripten.h>
-#include <format>
 #endif
 
 namespace mj {
@@ -126,7 +127,7 @@ void poll_worker(const ViewState& target, int id, std::shared_ptr<const Referenc
         orbit->critical_length = static_cast<int>(info[2]);
         orbit->bits = static_cast<int>(info[3]);
         orbit->seconds = info[4];
-        orbit->arithmetic = std::format("MPFR {} bits, in a worker", orbit->bits);
+        orbit->arithmetic = mj::format("MPFR {} bits, in a worker", orbit->bits);
         result = std::move(orbit);
     }
     done.store(true, std::memory_order_release);
@@ -160,7 +161,7 @@ void ReferenceJob::request(const ViewState& state) {
         js_reference_init();
         job->worker_job = next_worker_job++;
         const Point4& p = state.frame.origin;
-        const std::string point = std::format("{} {} {} {}", p[0].to_string(), p[1].to_string(),
+        const std::string point = mj::format("{} {} {} {}", p[0].to_string(), p[1].to_string(),
                                               p[2].to_string(), p[3].to_string());
         js_reference_start(job->worker_job, point.c_str(), state.frame.scale, state.max_iterations,
                            state.bailout);

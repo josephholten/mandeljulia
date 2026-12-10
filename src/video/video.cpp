@@ -1,6 +1,7 @@
 #include "video/video.hpp"
 
-#include <format>
+#include "core/compat.hpp"
+
 
 namespace mj {
 
@@ -10,8 +11,8 @@ Result<std::unique_ptr<VideoWriter>> open_libav_video(const VideoOptions& option
 
 namespace {
 
-std::unexpected<Error> fail(std::string message) {
-    return std::unexpected(Error{std::move(message)});
+mj::unexpected<Error> fail(std::string message) {
+    return mj::unexpected(Error{std::move(message)});
 }
 
 } // namespace
@@ -33,7 +34,7 @@ Result<VideoCodec> parse_codec(std::string_view name) {
     if (name == "hevc" || name == "h265") return VideoCodec::hevc;
     if (name == "av1") return VideoCodec::av1;
     if (name == "vp9") return VideoCodec::vp9;
-    return fail(std::format("unknown codec \"{}\" (h264, hevc, av1, vp9)", name));
+    return fail(mj::format("unknown codec \"{}\" (h264, hevc, av1, vp9)", name));
 }
 
 bool video_libraries_linked() {
@@ -46,7 +47,7 @@ bool video_libraries_linked() {
 
 Result<std::unique_ptr<VideoWriter>> open_video(const VideoOptions& options) {
     if (options.width % 2 || options.height % 2)
-        return fail(std::format("video size {}x{}: width and height must be even (YUV 4:2:0)",
+        return fail(mj::format("video size {}x{}: width and height must be even (YUV 4:2:0)",
                                 options.width, options.height));
 #ifdef MJ_HAVE_LIBAV
     return open_libav_video(options);

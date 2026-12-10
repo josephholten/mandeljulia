@@ -1,12 +1,12 @@
 #include "core/path.hpp"
 
+#include "core/compat.hpp"
 #include "core/state_fields.hpp"
 
 #include <yyjson.h>
 
 #include <algorithm>
 #include <cmath>
-#include <format>
 #include <fstream>
 #include <memory>
 #include <numbers>
@@ -106,17 +106,17 @@ double ease(Ease e, double s) {
 
 // --- parsing -------------------------------------------------------------------------------
 
-std::unexpected<Error> fail(std::string message) {
-    return std::unexpected(Error{std::move(message)});
+mj::unexpected<Error> fail(std::string message) {
+    return mj::unexpected(Error{std::move(message)});
 }
 
 Result<double> number_of(yyjson_val* value, std::string_view what) {
-    if (!yyjson_is_num(value)) return fail(std::format("{}: expected a number", what));
+    if (!yyjson_is_num(value)) return fail(mj::format("{}: expected a number", what));
     return yyjson_get_num(value);
 }
 
 Result<Keyframe> parse_key(yyjson_val* key, const Keyframe& previous, size_t index) {
-    const std::string where = std::format("keys[{}]", index);
+    const std::string where = mj::format("keys[{}]", index);
     if (!yyjson_is_obj(key)) return fail(where + ": expected an object");
     Keyframe k;
     k.state = previous.state;
@@ -129,10 +129,10 @@ Result<Keyframe> parse_key(yyjson_val* key, const Keyframe& previous, size_t ind
     double zoom = 1.0;
     yyjson_obj_foreach(key, i, count, name, value) {
         const std::string_view field = yyjson_get_str(name);
-        const std::string what = std::format("{}.{}", where, field);
+        const std::string what = mj::format("{}.{}", where, field);
         if (field == "t") {
             auto t = number_of(value, what);
-            if (!t) return std::unexpected(t.error());
+            if (!t) return mj::unexpected(t.error());
             k.time = *t;
             has_time = true;
         } else if (field == "state") {
@@ -142,7 +142,7 @@ Result<Keyframe> parse_key(yyjson_val* key, const Keyframe& previous, size_t ind
                                                              std::free);
             if (!text) return fail(what + ": cannot re-serialise");
             if (auto applied = apply_json(k.state, std::string_view(text.get(), length)); !applied)
-                return fail(std::format("{}: {}", what, applied.error().message));
+                return fail(mj::format("{}: {}", what, applied.error().message));
         } else if (field == "rotate") {
             if (!yyjson_is_arr(value)) return fail(what + ": expected [[i, j, degrees], ...]");
             size_t r, n;
@@ -166,13 +166,13 @@ Result<Keyframe> parse_key(yyjson_val* key, const Keyframe& previous, size_t ind
             Vec4 v{};
             for (size_t c = 0; c < 4; ++c) {
                 auto x = number_of(yyjson_arr_get(value, c), what);
-                if (!x) return std::unexpected(x.error());
+                if (!x) return mj::unexpected(x.error());
                 v[c] = *x;
             }
             move = v;
         } else if (field == "zoom") {
             auto z = number_of(value, what);
-            if (!z) return std::unexpected(z.error());
+            if (!z) return mj::unexpected(z.error());
             if (!(*z > 0.0)) return fail(what + ": must be positive");
             zoom = *z;
         } else if (field == "ease") {
@@ -218,7 +218,7 @@ Result<Path> parse_path(std::string_view json, const std::filesystem::path& dire
     std::unique_ptr<yyjson_doc, decltype(&yyjson_doc_free)> doc(
         yyjson_read_opts(const_cast<char*>(json.data()), json.size(), 0, nullptr, &read_error),
         yyjson_doc_free);
-    if (!doc) return fail(std::format("JSON error at byte {}: {}", read_error.pos, read_error.msg));
+    if (!doc) return fail(mj::format("JSON error at byte {}: {}", read_error.pos, read_error.msg));
     yyjson_val* root = yyjson_doc_get_root(doc.get());
     if (!yyjson_is_obj(root)) return fail("expected a JSON object");
 
@@ -234,18 +234,18 @@ Result<Path> parse_path(std::string_view json, const std::filesystem::path& dire
                 return fail("schema: expected 1");
         } else if (field == "fps") {
             auto fps = number_of(value, "fps");
-            if (!fps) return std::unexpected(fps.error());
+            if (!fps) return mj::unexpected(fps.error());
             if (!(*fps > 0.0 && *fps <= 1000.0)) return fail("fps: expected 0 < fps <= 1000");
             path.fps = *fps;
         } else if (field == "base") {
             if (!yyjson_is_str(value)) return fail("base: expected a file name");
             auto base = load_state_file(directory / yyjson_get_str(value));
-            if (!base) return fail(std::format("base: {}", base.error().message));
+            if (!base) return fail(mj::format("base: {}", base.error().message));
             start.state = *base;
         } else if (field == "keys") {
             keys = value;
         } else {
-            return fail(std::format("{}: unknown key", field));
+            return fail(mj::format("{}: unknown key", field));
         }
     }
     if (!keys || !yyjson_is_arr(keys) || yyjson_arr_size(keys) == 0)
@@ -256,9 +256,9 @@ Result<Path> parse_path(std::string_view json, const std::filesystem::path& dire
     yyjson_val* key;
     yyjson_arr_foreach(keys, index, count, key) {
         auto parsed = parse_key(key, *previous, index);
-        if (!parsed) return std::unexpected(parsed.error());
+        if (!parsed) return mj::unexpected(parsed.error());
         if (!path.keys.empty() && !(parsed->time > path.keys.back().time))
-            return fail(std::format("keys[{}].t: times must increase", index));
+            return fail(mj::format("keys[{}].t: times must increase", index));
         path.keys.push_back(std::move(*parsed));
         previous = &path.keys.back();
     }
@@ -270,11 +270,11 @@ Result<Path> parse_path(std::string_view json, const std::filesystem::path& dire
 
 Result<Path> load_path_file(const std::filesystem::path& file) {
     std::ifstream in(file, std::ios::binary);
-    if (!in) return fail(std::format("{}: cannot open", file.string()));
+    if (!in) return fail(mj::format("{}: cannot open", file.string()));
     std::ostringstream text;
     text << in.rdbuf();
     auto path = parse_path(text.str(), file.parent_path());
-    if (!path) return fail(std::format("{}: {}", file.string(), path.error().message));
+    if (!path) return fail(mj::format("{}: {}", file.string(), path.error().message));
     return path;
 }
 
@@ -288,7 +288,7 @@ Result<double> append_keyframe(const std::filesystem::path& file, const ViewStat
         text = content.str();
         // Never append to a file that does not load: the user would lose the error.
         if (auto existing = parse_path(text, file.parent_path()); !existing)
-            return fail(std::format("{}: {}", file.string(), existing.error().message));
+            return fail(mj::format("{}: {}", file.string(), existing.error().message));
     }
     using MutableDoc = std::unique_ptr<yyjson_mut_doc, decltype(&yyjson_mut_doc_free)>;
     using Doc = std::unique_ptr<yyjson_doc, decltype(&yyjson_doc_free)>;
@@ -328,11 +328,11 @@ Result<double> append_keyframe(const std::filesystem::path& file, const ViewStat
     {
         std::ofstream stream(temporary, std::ios::binary | std::ios::trunc);
         stream.write(out.get(), static_cast<std::streamsize>(length)) << '\n';
-        if (!stream) return fail(std::format("{}: cannot write", temporary.string()));
+        if (!stream) return fail(mj::format("{}: cannot write", temporary.string()));
     }
     std::error_code ec;
     std::filesystem::rename(temporary, file, ec);
-    if (ec) return fail(std::format("{}: {}", file.string(), ec.message()));
+    if (ec) return fail(mj::format("{}: {}", file.string(), ec.message()));
     return time;
 }
 

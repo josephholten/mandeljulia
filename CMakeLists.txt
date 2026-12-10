@@ -1,9 +1,16 @@
-cmake_minimum_required(VERSION 3.25)
+# 3.22 is Ubuntu 22.04's; policies as of 3.25 where CMake is newer.
+cmake_minimum_required(VERSION 3.22...3.25)
 project(mandeljulia LANGUAGES C CXX)
 
 include(CMakeDependentOption)
 
-set(CMAKE_CXX_STANDARD 23)
+# C++23 where the compiler has it, C++20 otherwise. The two library features of C++23 that mj
+# uses, std::format and std::expected, have fallbacks (src/core/compat.hpp).
+if(cxx_std_23 IN_LIST CMAKE_CXX_COMPILE_FEATURES)
+    set(CMAKE_CXX_STANDARD 23)
+else()
+    set(CMAKE_CXX_STANDARD 20)
+endif()
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
@@ -14,6 +21,8 @@ option(MJ_BUILD_TOOLS "Build mjrender (headless; on Linux it needs no SDL)" ON)
 cmake_dependent_option(MJ_RENDER_TESTS "GPU render tests: CPU oracle and goldens (Linux, Mesa llvmpipe)" ON
                        "MJ_BUILD_TESTS;MJ_BUILD_TOOLS;CMAKE_SYSTEM_NAME STREQUAL Linux" OFF)
 option(MJ_WARNINGS_AS_ERRORS "Treat compiler warnings as errors" OFF)
+option(MJ_FORCE_FALLBACKS "Use {fmt} and tl::expected even where the standard library has \
+std::format and std::expected (tests the fallbacks on a new compiler)" OFF)
 option(MJ_SOURCE_SHADERS "mj reads (and hot-reloads) shaders from this source tree when it exists; \
 OFF for release packages, which use only the built-in copies" ON)
 
@@ -26,6 +35,9 @@ if(MSVC)
 else()
     target_compile_options(mj_warnings INTERFACE -Wall -Wextra -Wpedantic -Wshadow -Wconversion -Wno-sign-conversion
                            $<$<BOOL:${MJ_WARNINGS_AS_ERRORS}>:-Werror>)
+    # GCC 12 warns wrongly about "literal" + std::string (GCC bug 105329).
+    target_compile_options(mj_warnings INTERFACE
+        $<$<AND:$<CXX_COMPILER_ID:GNU>,$<VERSION_LESS:$<CXX_COMPILER_VERSION>,13>>:-Wno-restrict>)
 endif()
 
 # --- core: pure C++, no GL, no SDL --------------------------------------------------------------
@@ -40,7 +52,7 @@ add_library(mj_core STATIC
     src/core/state.cpp
 )
 target_include_directories(mj_core PUBLIC src)
-target_link_libraries(mj_core PRIVATE mj_warnings yyjson::yyjson mj_stb)
+target_link_libraries(mj_core PUBLIC mj_compat PRIVATE mj_warnings yyjson::yyjson mj_stb)
 if(TARGET mj_mpfr)
     target_link_libraries(mj_core PRIVATE mj_mpfr)
     target_compile_definitions(mj_core PRIVATE MJ_HAVE_MPFR)
@@ -161,7 +173,7 @@ if(MJ_BUILD_APP)
             )
             target_include_directories(mj_reference PRIVATE src)
             target_compile_definitions(mj_reference PRIVATE MJ_HAVE_MPFR)
-            target_link_libraries(mj_reference PRIVATE mj_mpfr_web mj_warnings)
+            target_link_libraries(mj_reference PRIVATE mj_compat mj_mpfr_web mj_warnings)
             set(worker_loop ${PROJECT_SOURCE_DIR}/web/reference_worker.js)
             set_property(TARGET mj_reference APPEND PROPERTY LINK_DEPENDS ${worker_loop})
             # MPFR and GMP keep temporaries on the stack (alloca); Emscripten's default 64 kB

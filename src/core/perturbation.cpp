@@ -1,10 +1,11 @@
 #include "core/perturbation.hpp"
 
+#include "core/compat.hpp"
+
 #include <algorithm>
 #include <chrono>
 #include <climits>
 #include <cmath>
-#include <format>
 #include <functional>
 #include <limits>
 #include <numbers>
@@ -288,7 +289,7 @@ ReferenceOrbit compute_reference(const Point4& point, double scale, int max_iter
         append = in_double_double;
     } else {
 #ifdef MJ_HAVE_MPFR
-        r.arithmetic = std::format("MPFR {} bits", r.bits);
+        r.arithmetic = mj::format("MPFR {} bits", r.bits);
         append = [&](const Decimal& re, const Decimal& im) {
             return append_orbit_mpfr(re, im, point, r.bits, max_iterations, bailout2, r.orbit,
                                      cancel);

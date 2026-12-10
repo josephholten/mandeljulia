@@ -1,4 +1,5 @@
 // The video writer on FFmpeg's libraries (built only with MJ_FFMPEG).
+#include "core/compat.hpp"
 #include "video/video.hpp"
 
 extern "C" {
@@ -10,7 +11,6 @@ extern "C" {
 }
 
 #include <cstdlib>
-#include <format>
 #include <span>
 #include <vector>
 
@@ -20,8 +20,8 @@ Result<std::unique_ptr<VideoWriter>> open_libav_video(const VideoOptions& option
 
 namespace {
 
-std::unexpected<Error> fail(std::string message) {
-    return std::unexpected(Error{std::move(message)});
+mj::unexpected<Error> fail(std::string message) {
+    return mj::unexpected(Error{std::move(message)});
 }
 
 std::string av_error(int code) {
@@ -97,7 +97,7 @@ public:
         const std::string file = o.output.string();
         int error = avformat_alloc_output_context2(&format_, nullptr, nullptr, file.c_str());
         if (error < 0 || !format_)
-            return fail(std::format("{}: no container for this extension (.mp4, .mkv, .webm, "
+            return fail(mj::format("{}: no container for this extension (.mp4, .mkv, .webm, "
                                     ".mov)",
                                     file));
         if (auto opened = open_encoder(o); !opened) return opened;
@@ -112,14 +112,14 @@ public:
 
         if (!(format_->oformat->flags & AVFMT_NOFILE) &&
             (error = avio_open(&format_->pb, file.c_str(), AVIO_FLAG_WRITE)) < 0)
-            return fail(std::format("{}: {}", file, av_error(error)));
+            return fail(mj::format("{}: {}", file, av_error(error)));
         AVDictionary* muxer_options = nullptr;
         const std::string extension = o.output.extension().string();
         if (extension == ".mp4" || extension == ".mov")
             av_dict_set(&muxer_options, "movflags", "+faststart", 0);
         error = avformat_write_header(format_, &muxer_options);
         av_dict_free(&muxer_options);
-        if (error < 0) return fail(std::format("{}: {}", file, av_error(error)));
+        if (error < 0) return fail(mj::format("{}: {}", file, av_error(error)));
 
         frame_ = av_frame_alloc();
         packet_ = av_packet_alloc();
@@ -140,7 +140,7 @@ public:
 
     Result<void> write(const Image& image) override {
         if (image.width != width_ || image.height != height_)
-            return fail(std::format("frame is {}x{}, the video {}x{}", image.width, image.height,
+            return fail(mj::format("frame is {}x{}, the video {}x{}", image.width, image.height,
                                     width_, height_));
         int error = av_frame_make_writable(frame_);
         if (error < 0) return fail("frame: " + av_error(error));
@@ -159,7 +159,7 @@ public:
     }
 
     std::string description() const override {
-        return std::format("{} (FFmpeg {})", encoder_->codec->name, av_version_info());
+        return mj::format("{} (FFmpeg {})", encoder_->codec->name, av_version_info());
     }
 
 private:
@@ -206,8 +206,8 @@ private:
         if (tried.empty())
             return fail(o.encoder.empty()
                             ? "this FFmpeg has no encoder for the codec; try --codec av1 or vp9"
-                            : std::format("this FFmpeg has no encoder \"{}\"", o.encoder));
-        return fail(std::format("no encoder would open (tried {})", tried));
+                            : mj::format("this FFmpeg has no encoder \"{}\"", o.encoder));
+        return fail(mj::format("no encoder would open (tried {})", tried));
     }
 
     void configure(AVCodecContext* c, AVPixelFormat format, const VideoOptions& o,
@@ -257,7 +257,7 @@ private:
 
 Result<std::unique_ptr<VideoWriter>> open_libav_video(const VideoOptions& options) {
     auto writer = std::make_unique<LibavWriter>();
-    if (auto opened = writer->open(options); !opened) return std::unexpected(opened.error());
+    if (auto opened = writer->open(options); !opened) return mj::unexpected(opened.error());
     return std::unique_ptr<VideoWriter>(std::move(writer));
 }
 

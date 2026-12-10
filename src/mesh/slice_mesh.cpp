@@ -130,7 +130,7 @@ Result<Mesh> mesh_slice(const ViewState& state, const SliceMeshOptions& options,
                     if (b[i]) row[i >> 6] |= std::uint64_t{1} << (i & 63);
             }
         });
-    if (!thresholded) return std::unexpected(thresholded.error());
+    if (!thresholded) return mj::unexpected(thresholded.error());
     stats.field_seconds = seconds_since(start);
     stats.solid_voxels = solid.count();
 
@@ -157,7 +157,7 @@ Result<Mesh> mesh_slice(const ViewState& state, const SliceMeshOptions& options,
     stats.components_seconds = seconds_since(start);
     stats.final_voxels = solid.count();
     if (stats.final_voxels == 0)
-        return std::unexpected(Error{"nothing solid in the box (try more iterations, a "
+        return mj::unexpected(Error{"nothing solid in the box (try more iterations, a "
                                      "different box or --thicken)"});
 
     // 3. Field again, for vertex placement; the bits decide inside and outside.
@@ -186,7 +186,7 @@ Result<Mesh> mesh_slice(const ViewState& state, const SliceMeshOptions& options,
                 marching_seconds += seconds_since(t0);
             },
             needed);
-        if (!surfaced) return std::unexpected(surfaced.error());
+        if (!surfaced) return mj::unexpected(surfaced.error());
     } else {
         // No float targets (WebGL 2 without EXT_color_buffer_float): from the bits alone,
         // every vertex halfway between voxel centres, a terraced surface.
@@ -204,7 +204,7 @@ Result<Mesh> mesh_slice(const ViewState& state, const SliceMeshOptions& options,
         needed_voxels = 0; // no field evaluated
     }
     auto mesh = marching.finish();
-    if (!mesh) return std::unexpected(mesh.error());
+    if (!mesh) return mj::unexpected(mesh.error());
     stats.surface_seconds = seconds_since(start);
     stats.marching_cubes_seconds = marching_seconds;
     stats.needed_voxels = options.skip_unneeded ? needed_voxels : solid.voxels();
