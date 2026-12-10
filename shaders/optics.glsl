@@ -127,6 +127,10 @@ bool seen_from_eye(vec4 p, float travel) {
     return !march(p, direction, t_start, t_end, min(u_max_steps, 192)).hit;
 }
 
+#ifdef MJ_GHOST_RAYS
+#include "ghost_rays.glsl"
+#endif
+
 vec3 shade_ray(vec4 origin, vec4 direction, vec2 screen) {
     int material = u_material;
     float material_roughness = u_material_params.x;
@@ -153,7 +157,11 @@ vec3 shade_ray(vec4 origin, vec4 direction, vec2 screen) {
         float surface_t = hit.hit ? hit.t : 1e30;
         if (light_t >= 0.0 && light_t <= u_max_distance && light_t < surface_t &&
             (floor_t < 0.0 || light_t < floor_t)) {
-            radiance += weight * shade_light(origin + light_t * direction);
+            vec3 light = shade_light(origin + light_t * direction);
+#ifdef MJ_GHOST_RAYS
+            if (primary) light = ghost_rays(light, origin, direction, false, vec4(0.0));
+#endif
+            radiance += weight * light;
             weight = vec3(0.0);
             break;
         }
@@ -164,6 +172,9 @@ vec3 shade_ray(vec4 origin, vec4 direction, vec2 screen) {
             vec3 seen = primary ? background(screen) + glow : studio_environment(direction, roughness);
 #ifdef MJ_GHOST
             if (primary) seen = ghost(seen, false);
+#endif
+#ifdef MJ_GHOST_RAYS
+            if (primary) seen = ghost_rays(seen, origin, direction, false, vec4(0.0));
 #endif
             radiance += weight * seen;
             weight = vec3(0.0);
@@ -186,6 +197,9 @@ vec3 shade_ray(vec4 origin, vec4 direction, vec2 screen) {
         if (primary && !on_floor) albedo = ghost(albedo, true);
 #endif
         if (primary && !on_floor) albedo += 0.025 * glow;
+#ifdef MJ_GHOST_RAYS
+        if (primary) albedo = ghost_rays(albedo, origin, direction, true, p);
+#endif
         vec4 to_light = u_light - p;
         float light_distance = length(to_light);
         vec4 light_direction = to_light / max(light_distance, 1e-5);

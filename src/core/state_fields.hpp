@@ -139,6 +139,13 @@ template <class V, same_or_const<Lens> Self> void describe(V& v, Self& l) {
     v.number("chromatic_aberration", l.chromatic_aberration, {0.0, 0.1});
 }
 
+template <class V, same_or_const<GhostRays> Self> void describe(V& v, Self& g) {
+    v.boolean("enabled", g.enabled);
+    v.number("strength", g.strength, {0.0, 1.0});
+    v.number("angle", g.angle, {0.0, 90.0});
+    v.integer("count", g.count, 1, 8);
+}
+
 template <class V, same_or_const<Light> Self> void describe(V& v, Self& light) {
     v.coordinates("position", light.position);
     v.number("radius", light.radius, {0.0, 1e3});
@@ -159,6 +166,7 @@ template <class V, same_or_const<ViewState> Self> void describe(V& v, Self& stat
     v.object("floor", state.floor);
     v.object("divider", state.divider);
     v.object("lens", state.lens);
+    v.object("ghost_rays", state.ghost_rays);
     v.object("light", state.light);
 }
 

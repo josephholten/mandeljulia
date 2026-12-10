@@ -38,7 +38,7 @@ constexpr const char* k_uniform_names[] = {
     "u_distortion",     "u_aperture",
     "u_focus_distance", "u_lens",
     "u_chromatic",      "u_unblocked",
-    "u_ghost_palette",
+    "u_ghost_palette",  "u_ghost_rays",
 };
 static_assert(std::size(k_uniform_names) == Renderer::uniform_count);
 
@@ -74,16 +74,23 @@ bool needs_lens(const ViewState& state) {
             l.chromatic_aberration > 0.0);
 }
 
+// Jan's ghost-ray overlay needs a raymarch3d_*ghostrays program.
+bool needs_ghost_rays(const ViewState& state) {
+    return state.slice_dim == 3 && state.ghost_rays.enabled && state.ghost_rays.strength > 0.0;
+}
+
 // The 3D program for `state`: k_programs index.
 int raymarch_program(const ViewState& state) {
     const int variant = (needs_optics(state) ? 1 : 0) | (needs_lens(state) ? 2 : 0) |
-                        (state.surface.color_mode == ColorMode::ghost ? 4 : 0);
+                        (state.surface.color_mode == ColorMode::ghost ? 4 : 0) |
+                        (needs_ghost_rays(state) ? 8 : 0);
     return variant == 0 ? 1 : 3 + variant;
 }
 
 // Rays per pixel at most in one pass, relative to the plain 3D view.
 double rays_per_pixel(const ViewState& state) {
-    return needs_optics(state) ? 2.0 + state.material.bounces : 1.0;
+    return (needs_optics(state) ? 2.0 + state.material.bounces : 1.0) +
+           (needs_ghost_rays(state) ? 2.0 * state.ghost_rays.count : 0.0);
 }
 
 float to_float(double x) {
@@ -346,6 +353,9 @@ void Renderer::draw(const ViewState& state, int width, int height, DrawOptions o
                     to_float(fl.reflection), fl.shadows ? 1.0f : 0.0f);
         glUniform3f(loc[u_floor_color], to_float(fl.color[0]), to_float(fl.color[1]),
                     to_float(fl.color[2]));
+        const GhostRays& g = state.ghost_rays;
+        glUniform3f(loc[u_ghost_rays], to_float(g.strength),
+                    to_float(g.angle * std::numbers::pi / 180.0), static_cast<float>(g.count));
     } else {
         glUniform1f(loc[u_bailout2], to_float(state.bailout * state.bailout));
     }

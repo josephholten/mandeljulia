@@ -111,6 +111,21 @@ bool edit_look(ViewState& state) {
             edited = true;
         }
     }
+    // Jan's ghost-ray overlay: rays tilted towards +-axis 3, the direction the slice leaves out.
+    edited |= ImGui::Checkbox("ghost rays", &state.ghost_rays.enabled);
+    if (state.ghost_rays.enabled) {
+        GhostRays& g = state.ghost_rays;
+        float strength = static_cast<float>(g.strength), angle = static_cast<float>(g.angle);
+        if (ImGui::SliderFloat("ghost strength", &strength, 0.0f, 1.0f, "%.2f")) {
+            g.strength = strength;
+            edited = true;
+        }
+        if (ImGui::SliderFloat("ghost angle", &angle, 0.0f, 90.0f, "%.2f deg")) {
+            g.angle = angle;
+            edited = true;
+        }
+        edited |= ImGui::SliderInt("rays per side", &g.count, 1, 8);
+    }
     edited |= combo("material", state.material.mode, k_material_mode_names);
     edited |= ImGui::Checkbox("floor", &state.floor.enabled);
     if (state.floor.enabled) {

@@ -218,6 +218,19 @@ struct Lens {
     bool operator==(const Lens&) const = default;
 };
 
+// Jan's ghost-ray overlay (GHOST_OVERLAY_*): per pixel, `count` more rays on each side tilt
+// from the camera ray by angle * k / count towards +-axes[3], the direction the 3D slice
+// leaves out. What they hit (unlit) is mixed into the pixel, the more the closer it lies to
+// what the camera ray hit: faint copies of the neighbouring slices.
+struct GhostRays {
+    bool enabled = false;
+    double strength = 0.5; // 0..1
+    double angle = 5.75;   // degrees
+    int count = 1;         // rays per side
+
+    bool operator==(const GhostRays&) const = default;
+};
+
 struct Light {
     Vec4 position{0.0, 0.0, -1.5, 0.0}; // world coordinates
     double radius = 0.005;              // drawn as a small glowing sphere
@@ -248,6 +261,7 @@ struct ViewState {
     Floor floor;
     Divider divider;
     Lens lens;
+    GhostRays ghost_rays;
     Light light;
 
     bool operator==(const ViewState&) const = default;

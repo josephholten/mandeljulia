@@ -132,6 +132,7 @@ public:
         u_chromatic,
         u_unblocked,
         u_ghost_palette,
+        u_ghost_rays,
         uniform_count
     };
 

@@ -501,6 +501,10 @@ vec4 g_values = vec4(-1.0, 0.0, 1.0, 0.0);
 #ifdef MJ_OPTICS
 #include "optics.glsl"
 #else
+#ifdef MJ_GHOST_RAYS
+#include "ghost_rays.glsl"
+#endif
+
 // The colour seen along a camera ray, before the camera pipeline.
 vec3 shade_ray(vec4 origin, vec4 direction, vec2 screen) {
     vec3 glow = light_glow(origin, direction);
@@ -517,10 +521,16 @@ vec3 shade_ray(vec4 origin, vec4 direction, vec2 screen) {
     float diffuse = 0.0, visibility = 1.0;
     if (light_t >= 0.0 && light_t <= u_max_distance && (!hit.hit || light_t < hit.t)) {
         color = shade_light(origin + light_t * direction);
+#ifdef MJ_GHOST_RAYS
+        color = ghost_rays(color, origin, direction, false, vec4(0.0));
+#endif
     } else if (!hit.hit) {
         color = background(screen) + glow;
 #ifdef MJ_GHOST
         color = ghost(color, false);
+#endif
+#ifdef MJ_GHOST_RAYS
+        color = ghost_rays(color, origin, direction, false, vec4(0.0));
 #endif
     } else {
         vec4 p = origin + hit.t * direction;
@@ -529,6 +539,9 @@ vec3 shade_ray(vec4 origin, vec4 direction, vec2 screen) {
         albedo = ghost(albedo, true);
 #endif
         albedo += 0.025 * glow;
+#ifdef MJ_GHOST_RAYS
+        albedo = ghost_rays(albedo, origin, direction, true, p);
+#endif
         vec4 to_light = u_light - p;
         float light_distance = length(to_light);
         diffuse = max(dot(hit.normal, to_light / max(light_distance, 1e-5)), 0.0);
