@@ -358,6 +358,46 @@ here.
 | ![](images/tour/isometric.jpg) | ![](images/tour/ghost.jpg) |
 | [`isometric.json`](tour/isometric.json): one of the parallel projections (`lens.projection`: orthographic, isometric, oblique, also curvilinear, reverse and morph), here with the ocean palette. | [`ghost.json`](tour/ghost.json): ghost mode, an unlit glow from the escape counts along each ray, as if the set were a translucent gas; Jan's neon palette. |
 
+## Complex functions
+
+mj can also draw a complex function instead of the fractal (`"formula": "surface"`). The
+view is a parametric surface in the same ℂ²: a parameter u runs over a rectangle of ℂ
+(`function.domain`, [Re min, Re max, Im min, Im max]) and the surface is the set of points
+(z(u), w(u)). With z = u and w = f(u) that is the graph of f, a real surface in ℝ⁴. A
+picture of it needs one dimension less than ℂ² has:
+
+- In **3D** the surface is projected along the view's fourth axis (`frame.axes[3]`) and drawn
+  as a lit mesh with the camera of the 3D view, so navigation and the orbit/dolly controls
+  work as for the fractal. The projection drops one coordinate, s, which can colour the
+  surface (`function.color: fourth`) or pick out a band of it (`function.band`).
+- In **2D** the view is the enhanced phase portrait of w over the u-plane (Wegert): the hue
+  is arg w, and the brightness steps once per doubling of |w| (`modulus_bands`) and, if
+  asked, in `phase_bands` sectors of the phase. u is the frame's own plane,
+  u = (⟨origin, axes₀⟩, ⟨origin, axes₁⟩) + scale · (x, y), with (x, y) the screen
+  position, y from −1 at the bottom to 1 at the top. Pan and zoom move u as they move the
+  fractal view.
+
+`function.target` says which coordinates of w become the third and fourth world
+coordinates: `cartesian` (Re w, Im w), `polar` (|w|, arg w) or `log_polar` (log |w|, arg w).
+With `log_polar`, axes (Re z, Im z, log |w|) and arg w dropped, the 3D view is the analytic
+landscape, the classical picture of |f| over the plane. `clip` clamps the moduli (or Re w and
+Im w) to ±clip and flattens the spikes at poles. Both expressions are typed in the overlay's
+edit section (Tab) or in the file, with u, x = Re u, y = Im u, i, pi, e, + − * / ^, implicit
+products (2u, u(u+1)) and exp, log, sqrt, sin, cos, tan, sinh, cosh, tanh, conj, abs, arg,
+re, im and gamma. A broken expression is reported with its column, in the overlay and on
+stderr, and the last good one keeps drawing.
+
+| | |
+|---|---|
+| ![](images/tour/function_gamma_landscape.jpg) | ![](images/tour/function_gamma_phase.jpg) |
+| [`function_gamma_landscape.json`](tour/function_gamma_landscape.json): the landscape of Γ, log \|Γ(u)\| over −4.5 ≤ Re u ≤ 4, clipped at 3, coloured by the phase. Poles at 0, −1, …, −4 rise into spikes; along the positive real axis the surface dips at the minimum near 1.46 and climbs like (u − 1)!. | [`function_gamma_phase.json`](tour/function_gamma_phase.json): the phase portrait of Γ. Each pole is a point where all colours meet, turning the other way round than at a zero; Γ has no zeros, so all such points sit on the negative real axis. The modulus bands crowd at the poles. |
+| ![](images/tour/function_sqrt_riemann.jpg) | ![](images/tour/function_log_helicoid.jpg) |
+| [`function_sqrt_riemann.json`](tour/function_sqrt_riemann.json): the Riemann surface of the square root, the points (u², u), seen with Re z to the right, Im z into the screen and Re w up, coloured by the dropped Im w. Parametrising by u instead of z removes the branch cut: the surface is one smooth sheet, and the line where it passes through itself is only an artefact of dropping Im w. | [`function_log_helicoid.json`](tour/function_log_helicoid.json): the Riemann surface of the logarithm, (exp u, u): a helicoid winding up once per 2πi, with phase bands showing the angle. |
+| ![](images/tour/function_poles.jpg) | ![](images/tour/function_blaschke.jpg) |
+| [`function_poles.json`](tour/function_poles.json): log \|1/(u² + 1)\| with its poles at ±i, the phase turning once around each. | [`function_blaschke.json`](tour/function_blaschke.json): a Blaschke product with zeros at 0, 0.5, 0.3 + 0.6i and −0.7 − 0.2i. \|w\| = 1 on the unit circle, so the colours cycle four times along it; outside, the poles mirror the zeros in the circle. |
+| ![](images/tour/function_exp.jpg) | ![](images/tour/function_sqrt_band.jpg) |
+| [`function_exp.json`](tour/function_exp.json): Re exp u over two periods in Im u, dropping Im exp u: waves that grow towards Re u > 0 and flatten out towards Re u < 0. | [`function_sqrt_band.json`](tour/function_sqrt_band.json): the square root again with `band: highlight`: only the points whose dropped coordinate s = −Im w lies in [0.225, 0.375] keep their colour. `band: only` leaves just that strip, which is what slicing a thickened graph with a hyperplane gives, as Jan's graph mode does. |
+
 ## Rendering all of it
 
 ```sh

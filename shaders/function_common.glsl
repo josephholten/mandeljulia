@@ -43,8 +43,9 @@ vec4 surface_point(vec2 u) {
     return vec4(function_z(u), target_coordinates(function_w(u)));
 }
 
-// Wegert's enhanced phase portrait: the hue is arg w (hue_color), darkened towards the start of each band: one per doubling
-// of |w| (zeros and poles are where the bands crowd), and u_bands.y sectors of the phase.
+// Wegert's enhanced phase portrait: the hue is arg w (hue_color), darkened towards the start
+// of each band: one per doubling of |w| (zeros and poles are where the bands crowd), and
+// u_bands.y sectors of the phase.
 // The colour wheel: red at 0, yellow, green, cyan, blue, magenta, red at 2 pi.
 vec3 hue_color(float angle) {
     float hue = fract(angle / (2.0 * C_PI));

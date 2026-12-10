@@ -24,6 +24,12 @@ This repository holds two programs:
 **[docs/TOUR.md](docs/TOUR.md)** shows what mj draws and how to use it, with classic
 views (seahorse valley, Julia sets, Tan Lei's similarity, 3D slices) explained.
 
+mj also draws complex functions (`"formula": "surface"`): a parametric surface
+u ↦ (z(u), w(u)) in ℂ², typed as expressions such as `gamma(u)` or `1/(u^2+1)`. In 3D it is
+projected along the view's fourth axis and drawn as a lit mesh, in 2D as a phase portrait.
+`states/function_*.json` are examples, and the tour's
+[Complex functions](docs/TOUR.md#complex-functions) section explains them.
+
 **Windows and macOS users: start with [docs/SETUP.md](docs/SETUP.md)**. It covers
 downloading the program, installing a compiler, and building.
 
