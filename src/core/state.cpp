@@ -27,6 +27,20 @@ std::string json_number(double value) {
     return end ? std::string(buffer, static_cast<size_t>(end - buffer)) : "null";
 }
 
+// A JSON string literal: quotes, backslashes and control characters escaped.
+std::string json_string(std::string_view text) {
+    std::string out = "\"";
+    for (const char c : text) {
+        if (c == '"' || c == '\\')
+            out += std::format("\\{}", c);
+        else if (static_cast<unsigned char>(c) < 0x20)
+            out += std::format("\\u{:04x}", static_cast<unsigned char>(c));
+        else
+            out += c;
+    }
+    return out + "\"";
+}
+
 std::string join_path(std::string_view prefix, std::string_view name) {
     return prefix.empty() ? std::string(name) : std::format("{}.{}", prefix, name);
 }
@@ -149,6 +163,13 @@ public:
         std::string expected;
         for (std::string_view candidate : names) expected += std::format(" \"{}\"", candidate);
         fail(join_path(path_, name), std::format("expected one of{}", expected));
+    }
+
+    void text(std::string_view name, std::string& out) {
+        yyjson_val* value = take(name);
+        if (!value) return;
+        if (!yyjson_is_str(value)) return fail(join_path(path_, name), "expected a string");
+        out.assign(yyjson_get_str(value), yyjson_get_len(value));
     }
 
     template <class T> void object(std::string_view name, T& out) {
@@ -297,6 +318,11 @@ public:
         out += std::format("\"{}\"", names[static_cast<size_t>(value)]);
     }
 
+    void text(std::string_view name, const std::string& value) {
+        key(name);
+        out += json_string(value);
+    }
+
     template <class T> void object(std::string_view name, const T& value) {
         key(name);
         out += begin_object(value, depth_ + 1);
@@ -359,6 +385,8 @@ public:
         add(name, std::string(names[static_cast<size_t>(value)]));
     }
 
+    void text(std::string_view name, const std::string& value) { add(name, json_string(value)); }
+
     template <class T> void object(std::string_view name, const T& value) {
         FieldLister nested(join_path(path_, name));
         describe(nested, value);
@@ -418,6 +446,11 @@ Result<void> apply_json(ViewState& state, std::string_view json) {
     describe(reader, next);
     reader.reject_unknown_keys();
     if (reader.error) return std::unexpected(*reader.error);
+
+    const Vec4& domain = next.function.domain;
+    if (!(domain[0] < domain[1] && domain[2] < domain[3]))
+        return std::unexpected(
+            Error{"function.domain: expected [re_min, re_max, im_min, im_max], min < max"});
 
     // Hand-written axes (e.g. 0.7071) are accepted if nearly orthonormal and then cleaned up;
     // axes that are orthonormal up to rounding are kept bit for bit.

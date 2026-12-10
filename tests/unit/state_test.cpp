@@ -48,6 +48,10 @@ TEST_CASE("invalid input is rejected and leaves the state unchanged") {
         R"({"frame": {"origin": ["0", "x", "0", "0"]}})",
         R"({"frame": {"axes": [[1,0,0,0],[1,0,0,0],[0,0,1,0],[0,0,0,1]]}})",
         R"({"formula": "burning_ship"})",
+        R"({"function": {"w": 2}})",
+        R"({"function": {"domain": [1, -1, -1, 1]}})",
+        R"({"function": {"resolution": 1}})",
+        R"({"function": {"target": "spherical"}})",
         R"({"schema": 2})",
         R"([1, 2])",
         R"({"iterations": 10,)",
@@ -130,4 +134,28 @@ TEST_CASE("command-line settings") {
     CHECK_FALSE(apply_setting(state, "iterations=many"));
     CHECK_FALSE(apply_setting(state, "no_equals_sign"));
     CHECK(state == before);
+}
+
+TEST_CASE("the complex function view's fields") {
+    ViewState state;
+    CHECK(state.formula == Formula::complex_pair); // existing states are unchanged
+    state.formula = Formula::surface;
+    state.function.z = "exp(u)";
+    state.function.w = "\"quoted\" \\ and a\ttab"; // not an expression; text is kept as is
+    state.function.domain = {-4.0, 1.5, -0.25, 6.3};
+    state.function.target = FunctionTarget::log_polar;
+    state.function.band = SliceBand::only;
+    state.function.band_center = -0.3;
+    ViewState read;
+    REQUIRE(apply_json(read, to_json(state)));
+    CHECK(read == state);
+
+    REQUIRE(apply_setting(state, "function.w=gamma(u)/(u^2+1)"));
+    CHECK(state.function.w == "gamma(u)/(u^2+1)");
+    REQUIRE(apply_setting(state, "formula=surface"));
+    REQUIRE(apply_setting(state, "function.target=polar"));
+    CHECK(state.function.target == FunctionTarget::polar);
+    auto bad = apply_json(state, R"({"function": {"domain": [0, 0, -1, 1]}})");
+    REQUIRE_FALSE(bad);
+    CHECK(bad.error().message.starts_with("function.domain:"));
 }

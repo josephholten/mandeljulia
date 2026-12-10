@@ -14,6 +14,7 @@
 //   integer(name, int&, int min, int max)
 //   boolean(name, bool&)
 //   enumeration(name, E&, names)            string; names[i] is the name of value i
+//   text(name, std::string&)                string
 //   object(name, T&)                        nested struct, described by describe(visitor, T&)
 // `Self` may be const-qualified, so one description serves readers and writers.
 
@@ -31,7 +32,7 @@ struct Bounds {
     double max = std::numeric_limits<double>::infinity();
 };
 
-inline constexpr std::string_view k_formula_names[] = {"complex_pair"};
+inline constexpr std::string_view k_formula_names[] = {"complex_pair", "surface"};
 inline constexpr std::string_view k_precision_names[] = {"auto", "float", "perturbation"};
 inline constexpr std::string_view k_march_step_names[] = {"escape_count", "distance"};
 inline constexpr std::string_view k_hit_refine_names[] = {"none", "bisect"};
@@ -56,6 +57,26 @@ concept same_or_const = std::same_as<std::remove_const_t<Self>, T>;
 template <class V, same_or_const<Palette> Self> void describe(V& v, Self& palette) {
     v.number("frequency", palette.frequency, {0.0, 1e3});
     v.number("phase", palette.phase, {});
+}
+
+// The complex function view (core/function_view.hpp).
+inline constexpr std::string_view k_function_target_names[] = {"cartesian", "polar", "log_polar"};
+inline constexpr std::string_view k_function_color_names[] = {"phase", "fourth"};
+inline constexpr std::string_view k_slice_band_names[] = {"off", "highlight", "only"};
+
+template <class V, same_or_const<ComplexFunction> Self> void describe(V& v, Self& f) {
+    v.text("z", f.z);
+    v.text("w", f.w);
+    v.coordinates("domain", f.domain);
+    v.integer("resolution", f.resolution, 2, 2048);
+    v.enumeration("target", f.target, k_function_target_names);
+    v.number("clip", f.clip, {0.0, 1e30});
+    v.enumeration("color", f.color, k_function_color_names);
+    v.boolean("modulus_bands", f.modulus_bands);
+    v.integer("phase_bands", f.phase_bands, 0, 360);
+    v.enumeration("band", f.band, k_slice_band_names);
+    v.number("band_center", f.band_center, {-1e30, 1e30});
+    v.number("band_width", f.band_width, {1e-9, 1e30});
 }
 
 template <class V, same_or_const<Frame> Self> void describe(V& v, Self& frame) {
@@ -146,6 +167,7 @@ template <class V, same_or_const<Light> Self> void describe(V& v, Self& light) {
 
 template <class V, same_or_const<ViewState> Self> void describe(V& v, Self& state) {
     v.enumeration("formula", state.formula, k_formula_names);
+    v.object("function", state.function);
     v.integer("slice", state.slice_dim, 2, 3);
     v.enumeration("precision", state.precision, k_precision_names);
     v.object("frame", state.frame);
