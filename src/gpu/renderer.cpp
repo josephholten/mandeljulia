@@ -363,9 +363,19 @@ void Renderer::draw(const ViewState& state, int width, int height, DrawOptions o
         glClearColor(0.0f, 0.0f, 0.0f, 1.0f);
         glClear(GL_COLOR_BUFFER_BIT);
     }
+    const int row_begin = options.row_end > 0 ? std::clamp(options.row_begin, 0, height) : 0;
+    const int row_end =
+        options.row_end > 0 ? std::clamp(options.row_end, row_begin, height) : height;
+    const int rows = row_end - row_begin;
     if (state.formula == Formula::surface) {
         last_mode_ = DrawMode::float32;
+        last_empty_ = false;
+        if (rows < height) {
+            glEnable(GL_SCISSOR_TEST); // the depth clear and the mesh, both on those rows only
+            glScissor(0, row_begin, width, rows);
+        }
         function_->draw(state, width, height, options);
+        glDisable(GL_SCISSOR_TEST);
         return;
     }
     const bool deep = use_perturbation(state);
@@ -379,7 +389,8 @@ void Renderer::draw(const ViewState& state, int width, int height, DrawOptions o
     last_mode_ =
         index == 2 ? DrawMode::perturbation : (deep ? DrawMode::no_reference : DrawMode::float32);
     const Program& program = programs_[index];
-    if (!program.id()) return;
+    last_empty_ = !program.id();
+    if (last_empty_) return;
     const GLint* loc = locations_[index];
 
     const Frame& f = state.frame;
@@ -544,22 +555,21 @@ void Renderer::draw(const ViewState& state, int width, int height, DrawOptions o
     // Drivers reset the GPU when one submission runs for more than a second or two
     // (amdgpu: 2 s), which a deep 2D view with many iterations can take at 4K. So the
     // worst case is split into bands of rows, each flushed as a submission of its own.
-    const double worst =
-        state.slice_dim == 2
-            ? (state.max_iterations + period_iterations(state)) * width * height / k_band_steps
-            : rays_per_pixel(state) * width * height / k_band_rays;
-    const int bands = std::clamp(static_cast<int>(std::ceil(worst)), 1, std::max(1, height / 16));
+    const double worst = state.slice_dim == 2 ? (state.max_iterations + period_iterations(state)) *
+                                                    width * rows / k_band_steps
+                                              : rays_per_pixel(state) * width * rows / k_band_rays;
+    const int bands = std::clamp(static_cast<int>(std::ceil(worst)), 1, std::max(1, rows / 16));
     auto draw_bands = [&] {
-        if (bands == 1) {
+        if (bands == 1 && rows == height) {
             glDrawArrays(GL_TRIANGLES, 0, 3);
             return;
         }
         glEnable(GL_SCISSOR_TEST);
         for (int b = 0; b < bands; ++b) {
-            const int y0 = height * b / bands, y1 = height * (b + 1) / bands;
+            const int y0 = row_begin + rows * b / bands, y1 = row_begin + rows * (b + 1) / bands;
             glScissor(0, y0, width, y1 - y0);
             glDrawArrays(GL_TRIANGLES, 0, 3);
-            glFlush();
+            if (bands > 1) glFlush();
         }
         glDisable(GL_SCISSOR_TEST);
     };

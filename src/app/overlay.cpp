@@ -219,7 +219,11 @@ void section_status(const OverlayInfo& info) {
     if (!ImGui::CollapsingHeader("status", ImGuiTreeNodeFlags_DefaultOpen)) return;
     text(info.cursor_valid ? "cursor " + vec4_string(info.cursor) : "cursor -");
     text(mj::format("frame  {:.2f} ms   speed {:.3g}", info.frame_ms, info.move_speed));
-    text(mj::format("resolution {:.0f}%   samples {}", 100.0 * info.resolution, info.samples));
+    text(
+        info.sample_progress > 0.0
+            ? mj::format("resolution {:.0f}%   samples {} + {:.0f}%", 100.0 * info.resolution,
+                         info.samples, 100.0 * info.sample_progress)
+            : mj::format("resolution {:.0f}%   samples {}", 100.0 * info.resolution, info.samples));
     text(info.precision);
     ImGui::PushStyleColor(ImGuiCol_Text, info.precision_warning ? k_yellow : k_dim);
     text(info.precision_detail); // one line, clipped, always there

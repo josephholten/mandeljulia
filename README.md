@@ -130,6 +130,12 @@ copy a link and download the state, download a PNG), and the examples menu.
   tap, and back to the Mandelbrot set; the offsets out of the slice (what W/S and E/Q
   change); buttons for the rotations 1–6, the views F1–F4 and R; the common look settings;
   the cut (divider and section mode, below); *export mesh* (3D, below); status.
+  The status shows the frame time, the resolution the view is drawn at and the samples
+  averaged so far. A moving view is drawn with fewer pixels to keep near 30 frames a second;
+  at rest the resolution climbs back to 100% and up to 64 samples refine it. A slow view gets
+  there too, only later: a sample may take half as long as the view has rested so far, and one
+  that takes longer than a frame is drawn a band of rows per frame (`samples 3 + 40%`), so the
+  keys and the overlay keep responding.
 - *fields*: every field of the state, generated from its description, with a filter. Fields
   that differ from the defaults are highlighted; a right click resets one or copies it as a
   console command.
@@ -249,7 +255,9 @@ in every scene, which is how the behaviour flags were compared
 ./build/release/mjbench --set raymarch.normal=escape bench/3d_*.json
 ```
 
-`mjrender` takes the same `--set` options.
+`mjrender` takes the same `--set` options. In the viewer, `MJ_FRAME_LOG=1 ./build/dev/mj`
+(on the web `?frame_log=1`, in the browser console) logs every frame: its time, the seconds
+since the view last changed, the resolution and the samples.
 
 Jan's colouring options for the 3D view (see DESIGN.md, "Jan's look"), e.g. his reference
 look:

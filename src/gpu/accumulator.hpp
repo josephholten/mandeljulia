@@ -7,8 +7,11 @@
 // almost nothing.
 //
 // The mean may have fewer pixels than the window (adaptive resolution in the viewer); it is
-// then stretched over it, filtered. Bloom (gpu/bloom) blurs the mean after each sample and
-// is added when it is shown.
+// then stretched over it, filtered. A sample may also be drawn in slices of rows over several
+// frames, so that a slow one does not hold up input; the mean then shows the new sample's
+// rows next to the previous mean's. When the resolution changes, the new mean starts as the
+// old one stretched, until the first sample has covered it. Bloom (gpu/bloom) blurs the mean
+// after each sample and is added when it is shown.
 
 #include "gpu/bloom.hpp"
 #include "gpu/renderer.hpp"
@@ -24,14 +27,20 @@ public:
     Accumulator& operator=(const Accumulator&) = delete;
     ~Accumulator();
 
-    // Draws `state` into the current framebuffer (width x height pixels): one more sample if
-    // the mean is not complete, at `scale` times the resolution, then the mean. Returns
-    // whether it drew the fractal. `preview` (the view moves) draws coarser 3D samples
-    // (Renderer::DrawOptions::preview); the mean restarts when it changes. Falls back to
-    // drawing directly at full resolution if half-float render targets are not available.
+    // Draws `state` into the current framebuffer (width x height pixels): more of the next
+    // sample if the mean is not complete, at `scale` times the resolution, then the mean.
+    // `slice` is the share of the sample's rows to draw at most, continuing where the last
+    // call stopped (1: the rest of it). Returns whether it drew the fractal. `preview` (the
+    // view moves) draws coarser 3D samples (Renderer::DrawOptions::preview); the mean
+    // restarts when it changes. Falls back to drawing directly at full resolution if
+    // half-float render targets are not available.
     bool draw(Renderer& renderer, const ViewState& state, int width, int height, double scale = 1.0,
-              bool preview = false);
-    int samples() const { return samples_; }
+              bool preview = false, double slice = 1.0);
+    int samples() const { return samples_; } // complete ones
+    // The share of the next sample drawn so far, and the share of a sample the last draw()
+    // drew (0 if none).
+    double progress() const { return height_ > 0 ? static_cast<double>(row_) / height_ : 0.0; }
+    double drawn() const { return drawn_; }
 
 private:
     bool resize(int width, int height);
@@ -43,6 +52,8 @@ private:
     int depth_width_ = 0, depth_height_ = 0;
     bool complete_ = false;
     int samples_ = 0;
+    int row_ = 0;        // the next sample's rows below this one are drawn
+    double drawn_ = 0.0; // see drawn()
     // What the mean was drawn from; it restarts when any of these changes.
     ViewState state_;
     const ReferenceOrbit* reference_ = nullptr;

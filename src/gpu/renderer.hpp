@@ -67,6 +67,10 @@ public:
         // longer steps and skip bisection. Iteration counts stay, they define the shape; an
         // image drawn without preview is the state's exactly.
         bool preview = false;
+        // Only rows [row_begin, row_end) of the image (row_end 0: all of them); the viewer
+        // spreads a slow sample over several frames this way. The pixels are the same as in
+        // a whole draw.
+        int row_begin = 0, row_end = 0;
     };
     static constexpr float k_preview_coarse = 2.0f;
     void draw(const ViewState& state, int width, int height, DrawOptions options);
@@ -76,6 +80,8 @@ public:
     // Counts finished shader builds, so a cached image can tell it is stale.
     int build_generation() const { return build_generation_; }
     DrawMode last_draw_mode() const { return last_mode_; }
+    // Whether the last draw drew nothing: its program was still being built.
+    bool last_draw_empty() const { return last_empty_; }
     // For passes drawn elsewhere (gpu/bloom): the k_programs program `index` (0 while it
     // builds), a uniform's location in it, and one triangle covering the viewport.
     GLuint program(int index) const { return programs_[index].id(); }
@@ -205,6 +211,7 @@ private:
     const ReferenceOrbit* bla_reference_ = nullptr; // what bla_ was built from
     std::shared_ptr<const ReferenceOrbit> reference_;
     DrawMode last_mode_ = DrawMode::float32;
+    bool last_empty_ = false;
     std::vector<std::filesystem::path> shader_files_;
     std::string assemble_error_;
     std::unique_ptr<FunctionRenderer> function_;
