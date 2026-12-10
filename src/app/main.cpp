@@ -46,6 +46,7 @@
 
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <cmath>
 #include <cstdint>
 #include <fstream>
@@ -113,12 +114,16 @@ struct App {
     // Adaptive resolution: the fractal is drawn at `scale` times the window's pixels per axis.
     struct Resolution {
         double scale = 1.0;
-        double moving = 1.0; // what keeps a moving view near k_moving_frame_seconds
-        int settle = 0;      // frames to wait before the next change shows in the frame time
-        bool drew = false;   // whether the last frame drew the fractal (or only showed it)
-        ViewState drawn;     // what it drew: the view rests while this stays the same
-        int still = 0;       // frames since `drawn` last changed
+        double moving = 1.0;  // what keeps a moving view near k_moving_frame_seconds
+        int settle = 0;       // frames to wait before the next change shows in the frame time
+        bool drew = false;    // whether the last frame drew the fractal (or only showed it)
+        ViewState drawn;      // what it drew: the view rests while this stays the same
+        int still = 0;        // frames since `drawn` last changed
+        double changed = 0.0; // now_seconds() when `drawn` last changed
     } resolution;
+    // MJ_FRAME_LOG (web: ?frame_log=1) logs every frame: when it ended, the seconds since the
+    // view last changed, the frame time, the resolution and the samples.
+    bool frame_log = false;
     std::string logged_shader_error;
     std::string gpu;       // GL_RENDERER, or on the web the name WebGL hides behind it
     std::string message;   // last screenshot / dropped file
@@ -586,6 +591,11 @@ SDL_AppResult SDL_AppInit(void** appstate, int argc, char** argv) {
     watch_files(*app);
     if (!open_path_file.empty()) open_path(*app, open_path_file);
     app->last_frame_ns = SDL_GetTicksNS();
+#ifdef __EMSCRIPTEN__
+    app->frame_log = !web::query_parameter("frame_log").empty();
+#else
+    app->frame_log = SDL_getenv("MJ_FRAME_LOG") != nullptr;
+#endif
     // Phones: the overlay would cover the view; the menu button shows it.
     if (int w = 0, h = 0; SDL_GetWindowSize(app->window, &w, &h) && w < 700)
         app->overlay_visible = false;
@@ -883,7 +893,9 @@ SDL_AppResult SDL_AppIterate(void* appstate) {
     update_reference(app);
     if (app.screenshot_waiting && !screenshot_needs_reference(app)) screenshot(app);
     update_resolution(app, dt);
-    app.resolution.still = app.state != app.resolution.drawn ? 0 : app.resolution.still + 1;
+    const bool changed = app.state != app.resolution.drawn;
+    if (changed) app.resolution.changed = now_seconds();
+    app.resolution.still = changed ? 0 : app.resolution.still + 1;
     const bool preview = app.state.slice_dim == 3 && app.resolution.still < k_preview_frames;
     app.resolution.drew = app.accumulator->draw(*app.renderer, app.state, width, height,
                                                 app.resolution.scale, preview);
@@ -942,6 +954,14 @@ SDL_AppResult SDL_AppIterate(void* appstate) {
     ImGui::Render();
     ImGui_ImplOpenGL3_RenderDrawData(ImGui::GetDrawData());
     SDL_GL_SwapWindow(app.window);
+    if (app.frame_log) {
+        const double end =
+            std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch())
+                .count();
+        SDL_Log("frame %.4f idle %.3f dt %.1f scale %.3f samples %d drew %d changed %d", end,
+                now_seconds() - app.resolution.changed, 1000.0 * dt, app.resolution.scale,
+                app.accumulator->samples(), app.resolution.drew ? 1 : 0, changed ? 1 : 0);
+    }
     return SDL_APP_CONTINUE;
 }
 
