@@ -9,6 +9,10 @@
 //   4. Colours from Jan's palette, then millimetres in print orientation.
 // Print coordinates: X = slice x (screen right), Y = slice z (into the screen), Z = slice y
 // (screen up), so the print stands upright as the 3D view shows it, without mirroring.
+//
+// The pipeline is a stage (mesh/resumable.hpp): the viewer resumes it a few milliseconds per
+// frame and shows the budget's stage and progress; mjmesh and the plain mesh_slice() run the
+// same code straight through.
 
 #include "core/state.hpp"
 #include "mesh/mesh.hpp"
@@ -17,9 +21,7 @@
 
 #include <array>
 #include <cstdint>
-#include <functional>
 #include <optional>
-#include <string_view>
 
 namespace mj {
 
@@ -59,8 +61,11 @@ struct SliceMeshStats {
 VoxelBox slice_voxel_box(const ViewState& state, const SliceMeshOptions& options);
 
 Result<Mesh> mesh_slice(const ViewState& state, const SliceMeshOptions& options, VoxelField& field,
-                        SliceMeshStats& stats,
-                        const std::function<void(std::string_view)>& progress = {});
+                        SliceMeshStats& stats);
+// `field` and `stats` must outlive the task. The stage times are wall-clock time, pauses
+// included.
+Task<Result<Mesh>> mesh_slice(ViewState state, SliceMeshOptions options, VoxelField& field,
+                              SliceMeshStats& stats, Budget& budget);
 
 // Jan's "Classic" surface colour (raymarch3d.frag) at world point p, without depth fading.
 std::array<std::uint8_t, 3> surface_color(const Vec4& p, double detail_scale);

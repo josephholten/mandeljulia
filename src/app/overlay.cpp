@@ -481,12 +481,19 @@ void section_mesh(const OverlayInfo& info, OverlayRequests& requests) {
     constexpr std::string_view formats[] = {"STL", "PLY (colours)"};
     ImGui::SetNextItemWidth(130.0f);
     combo("##format", o.format, formats);
-    ImGui::BeginDisabled(info.mesh_busy);
-    if (ImGui::Button(o.format == MeshFormat::stl ? "export STL" : "export PLY"))
+    if (info.mesh_busy) {
+        // The export runs a few milliseconds per frame; the view goes on meanwhile.
+        if (ImGui::Button("cancel")) requests.cancel_mesh = true;
+        ImGui::SameLine();
+        const std::string label =
+            mj::format("{} {:.0f}%", info.mesh_stage, 100.0 * info.mesh_progress);
+        ImGui::ProgressBar(static_cast<float>(info.mesh_progress), ImVec2(-FLT_MIN, 0.0f),
+                           label.c_str());
+    } else if (ImGui::Button(o.format == MeshFormat::stl ? "export STL" : "export PLY")) {
         requests.export_mesh = o;
-    ImGui::EndDisabled();
-    if (!info.mesh_status.empty())
-        colored(info.mesh_failed ? k_red : info.mesh_busy ? k_yellow : k_dim, info.mesh_status);
+    }
+    if (!info.mesh_busy && !info.mesh_status.empty())
+        colored(info.mesh_failed ? k_red : k_dim, info.mesh_status);
 }
 
 // Native: the keys' actions; web: a link with the state, and downloads.

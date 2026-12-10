@@ -127,7 +127,8 @@ download the state, download a PNG).
   that differ from the defaults are highlighted; a right click resets one or copies it as a
   console command.
 - *console*: `set KEY VALUE` or `set KEY=VALUE` (the syntax of `mjrender --set`), `get [KEY]`,
-  `reset KEY`, `save`, `png`, `mesh [N] [stl|ply]`, `help`; Tab completes keys, Up/Down walk
+  `reset KEY`, `save`, `png`, `mesh [N] [stl|ply] [Nms]`, `mesh cancel`, `help`; Tab
+  completes keys, Up/Down walk
   the history. Below the commands is the log of errors, warnings and messages; the tab
   counts new problems.
 - *help*: the keys, the fields that differ from the defaults, credits and licences.
@@ -216,7 +217,10 @@ Every run reports whether the mesh is watertight, manifold and oriented, and its
 The viewer does the same from the overlay (*quick*, *export mesh*, or the console's `mesh`),
 with mjmesh's defaults and a choice of resolution, thickening, cavity filling and format. The
 file goes next to the state file, or on the web is downloaded (192³ by default there, up to
-1024³; jan_default takes 0.5 s at 256³ in Chrome on a laptop's integrated GPU).
+1024³). The view keeps moving while it runs: the export works a few milliseconds per frame,
+and the overlay shows its stage and progress with a button to cancel. jan_default takes
+0.9 s at 256³ and 43 s at 1024³ in Chrome on a laptop's integrated GPU, at 60 frames per
+second throughout.
 
 ### Benchmarks
 

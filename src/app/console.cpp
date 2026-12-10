@@ -115,8 +115,10 @@ void help() {
              "get [KEY]                      a field or object; alone: all non-default fields",
              "reset KEY, reset all           back to the default",
              "save, png                      as the buttons: save (web: link) and screenshot",
-             "mesh [N] [stl|ply]             export the 3D slice as a mesh at N^3 voxels;",
-             "                               the defaults are those of quick, export mesh",
+             "mesh [N] [stl|ply] [Nms]       export the 3D slice as a mesh at N^3 voxels,",
+             "                               working at least N ms per frame; the",
+             "                               defaults are those of quick, export mesh",
+             "mesh cancel                    stop a running export",
              "clear, help",
              "Tab completes keys, Up/Down walk the history.",
          })
@@ -181,24 +183,31 @@ bool reset(ViewState& state, std::string_view key) {
     return true;
 }
 
-// mesh [N] [stl|ply]
+// mesh [N] [stl|ply] [Nms], mesh cancel
 void mesh(std::string_view arguments, MeshExportOptions options, OverlayRequests& requests) {
+    if (arguments == "cancel") {
+        requests.cancel_mesh = true;
+        return;
+    }
     while (!arguments.empty()) {
         const size_t space = arguments.find_first_of(" \t");
         const std::string_view word = arguments.substr(0, space);
         arguments = space == std::string_view::npos ? std::string_view()
                                                     : trim(arguments.substr(space + 1));
-        int resolution = 0;
-        const auto [end, ec] = std::from_chars(word.data(), word.data() + word.size(), resolution);
-        if (ec == std::errc{} && end == word.data() + word.size() && resolution >= 8 &&
-            resolution <= k_max_mesh_resolution)
-            options.mesh.resolution = resolution;
+        int number = 0;
+        const auto [end, ec] = std::from_chars(word.data(), word.data() + word.size(), number);
+        const std::string_view unit(end, static_cast<size_t>(word.data() + word.size() - end));
+        if (ec == std::errc{} && unit.empty() && number >= 8 && number <= k_max_mesh_resolution)
+            options.mesh.resolution = number;
+        else if (ec == std::errc{} && unit == "ms" && number >= 1 && number <= 1000)
+            options.slice_ms = number;
         else if (word == "stl" || word == "ply")
             options.format = word == "stl" ? MeshFormat::stl : MeshFormat::ply;
         else
             return add_line(Kind::error,
-                            mj::format("mesh: expected a resolution (8 to {}), stl or ply",
-                                        k_max_mesh_resolution));
+                            mj::format("mesh: expected a resolution (8 to {}), stl, ply, a time "
+                                       "per frame such as 8ms, or cancel",
+                                       k_max_mesh_resolution));
     }
     requests.export_mesh = options;
 }

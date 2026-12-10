@@ -868,11 +868,14 @@ SDL_AppResult SDL_AppIterate(void* appstate) {
         info.mesh_status = app.mesh_export.status();
         info.mesh_busy = app.mesh_export.busy();
         info.mesh_failed = app.mesh_export.failed();
+        info.mesh_progress = app.mesh_export.progress();
+        info.mesh_stage = app.mesh_export.stage();
         draw_overlay(app.state, info, requests);
     }
     draw_view_buttons(app.overlay_visible, app.pad);
     if (requests.action == OverlayAction::save) save_state(app);
     if (requests.action == OverlayAction::screenshot) screenshot(app);
+    if (requests.cancel_mesh) app.mesh_export.cancel();
     if (requests.export_mesh)
         app.mesh_export.start(app.state, *requests.export_mesh, dated_file(app, ".stl"));
     for (const SDL_KeyboardEvent& key : requests.keys) handle_key(app, key);
@@ -890,7 +893,8 @@ void SDL_AppQuit(void* appstate, SDL_AppResult) {
         ImGui_ImplOpenGL3_Shutdown();
         ImGui_ImplSDL3_Shutdown();
         ImGui::DestroyContext();
-        app->accumulator.reset(); // GL objects die while the context is alive
+        app->mesh_export.shutdown(); // GL objects die while the context is alive
+        app->accumulator.reset();
         app->renderer.reset();
         SDL_GL_DestroyContext(app->gl);
     }

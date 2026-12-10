@@ -85,11 +85,13 @@ std::array<std::uint8_t, 3> surface_color(const Vec4& p, double detail_scale) {
 }
 
 Result<Mesh> mesh_slice(const ViewState& state, const SliceMeshOptions& options, VoxelField& field,
-                        SliceMeshStats& stats,
-                        const std::function<void(std::string_view)>& progress) {
-    const auto say = [&](std::string_view message) {
-        if (progress) progress(message);
-    };
+                        SliceMeshStats& stats) {
+    Budget unlimited;
+    return run(mesh_slice(state, options, field, stats, unlimited), unlimited);
+}
+
+Task<Result<Mesh>> mesh_slice(ViewState state, SliceMeshOptions options, VoxelField& field,
+                              SliceMeshStats& stats, Budget& budget) {
     const VoxelBox box = slice_voxel_box(state, options);
     const int nx = box.n[0], ny = box.n[1], nz = box.n[2];
     const double h = box.h;
@@ -115,12 +117,13 @@ Result<Mesh> mesh_slice(const ViewState& state, const SliceMeshOptions& options,
     grid.max_iterations = state.max_iterations;
     grid.bailout = std::max(options.bailout, state.raymarch.bailout);
 
-    // 1. Field -> bits.
-    say("field");
+    // 1. Field -> bits. The stages' shares of the progress bar are rough shares of the time.
+    budget.stage("field", 0.0, 0.35);
     auto start = Clock::now();
     BitGrid solid(nx, ny, nz);
-    auto thresholded =
-        field.classify(grid, epsilon, [&](int k, std::span<const std::uint8_t> bytes) {
+    auto thresholded = co_await field.classify(
+        grid, epsilon,
+        [&](int k, std::span<const std::uint8_t> bytes) {
             for (int j = 0; j < ny; ++j) {
                 std::uint64_t* row = solid.row(j, k);
                 const std::uint8_t* b = &bytes[static_cast<std::size_t>(j) * nx];
@@ -129,39 +132,42 @@ Result<Mesh> mesh_slice(const ViewState& state, const SliceMeshOptions& options,
                 for (; i < nx; ++i)
                     if (b[i]) row[i >> 6] |= std::uint64_t{1} << (i & 63);
             }
-        });
-    if (!thresholded) return mj::unexpected(thresholded.error());
+        },
+        budget);
+    if (!thresholded) co_return mj::unexpected(thresholded.error());
     stats.field_seconds = seconds_since(start);
-    stats.solid_voxels = solid.count();
+    stats.solid_voxels = co_await count_solid(solid, budget);
 
     // 2. Cleanup on the bits.
     if (options.close_radius > 0) {
-        say("close");
+        budget.stage("close", 0.35, 0.4);
         start = Clock::now();
-        stats.closed_voxels = close_solid(solid, options.close_radius);
+        stats.closed_voxels = co_await close_solid(solid, options.close_radius, budget);
         stats.close_seconds = seconds_since(start);
     }
     if (options.fill_cavities) {
-        say("fill");
+        budget.stage("fill", 0.4, 0.45);
         start = Clock::now();
-        stats.filled_voxels = fill_enclosed(solid);
+        stats.filled_voxels = co_await fill_enclosed(solid, budget);
         stats.fill_seconds = seconds_since(start);
     }
-    say("components");
+    budget.stage("components", 0.45, 0.5);
     start = Clock::now();
     std::int64_t min_component = options.min_component;
-    if (options.min_component_fraction > 0.0)
+    if (options.min_component_fraction > 0.0) {
+        const std::size_t count = co_await count_solid(solid, budget);
         min_component = static_cast<std::int64_t>(
-            std::ceil(options.min_component_fraction * static_cast<double>(solid.count())));
-    stats.components = remove_small_components(solid, min_component);
+            std::ceil(options.min_component_fraction * static_cast<double>(count)));
+    }
+    stats.components = co_await remove_small_components(solid, min_component, budget);
     stats.components_seconds = seconds_since(start);
-    stats.final_voxels = solid.count();
+    stats.final_voxels = co_await count_solid(solid, budget);
     if (stats.final_voxels == 0)
-        return mj::unexpected(Error{"nothing solid in the box (try more iterations, a "
-                                     "different box or --thicken)"});
+        co_return mj::unexpected(Error{"nothing solid in the box (try more iterations, a "
+                                       "different box or --thicken)"});
 
     // 3. Field again, for vertex placement; the bits decide inside and outside.
-    say("surface");
+    budget.stage("surface", 0.5, 0.92);
     start = Clock::now();
     MarchingCubes marching(box, solid);
     std::vector<float> shifted(static_cast<std::size_t>(nx) * ny);
@@ -175,7 +181,7 @@ Result<Mesh> mesh_slice(const ViewState& state, const SliceMeshOptions& options,
             for (const std::uint8_t b : out) needed_voxels += b;
         };
     if (field.float_targets()) {
-        auto surfaced = field.evaluate(
+        auto surfaced = co_await field.evaluate(
             grid,
             [&](int, std::span<const float> values) {
                 const auto t0 = Clock::now();
@@ -185,47 +191,62 @@ Result<Mesh> mesh_slice(const ViewState& state, const SliceMeshOptions& options,
                 marching.add_slab(shifted);
                 marching_seconds += seconds_since(t0);
             },
-            needed);
-        if (!surfaced) return mj::unexpected(surfaced.error());
+            needed, budget);
+        if (!surfaced) co_return mj::unexpected(surfaced.error());
     } else {
         // No float targets (WebGL 2 without EXT_color_buffer_float): from the bits alone,
         // every vertex halfway between voxel centres, a terraced surface.
-        say("surface (no float targets: terraced)");
         const float half = static_cast<float>(0.5 * h);
-        const auto t0 = Clock::now();
         for (int k = 0; k < nz; ++k) {
+            const auto t0 = Clock::now();
             for (int j = 0; j < ny; ++j)
                 for (int i = 0; i < nx; ++i)
                     shifted[static_cast<std::size_t>(j) * nx + i] =
                         solid.get(i, j, k) ? -half : half;
             marching.add_slab(shifted);
+            marching_seconds += seconds_since(t0);
+            budget.progress(double(k + 1) / nz);
+            co_await budget;
         }
-        marching_seconds = seconds_since(t0);
         needed_voxels = 0; // no field evaluated
     }
     auto mesh = marching.finish();
-    if (!mesh) return mj::unexpected(mesh.error());
+    if (!mesh) co_return mj::unexpected(mesh.error());
     stats.surface_seconds = seconds_since(start);
     stats.marching_cubes_seconds = marching_seconds;
     stats.needed_voxels = options.skip_unneeded ? needed_voxels : solid.voxels();
 
     // 4. Colours, millimetres, print orientation. Swapping y and z mirrors, so the triangles
     // turn around to keep facing outwards.
+    constexpr std::size_t chunk = 16384; // vertices or triangles between looks at the budget
     if (options.colors) {
+        budget.stage("colours", 0.92, 0.98);
         mesh->colors.resize(mesh->vertices.size());
         for (std::size_t v = 0; v < mesh->vertices.size(); ++v) {
+            if (v % chunk == 0 && v > 0) {
+                budget.progress(static_cast<double>(v) /
+                                static_cast<double>(mesh->vertices.size()));
+                co_await budget;
+            }
             const auto& p = mesh->vertices[v];
             mesh->colors[v] = surface_color(world_point(state.frame, {p[0], p[1], p[2]}),
                                             state.raymarch.detail_scale);
         }
     }
+    budget.stage("millimetres", 0.98, 1.0);
     const double s = stats.mm_per_unit;
-    for (auto& p : mesh->vertices)
+    for (std::size_t v = 0; v < mesh->vertices.size(); ++v) {
+        if (v % (4 * chunk) == 0 && v > 0) co_await budget;
+        auto& p = mesh->vertices[v];
         p = {static_cast<float>((p[0] - box.min[0]) * s),
              static_cast<float>((p[2] - box.min[2]) * s),
              static_cast<float>((p[1] - box.min[1]) * s)};
-    for (auto& t : mesh->triangles) std::swap(t[1], t[2]);
-    return mesh;
+    }
+    for (std::size_t t = 0; t < mesh->triangles.size(); ++t) {
+        if (t % (4 * chunk) == 0 && t > 0) co_await budget;
+        std::swap(mesh->triangles[t][1], mesh->triangles[t][2]);
+    }
+    co_return std::move(mesh);
 }
 
 } // namespace mj

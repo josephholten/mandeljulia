@@ -4,6 +4,7 @@
 
 #include "core/state.hpp"
 #include "mesh/mesh.hpp"
+#include "mesh/resumable.hpp"
 
 #include <cstddef>
 #include <cstdint>
@@ -17,6 +18,10 @@ Result<void> write_stl(const std::filesystem::path& path, const Mesh& mesh);
 Result<void> write_ply(const std::filesystem::path& path, const Mesh& mesh);
 // By extension: .stl or .ply.
 Result<void> write_mesh(const std::filesystem::path& path, const Mesh& mesh);
+// The writers as stages (mesh/resumable.hpp), pausing every few thousand triangles; `mesh`
+// must outlive the task.
+Task<Result<void>> write_stl(std::filesystem::path path, const Mesh& mesh, Budget& budget);
+Task<Result<void>> write_ply(std::filesystem::path path, const Mesh& mesh, Budget& budget);
 
 // Readers for what the writers produce (tests, tools). STL comes back unwelded: three
 // vertices per triangle.
