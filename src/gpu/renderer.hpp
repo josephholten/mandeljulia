@@ -52,6 +52,10 @@ public:
         // Depth of field: lens samples first..first+count-1 of total; count 0 takes all of
         // lens.samples in this draw (offscreen), the viewer takes one per frame.
         int lens_first = 0, lens_count = 0, lens_total = 0;
+        // Global illumination (lighting.gi) takes the same samples, lighting.gi_samples per
+        // draw offscreen. The viewer sets this: its sample 0, the one shown while the view
+        // moves, gets ambient occlusion instead of a bounce.
+        bool preview_first = false;
     };
     void draw(const ViewState& state, int width, int height, DrawOptions options);
     void draw(const ViewState& state, int width, int height) { draw(state, width, height, {}); }
@@ -132,6 +136,9 @@ public:
         u_chromatic,
         u_unblocked,
         u_ghost_palette,
+        u_lighting,
+        u_sky,
+        u_gi_sample,
         uniform_count
     };
 

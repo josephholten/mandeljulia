@@ -64,7 +64,8 @@ struct ProgramSpec {
 
 // The renderer draws ViewState::slice_dim 2 with the first, or the third when deep (see
 // core/perturbation.hpp), and 3 with the second, or a variant for Jan's materials and floor
-// (optics), his lens, or both (built on first use).
+// (optics), his lens, ghost colouring, the extra lighting, or a combination (built on first
+// use).
 inline constexpr ProgramSpec k_programs[] = {
     {"slice2d", "fullscreen.vert", "slice2d.frag"},
     {"raymarch3d", "fullscreen.vert", "raymarch3d.frag"},
@@ -82,6 +83,22 @@ inline constexpr ProgramSpec k_programs[] = {
      "MJ_LENS 1\n#define MJ_GHOST 1"},
     {"raymarch3d_optics_lens_ghost", "fullscreen.vert", "raymarch3d.frag",
      "MJ_OPTICS 1\n#define MJ_LENS 1\n#define MJ_GHOST 1"},
+    // ... and | lighting 8 (lighting.glsl: ambient occlusion, soft shadows, global illumination):
+    {"raymarch3d_lighting", "fullscreen.vert", "raymarch3d.frag", "MJ_LIGHTING 1"},
+    {"raymarch3d_optics_lighting", "fullscreen.vert", "raymarch3d.frag",
+     "MJ_OPTICS 1\n#define MJ_LIGHTING 1"},
+    {"raymarch3d_lens_lighting", "fullscreen.vert", "raymarch3d.frag",
+     "MJ_LENS 1\n#define MJ_LIGHTING 1"},
+    {"raymarch3d_optics_lens_lighting", "fullscreen.vert", "raymarch3d.frag",
+     "MJ_OPTICS 1\n#define MJ_LENS 1\n#define MJ_LIGHTING 1"},
+    {"raymarch3d_ghost_lighting", "fullscreen.vert", "raymarch3d.frag",
+     "MJ_GHOST 1\n#define MJ_LIGHTING 1"},
+    {"raymarch3d_optics_ghost_lighting", "fullscreen.vert", "raymarch3d.frag",
+     "MJ_OPTICS 1\n#define MJ_GHOST 1\n#define MJ_LIGHTING 1"},
+    {"raymarch3d_lens_ghost_lighting", "fullscreen.vert", "raymarch3d.frag",
+     "MJ_LENS 1\n#define MJ_GHOST 1\n#define MJ_LIGHTING 1"},
+    {"raymarch3d_optics_lens_ghost_lighting", "fullscreen.vert", "raymarch3d.frag",
+     "MJ_OPTICS 1\n#define MJ_LENS 1\n#define MJ_GHOST 1\n#define MJ_LIGHTING 1"},
 };
 
 // Programs of the command-line tools, which build their own; validated like k_programs.

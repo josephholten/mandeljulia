@@ -225,6 +225,25 @@ struct Light {
     bool operator==(const Light&) const = default;
 };
 
+// Lighting beyond Jan's, all off by default (DESIGN.md, "Lighting"): ambient occlusion and
+// soft shadows from the distance estimate, and a progressive diffuse bounce (global
+// illumination) that the viewer accumulates at rest and offscreen renders take `gi_samples`
+// of per pixel.
+struct Lighting {
+    bool ao = false;           // ambient occlusion: darkens the ambient share in crevices
+    double ao_strength = 1.0;  // 0..
+    double ao_radius = 0.12;   // world units along the normal
+    bool soft_shadows = false; // penumbrae from min(k d / t) along the shadow ray
+    double softness = 24.0;    // k: smaller is softer (and darker)
+    bool gi = false;           // a random diffuse bounce per sample, lit by the light and sky
+    int gi_samples = 16;       // bounces per pixel offscreen (the viewer: one per frame)
+    Color sky_color{0.80, 0.88, 1.00};
+    double sky_strength = 1.6; // times the ambient share it replaces
+    double bounce = 1.0;       // strength of the light bounced off the set
+
+    bool operator==(const Lighting&) const = default;
+};
+
 // Arithmetic of the 2D slice. `automatic` uses fp32 while the pixels are well above fp32's
 // resolution and perturbation below (see perturbation.hpp); goldens are rendered with it.
 enum class Precision {
@@ -249,6 +268,7 @@ struct ViewState {
     Divider divider;
     Lens lens;
     Light light;
+    Lighting lighting;
 
     bool operator==(const ViewState&) const = default;
 };

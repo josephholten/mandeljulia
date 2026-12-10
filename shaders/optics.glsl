@@ -198,6 +198,14 @@ vec3 shade_ray(vec4 origin, vec4 direction, vec2 screen) {
         vec3 lit = albedo * (0.18 + 0.82 * diffuse * visibility)
                  / (1.0 + 0.04 * light_distance * light_distance);
         lit += albedo * u_surface_glow;
+#ifdef MJ_LIGHTING
+        if (primary) { // the extra lighting (lighting.glsl), on the primary hit only
+            float attenuation = 1.0 / (1.0 + 0.04 * light_distance * light_distance);
+            lit = albedo * (0.82 * diffuse * visibility * attenuation
+                            + indirect_light(p, lit_normal, direction,
+                                             0.18 * attenuation + u_surface_glow));
+        }
+#endif
         if (primary) {
             g_values = vec4(on_floor ? -1.0 : hit.t, diffuse, visibility, float(hit.steps));
         }

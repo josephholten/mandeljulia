@@ -38,7 +38,8 @@ constexpr const char* k_uniform_names[] = {
     "u_distortion",     "u_aperture",
     "u_focus_distance", "u_lens",
     "u_chromatic",      "u_unblocked",
-    "u_ghost_palette",
+    "u_ghost_palette",  "u_lighting",
+    "u_sky",            "u_gi_sample",
 };
 static_assert(std::size(k_uniform_names) == Renderer::uniform_count);
 
@@ -74,16 +75,28 @@ bool needs_lens(const ViewState& state) {
             l.chromatic_aberration > 0.0);
 }
 
+// Ambient occlusion, soft shadows and global illumination need a lighting program.
+bool needs_lighting(const ViewState& state) {
+    const Lighting& l = state.lighting;
+    return state.slice_dim == 3 && (l.ao || l.soft_shadows || l.gi);
+}
+
 // The 3D program for `state`: k_programs index.
 int raymarch_program(const ViewState& state) {
     const int variant = (needs_optics(state) ? 1 : 0) | (needs_lens(state) ? 2 : 0) |
-                        (state.surface.color_mode == ColorMode::ghost ? 4 : 0);
+                        (state.surface.color_mode == ColorMode::ghost ? 4 : 0) |
+                        (needs_lighting(state) ? 8 : 0);
     return variant == 0 ? 1 : 3 + variant;
 }
 
 // Rays per pixel at most in one pass, relative to the plain 3D view.
 double rays_per_pixel(const ViewState& state) {
-    return needs_optics(state) ? 2.0 + state.material.bounces : 1.0;
+    const Lighting& l = state.lighting;
+    const double lighting =
+        needs_lighting(state)
+            ? (l.ao || l.gi ? 0.5 : 0.0) + (l.soft_shadows ? 1.0 : 0.0) + (l.gi ? 2.0 : 0.0)
+            : 0.0;
+    return (needs_optics(state) ? 2.0 + state.material.bounces : 1.0) + lighting;
 }
 
 float to_float(double x) {
@@ -346,6 +359,14 @@ void Renderer::draw(const ViewState& state, int width, int height, DrawOptions o
                     to_float(fl.reflection), fl.shadows ? 1.0f : 0.0f);
         glUniform3f(loc[u_floor_color], to_float(fl.color[0]), to_float(fl.color[1]),
                     to_float(fl.color[2]));
+        const Lighting& li = state.lighting;
+        // Ambient occlusion also stands in for global illumination in the viewer's preview.
+        glUniform4f(loc[u_lighting], li.ao || li.gi ? to_float(li.ao_strength) : 0.0f,
+                    to_float(li.ao_radius), li.soft_shadows ? to_float(li.softness) : 0.0f,
+                    to_float(li.bounce));
+        glUniform3f(loc[u_sky], to_float(li.sky_strength * li.sky_color[0]),
+                    to_float(li.sky_strength * li.sky_color[1]),
+                    to_float(li.sky_strength * li.sky_color[2]));
     } else {
         glUniform1f(loc[u_bailout2], to_float(state.bailout * state.bailout));
     }
@@ -399,7 +420,12 @@ void Renderer::draw(const ViewState& state, int width, int height, DrawOptions o
     const bool lens_program = index >= 4 && ((index - 3) & 2) != 0;
     const bool single = output_ == RenderOutput::values || !lens_program;
     const int passes = shift > 0.0 && !single ? 3 : 1;
-    const int samples = single ? 1 : lens_samples;
+    // Global illumination: one bounce per pixel and sample, taking the lens samples' passes.
+    const bool gi = state.lighting.gi && index >= 4 && ((index - 3) & 8) != 0;
+    const int gi_samples = !gi || output_ == RenderOutput::values ? 1
+                           : options.lens_count > 0               ? options.lens_count
+                                                                  : state.lighting.gi_samples;
+    const int samples = std::max(single ? 1 : lens_samples, gi_samples);
     const int total = options.lens_total > 0 ? options.lens_total : samples;
     if (samples > 1) {
         glEnable(GL_BLEND);
@@ -407,6 +433,9 @@ void Renderer::draw(const ViewState& state, int width, int height, DrawOptions o
     }
     for (int i = 0; i < samples; ++i) {
         glUniform2i(loc[u_lens], options.lens_first + i, total);
+        // Sample index for the bounce: -1 none, 0 ambient occlusion instead (the preview).
+        glUniform2i(loc[u_gi_sample],
+                    !gi ? -1 : options.lens_first + i + (options.preview_first ? 0 : 1), total);
         if (samples > 1) glBlendColor(0.0f, 0.0f, 0.0f, 1.0f / static_cast<float>(i + 1));
         for (int pass = 0; pass < passes; ++pass) {
             glUniform1f(loc[u_chromatic], static_cast<float>((1 - pass) * shift));

@@ -144,6 +144,19 @@ template <class V, same_or_const<Light> Self> void describe(V& v, Self& light) {
     v.number("radius", light.radius, {0.0, 1e3});
 }
 
+template <class V, same_or_const<Lighting> Self> void describe(V& v, Self& l) {
+    v.boolean("ao", l.ao);
+    v.number("ao_strength", l.ao_strength, {0.0, 10.0});
+    v.number("ao_radius", l.ao_radius, {1e-4, 10.0});
+    v.boolean("soft_shadows", l.soft_shadows);
+    v.number("softness", l.softness, {0.1, 1e3});
+    v.boolean("gi", l.gi);
+    v.integer("gi_samples", l.gi_samples, 1, 1024);
+    v.color("sky_color", l.sky_color);
+    v.number("sky_strength", l.sky_strength, {0.0, 100.0});
+    v.number("bounce", l.bounce, {0.0, 10.0});
+}
+
 template <class V, same_or_const<ViewState> Self> void describe(V& v, Self& state) {
     v.enumeration("formula", state.formula, k_formula_names);
     v.integer("slice", state.slice_dim, 2, 3);
@@ -160,6 +173,7 @@ template <class V, same_or_const<ViewState> Self> void describe(V& v, Self& stat
     v.object("divider", state.divider);
     v.object("lens", state.lens);
     v.object("light", state.light);
+    v.object("lighting", state.lighting);
 }
 
 } // namespace mj

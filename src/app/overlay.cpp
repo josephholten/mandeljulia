@@ -119,6 +119,12 @@ bool edit_look(ViewState& state) {
         edited |= combo("##floor mode", state.floor.mode, k_floor_mode_names);
         ImGui::PopItemWidth();
     }
+    // Lighting beyond Jan's (lighting.glsl); the parameters are in the state.
+    edited |= ImGui::Checkbox("AO", &state.lighting.ao);
+    ImGui::SameLine();
+    edited |= ImGui::Checkbox("soft shadows", &state.lighting.soft_shadows);
+    ImGui::SameLine();
+    edited |= ImGui::Checkbox("GI", &state.lighting.gi);
     return edited;
 }
 
