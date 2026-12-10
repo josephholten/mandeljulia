@@ -108,7 +108,8 @@ target_include_directories(mj_stb SYSTEM INTERFACE ${MJ_STB_INCLUDE_DIR})
 mj_report(stb)
 
 if(MJ_BUILD_TESTS)
-    mj_find_or_fetch(doctest FIND 2.4 CONFIG
+    # 2.4.9: CHECK(x) on a move-only x copies it before that (Ubuntu 22.04 has 2.4.8).
+    mj_find_or_fetch(doctest FIND 2.4.9 CONFIG
         URL https://github.com/doctest/doctest/archive/refs/tags/v2.5.3.tar.gz
         URL_HASH SHA256=174ebc4e769928959614789c5b4e9c3d0a0f81a62bb608756b127bfebfb21331
     )
