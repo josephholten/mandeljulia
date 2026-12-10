@@ -34,7 +34,7 @@ Result<Image> read_png(const std::filesystem::path& path);
 Result<std::string> read_png_state(const std::filesystem::path& path);
 
 // The text of a built-in example state by name: "deep_spiral", "tour/seahorse"
-// (core/embedded.hpp), also as its path in the source tree, "states/deep_spiral.json".
+// (core/embedded.hpp).
 std::optional<std::string_view> example_json(std::string_view name);
 Result<ViewState> load_example(std::string_view name);
 // What a tool's input names: the state a PNG carries, a state file, or, where no such file

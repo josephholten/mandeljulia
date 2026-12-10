@@ -48,13 +48,13 @@ TEST_CASE("downsampling averages in linear light") {
     CHECK(downsample(square, 1).rgba == square.rgba);
 }
 
-TEST_CASE("every built-in example state loads, by name and by its path in the source tree") {
+TEST_CASE("every built-in example state loads by name") {
     CHECK(embedded_states().size() >= 40);
     for (const EmbeddedFile& example : embedded_states()) {
         CAPTURE(example.name);
         CHECK(load_example(example.name).has_value());
     }
-    CHECK(example_json("states/deep_spiral.json") == example_json("deep_spiral"));
-    CHECK(example_json("docs/tour/seahorse.json") == example_json("tour/seahorse"));
+    CHECK(example_json("deep_spiral"));
+    CHECK_FALSE(example_json("states/deep_spiral.json")); // a path is a file, not a name
     CHECK_FALSE(example_json("no_such_example"));
 }

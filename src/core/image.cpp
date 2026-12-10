@@ -209,9 +209,6 @@ Result<std::string> read_png_state(const std::filesystem::path& path) {
 }
 
 std::optional<std::string_view> example_json(std::string_view name) {
-    if (name.ends_with(".json")) name.remove_suffix(5);
-    if (name.starts_with("states/")) name.remove_prefix(7);
-    if (name.starts_with("docs/")) name.remove_prefix(5);
     for (const EmbeddedFile& example : embedded_states())
         if (example.name == name) return example.data;
     return std::nullopt;
