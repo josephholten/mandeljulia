@@ -104,7 +104,8 @@ mouse binding can be changed in the overlay's *settings* tab or in `settings.jso
 | Shift+wheel / Alt+wheel | rotate smoothly into the fourth axis: plane 13 (Jan's wheel) / plane 03 |
 | M (3D) | mouse look: the mouse turns the view about the eye, without a button; M or Esc leaves |
 | L (held, 3D) | carry the light 1.5 in front of the eye (Jan's right-button light) |
-| F (3D) | depth of field, focused on what the centre of the view shows (the overlay's *auto* by the focus slider) |
+| F (3D) | depth of field, focused on what the autofocus point shows, the centre unless picked (the overlay's *auto* by the focus slider) |
+| Shift+F (3D) | autofocus lock (`lens.autofocus`, Jan's autofocus): the focus follows the view (the overlay's *lock*; *pick point*, then a click, moves the point) |
 | \` (backtick), Tab or Enter, or the *menu* button | overlay (the backtick also while typing in it) |
 | click or tap (2D) | pick the point for the overlay's *Julia at tap* |
 | touch: one finger / two fingers | as the left mouse button / pinch to zoom and pan |
@@ -146,7 +147,8 @@ copy a link and download the state, download a PNG), and the examples menu.
   that differ from the defaults are highlighted; a right click resets one or copies it as a
   console command.
 - *console*: `set KEY VALUE` or `set KEY=VALUE` (the syntax of `mjrender --set`), `get [KEY]`,
-  `reset KEY`, `save`, `png`, `focus` (as F), `mesh [N] [stl|ply] [Nms]`, `mesh cancel`,
+  `reset KEY`, `save`, `png`, `focus` (as F), `focus lock` (as Shift+F),
+  `mesh [N] [stl|ply] [Nms]`, `mesh cancel`,
   `help`; Tab completes keys, Up/Down walk the history. Below the commands is the log of errors, warnings and messages; the tab
   counts new problems.
 - *settings*: key and mouse bindings, presets, mouse sensitivity; see [Settings](#settings).

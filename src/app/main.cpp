@@ -157,6 +157,15 @@ struct App {
     bool pinched = false;         // since the first finger went down
     float mouse_travel = -1.0f;   // since the left button went down on the view; -1: up
     std::optional<Point4> picked; // the last click or tap on a 2D view, for "Julia at tap"
+    // The overlay's "pick point": the next click or tap on the view sets lens.focus_point,
+    // and the view does not move until that button is up.
+    bool picking_focus = false;
+    bool focus_click = false;
+    // The autofocus lock last ran on this view, at this size (follow_focus).
+    struct Focused {
+        ViewState view;
+        int width = 0, height = 0;
+    } focused;
     Uint64 last_frame_ns = 0;
     double frame_ms = 0.0;
     // Adaptive resolution: the fractal is drawn at `scale` times the window's pixels per axis.
@@ -419,21 +428,52 @@ void screenshot(App& app) {
 #endif
 }
 
-// F: depth of field, focused on what the centre of a 3D view shows (core/formulas.hpp).
+// F: depth of field, focused on what the autofocus point (lens.focus_point, the centre unless
+// picked) of a 3D view shows (core/formulas.hpp).
 void autofocus(App& app) {
     if (app.state.slice_dim != 3 || app.state.formula != Formula::complex_pair) return;
     ViewState view = app.state;
     place_section(view); // as it will be drawn
     int width = 0, height = 0;
     SDL_GetWindowSizeInPixels(app.window, &width, &height);
-    const auto focus = centre_focus_distance(view, height);
+    const auto focus = focus_distance_at(view, width, height, view.lens.focus_point);
     if (!focus) {
-        app.message = "focus: nothing at the centre of the view";
+        app.message = "focus: nothing at the autofocus point";
         return;
     }
     app.state.lens.depth_of_field = true;
     app.state.lens.focus_distance = *focus;
     app.message = mj::format("focus {:.4g}", *focus);
+}
+
+// Shift+F: the autofocus lock on (with depth of field) or off.
+void lock_focus(App& app) {
+    Lens& lens = app.state.lens;
+    lens.autofocus = !lens.autofocus;
+    lens.depth_of_field |= lens.autofocus;
+    app.message = lens.autofocus ? "autofocus locked" : "autofocus unlocked";
+}
+
+// The autofocus lock, before drawing: the CPU march runs again only when the view or the
+// window's size changed since it last ran, so a resting view keeps its samples (a new focus
+// distance restarts them).
+void follow_focus(App& app, int width, int height) {
+    if (!app.state.lens.autofocus) return;
+    auto& f = app.focused;
+    if (width == f.width && height == f.height && app.state == f.view) return;
+    apply_autofocus(app.state, width, height);
+    f = {app.state, width, height};
+}
+
+// The click after the overlay's "pick point": the autofocus point under it, in window points.
+void pick_focus_point(App& app, float x, float y) {
+    int w = 1, h = 1;
+    SDL_GetWindowSize(app.window, &w, &h);
+    app.state.lens.focus_point = {std::clamp(static_cast<double>(x) / w, 0.0, 1.0),
+                                  std::clamp(1.0 - static_cast<double>(y) / h, 0.0, 1.0)};
+    app.picking_focus = false;
+    app.message = mj::format("autofocus point {:.2f}, {:.2f}", app.state.lens.focus_point.x,
+                             app.state.lens.focus_point.y);
 }
 
 // A view without a file of its own (a PNG's state, a built-in example): the watched state
@@ -577,6 +617,7 @@ void run_actions(App& app, const ActionSet& fired) {
     if (has(fired, Action::open)) open_file(app);
     if (has(fired, Action::keyframe)) append_key(app);
     if (has(fired, Action::autofocus)) autofocus(app);
+    if (has(fired, Action::autofocus_lock)) lock_focus(app);
     if (has(fired, Action::mouse_look)) set_mouse_look(app, !app.mouse_look);
 #ifdef MJ_HOT_RELOAD
     if (has(fired, Action::reload_code)) hot_host->reload_requested = true;
@@ -926,6 +967,7 @@ void handle_finger(App& app, const SDL_TouchFingerEvent& finger) {
     const auto found = std::ranges::find(fingers, finger.fingerID, &App::Finger::id);
     if (finger.type == SDL_EVENT_FINGER_DOWN) {
         if (found == fingers.end() && !ui_contains(x, y)) {
+            if (app.picking_focus) return pick_focus_point(app, x, y); // not a drag
             if (fingers.empty()) app.pinched = false;
             fingers.push_back({finger.fingerID, x, y});
             app.pinched |= fingers.size() > 1;
@@ -1021,6 +1063,12 @@ SDL_AppResult SDL_AppEvent(void* appstate, SDL_Event* event) {
         // Touches come as fingers (above) and also as a mouse, for the overlay only.
         const SDL_MouseButtonEvent& b = event->button;
         if (io.WantCaptureMouse || b.which == SDL_TOUCH_MOUSEID) break;
+        // The click after "pick point" only picks: no bindings, no drag until it is up.
+        if (app.picking_focus && b.button == SDL_BUTTON_LEFT) {
+            pick_focus_point(app, b.x, b.y);
+            app.focus_click = true;
+            break;
+        }
         app.press_x = b.x;
         app.press_y = b.y;
         const auto manipulator =
@@ -1037,12 +1085,13 @@ SDL_AppResult SDL_AppEvent(void* appstate, SDL_Event* event) {
         if (event->button.button == SDL_BUTTON_LEFT && app.mouse_travel >= 0.0f &&
             app.mouse_travel < k_tap_travel)
             pick(app, event->button.x, event->button.y);
+        if (event->button.button == SDL_BUTTON_LEFT) app.focus_click = false;
         app.mouse_travel = -1.0f;
         break;
     case SDL_EVENT_MOUSE_MOTION: {
         const SDL_MouseMotionEvent& m = event->motion;
         if (app.mouse_travel >= 0.0f) app.mouse_travel += std::hypot(m.xrel, m.yrel);
-        if (m.which == SDL_TOUCH_MOUSEID) break;
+        if (m.which == SDL_TOUCH_MOUSEID || app.focus_click) break;
         if (app.mouse_look) {
             // Jan's look: yaw by -dx, pitch by dy, 0.003 radians per point.
             if (app.playback && app.playback->running) break;
@@ -1266,6 +1315,7 @@ SDL_AppResult SDL_AppIterate(void* appstate) {
     place_section(app.state); // the divider follows the camera
     int width = 0, height = 0;
     SDL_GetWindowSizeInPixels(app.window, &width, &height);
+    follow_focus(app, width, height);
     update_reference(app);
     if (app.screenshot_waiting && !screenshot_needs_reference(app)) screenshot(app);
     update_resolution(app, dt);
@@ -1315,6 +1365,7 @@ SDL_AppResult SDL_AppIterate(void* appstate) {
         info.move_speed = app.controls.move_speed;
         precision_status(app, info);
         info.picked = app.picked;
+        info.picking_focus = app.picking_focus;
         info.mesh_status = app.mesh_export.status();
         info.mesh_busy = app.mesh_export.busy();
         info.mesh_failed = app.mesh_export.failed();
@@ -1328,6 +1379,10 @@ SDL_AppResult SDL_AppIterate(void* appstate) {
     if (requests.action == OverlayAction::save) save_state(app);
     if (requests.action == OverlayAction::screenshot) screenshot(app);
     if (requests.action == OverlayAction::focus) autofocus(app);
+    if (requests.action == OverlayAction::pick_focus) {
+        app.picking_focus = !app.picking_focus;
+        set_mouse_look(app, false); // the click needs the pointer
+    }
     if (requests.cancel_mesh) app.mesh_export.cancel();
     if (requests.export_mesh)
         app.mesh_export.start(app.state, *requests.export_mesh, dated_file(app, ".stl"));

@@ -276,6 +276,14 @@ enum class Projection {
     morph
 };
 
+// A point of the image: x from its left edge (0) to its right (1), y from the bottom (0) to
+// the top (1) (Jan's normalised OpenGL UV).
+struct ScreenPoint {
+    double x = 0.5, y = 0.5;
+
+    bool operator==(const ScreenPoint&) const = default;
+};
+
 struct Lens {
     Projection projection = Projection::perspective;
     double morph = 0.0;      // morph: 0 perspective, 1 parallel, 2 reverse
@@ -286,6 +294,10 @@ struct Lens {
     int samples = 4;                   // lens samples per pixel (offscreen renders)
     double chromatic_aberration = 0.0; // red/blue shift, a fraction of the image height
                                        // (Jan: 0..0.006)
+    // Jan's autofocus, locked on: with depth of field, focus_distance follows what
+    // focus_point shows as the view changes (apply_autofocus, core/formulas.hpp).
+    bool autofocus = false;
+    ScreenPoint focus_point;
 
     bool operator==(const Lens&) const = default;
 };
