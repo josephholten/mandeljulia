@@ -9,7 +9,8 @@
 //                                  field that differs from the defaults
 //   reset KEY, reset all           back to the default
 //   save, png                      the overlay's two buttons
-//   mesh [N] [stl|ply]             the quick tab's mesh export, at N^3 voxels
+//   mesh [N] [stl|ply] [Nms]       the quick tab's mesh export, at N^3 voxels
+//   mesh cancel
 //   clear, help
 
 #include "app/overlay.hpp"

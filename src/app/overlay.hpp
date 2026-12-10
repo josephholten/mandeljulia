@@ -44,6 +44,8 @@ struct OverlayInfo {
     std::optional<Point4> picked; // the last click or tap on a 2D view
     std::string mesh_status;      // the mesh export's line
     bool mesh_busy = false, mesh_failed = false;
+    double mesh_progress = 0.0; // while busy: 0 to 1, in mesh_stage
+    std::string mesh_stage;
 };
 
 // What a button asked for (the web build has no keys for these: browsers keep F12).
@@ -53,6 +55,7 @@ struct OverlayRequests {
     OverlayAction action = OverlayAction::none;
     std::vector<SDL_KeyboardEvent> keys; // buttons standing in for keys (rotations, views)
     std::optional<MeshExportOptions> export_mesh;
+    bool cancel_mesh = false;
 };
 
 // Returns true if the user edited `state`.

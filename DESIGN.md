@@ -880,15 +880,49 @@ Open points:
   "ears" (real c > 1/4 in Jan's view). `--thicken 0` or a tighter `--box` avoids it. A
   better policy, e.g. thickening only where the dust is near the bounded set, is undecided.
 - **In the viewer** (`app/mesh_export`): the overlay runs the same `mesh_slice` in the
-  viewer's GL context, natively and on WebGL 2, one frame after the request so the overlay
-  can say "meshing" first; it blocks the frame loop (0.15 s at 256³ natively in release,
-  0.5 s in Chrome, where marching cubes is single-threaded and the read-back synchronous:
-  WebGL 2 cannot map buffers, so RGBA is read into memory and the red channel kept).
-  Without `EXT_color_buffer_float` the second pass is skipped and every vertex sits halfway
-  between voxel centres (a terraced but still closed surface). The web build has no
-  exceptions, so the resolution stops at 1024³ there (470 MB of the 2 GB heap for
-  jan_default); natively, running out of memory is reported. Slicing the CPU stages
-  across frames would keep the viewer moving at high resolutions; not done.
+  viewer's GL context, natively and on WebGL 2, without stopping the frame loop. The
+  pipeline is a stack of C++20 coroutines (`mesh/resumable.hpp`): a lazy `Task<T>` with
+  symmetric transfer to the awaiting stage, and a `Budget` the stages `co_await` where they
+  may pause; it records the innermost paused frame, which the driver resumes. mjmesh and
+  the synchronous wrappers run the same coroutines with an unlimited budget, which never
+  pauses, so there is one pipeline. The viewer resumes it once per frame until its slice is
+  used up: at least 8 ms on the web and 12 ms natively, more while the view itself takes long
+  to draw (up to half the measured frame time, at most 100 ms), so that on llvmpipe the
+  export does not crawl at 8 ms per 300 ms frame. `mesh N Nms` overrides the minimum.
+  Pause points: each band of 2¹⁸ pixels of a field draw (natively the PBO read-back of a
+  slab stays synchronous; on the web each band is read back on its own, since WebGL 2
+  cannot map buffers, as RGBA with the red channel kept), every 2048 rows of a flood fill's
+  queue (`FloodFill::step`), every z-plane of the dilations and of the fill's final pass,
+  every 16384 vertices coloured, and every 32768 triangles written; marching cubes runs per
+  slab as the field pass delivers it. Around each step the GL
+  state the viewer relies on is saved and restored (framebuffers, program, VAO, texture unit
+  0, pack buffer and alignment, viewport, scissor). Without `EXT_color_buffer_float` the
+  second pass is skipped and every vertex sits halfway between voxel centres (a terraced
+  but still closed surface).
+
+  Cancelling destroys the root task, and with it every stage's frame, its grids and its GL
+  objects, at once; a half-written file is removed. A new request while one runs cancels
+  it and starts afresh rather than queueing: the newest settings win, and nothing stale
+  keeps the GPU busy. Tests run the pipeline with a budget that pauses at every chance and
+  compare the mesh with the straight-through one, check the GL state at every pause, and
+  cancel at several points (`tests/mesh/resumable_test.cpp`, `mesh_gpu_test.cpp`).
+
+  Measured on jan_default (Chrome on the Radeon 780M; natively under Xvfb on llvmpipe, a
+  Debug build):
+
+  | | before: one frame | after: total (working) | frames: median, longest |
+  | --- | --- | --- | --- |
+  | web 256³ | 0.47 s | 0.88 s (0.51 s) | 16.7 ms, 20 ms |
+  | web 1024³ | 22.6 s | 43.2 s (25.8 s) | 16.7 ms, 66 ms |
+  | native 256³ | 0.83 s | 0.95 s (0.80 s) | 22 ms, 43 ms |
+  | native 1024³ | 37.3 s | 43.4 s (37.3 s) | 22 ms, 154 ms |
+
+  The web's working time grows by 14 %, mostly in the field (7.6 s to 20 s): draws of
+  2¹⁸ pixels with a read-back each keep the GPU less busy than draws of 2²⁰. With
+  `mesh 1024 12ms` the same export takes 32 s and the frames stay at 16.7 ms on this laptop;
+  8 ms is the default for slower devices. The web build has no exceptions, so the
+  resolution stops at 1024³ there (470 MB of the 2 GB heap for jan_default); natively,
+  running out of memory is reported.
 - Mesh settings are not state fields; `mesh.*` fields would let a state file carry them.
 - The orbit code is a copy of the one in `raymarch3d.frag`; share it as `shaders/orbit.glsl`.
 - fp32 field, so zoom depth is limited as in the renderer; 32-bit indices; no decimation

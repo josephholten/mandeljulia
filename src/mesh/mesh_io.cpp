@@ -88,18 +88,36 @@ template <class Body> void parallel_chunks(std::size_t n, unsigned threads, Body
 
 } // namespace
 
+// Triangles or vertices written between looks at the budget.
+constexpr std::size_t k_items_per_step = 32768;
+
 Result<void> write_stl(const std::filesystem::path& path, const Mesh& mesh) {
+    Budget unlimited;
+    return run(write_stl(path, mesh, unlimited), unlimited);
+}
+
+Result<void> write_ply(const std::filesystem::path& path, const Mesh& mesh) {
+    Budget unlimited;
+    return run(write_ply(path, mesh, unlimited), unlimited);
+}
+
+Task<Result<void>> write_stl(std::filesystem::path path, const Mesh& mesh, Budget& budget) {
     if (mesh.triangles.size() > std::numeric_limits<std::uint32_t>::max())
-        return mj::unexpected(Error{"too many triangles for STL"});
+        co_return mj::unexpected(Error{"too many triangles for STL"});
     std::ofstream out(path, std::ios::binary);
-    if (!out) return write_failed(path);
+    if (!out) co_return write_failed(path);
     std::vector<char> buffer;
     // The header must not start with "solid", or readers may take the file for ASCII STL.
     char header[80] = {};
     std::snprintf(header, sizeof header, "mjmesh binary STL, millimetres");
     buffer.insert(buffer.end(), header, header + sizeof header);
     put(buffer, static_cast<std::uint32_t>(mesh.triangles.size()));
-    for (const auto& t : mesh.triangles) {
+    for (std::size_t i = 0; i < mesh.triangles.size(); ++i) {
+        if (i % k_items_per_step == 0 && i > 0) {
+            budget.progress(static_cast<double>(i) / static_cast<double>(mesh.triangles.size()));
+            co_await budget;
+        }
+        const auto& t = mesh.triangles[i];
         const auto& a = mesh.vertices[t[0]];
         const auto& b = mesh.vertices[t[1]];
         const auto& c = mesh.vertices[t[2]];
@@ -108,37 +126,46 @@ Result<void> write_stl(const std::filesystem::path& path, const Mesh& mesh) {
         put(buffer, b);
         put(buffer, c);
         put(buffer, std::uint16_t{0});
-        if (!flush(out, buffer, false)) return write_failed(path);
+        if (!flush(out, buffer, false)) co_return write_failed(path);
     }
-    if (!flush(out, buffer, true)) return write_failed(path);
-    return {};
+    if (!flush(out, buffer, true)) co_return write_failed(path);
+    co_return Result<void>{};
 }
 
-Result<void> write_ply(const std::filesystem::path& path, const Mesh& mesh) {
+Task<Result<void>> write_ply(std::filesystem::path path, const Mesh& mesh, Budget& budget) {
     std::ofstream out(path, std::ios::binary);
-    if (!out) return write_failed(path);
+    if (!out) co_return write_failed(path);
     const bool colors = !mesh.colors.empty() && mesh.colors.size() == mesh.vertices.size();
     std::string header = mj::format("ply\nformat binary_little_endian 1.0\ncomment mjmesh, "
-                                     "millimetres\nelement vertex {}\nproperty float x\n"
-                                     "property float y\nproperty float z\n",
-                                     mesh.vertices.size());
+                                    "millimetres\nelement vertex {}\nproperty float x\n"
+                                    "property float y\nproperty float z\n",
+                                    mesh.vertices.size());
     if (colors) header += "property uchar red\nproperty uchar green\nproperty uchar blue\n";
     header += mj::format("element face {}\nproperty list uchar uint vertex_indices\n"
-                          "end_header\n",
-                          mesh.triangles.size());
+                         "end_header\n",
+                         mesh.triangles.size());
     std::vector<char> buffer(header.begin(), header.end());
+    const double items = static_cast<double>(mesh.vertices.size() + mesh.triangles.size());
     for (std::size_t i = 0; i < mesh.vertices.size(); ++i) {
+        if (i % k_items_per_step == 0 && i > 0) {
+            budget.progress(static_cast<double>(i) / items);
+            co_await budget;
+        }
         put(buffer, mesh.vertices[i]);
         if (colors) put(buffer, mesh.colors[i]);
-        if (!flush(out, buffer, false)) return write_failed(path);
+        if (!flush(out, buffer, false)) co_return write_failed(path);
     }
-    for (const auto& t : mesh.triangles) {
+    for (std::size_t i = 0; i < mesh.triangles.size(); ++i) {
+        if (i % k_items_per_step == 0 && i > 0) {
+            budget.progress(static_cast<double>(mesh.vertices.size() + i) / items);
+            co_await budget;
+        }
         put(buffer, std::uint8_t{3});
-        put(buffer, t);
-        if (!flush(out, buffer, false)) return write_failed(path);
+        put(buffer, mesh.triangles[i]);
+        if (!flush(out, buffer, false)) co_return write_failed(path);
     }
-    if (!flush(out, buffer, true)) return write_failed(path);
-    return {};
+    if (!flush(out, buffer, true)) co_return write_failed(path);
+    co_return Result<void>{};
 }
 
 Result<void> write_mesh(const std::filesystem::path& path, const Mesh& mesh) {

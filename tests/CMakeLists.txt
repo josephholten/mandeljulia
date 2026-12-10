@@ -54,7 +54,8 @@ endif()
 # mjmesh (src/mesh): voxel cleanup, marching cubes and mesh files on the CPU; with the render
 # tests also the GPU field and a small mesh on llvmpipe.
 if(TARGET mj_mesh)
-    add_executable(mj_mesh_tests unit/main.cpp mesh/voxels_test.cpp mesh/marching_cubes_test.cpp)
+    add_executable(mj_mesh_tests unit/main.cpp mesh/voxels_test.cpp mesh/marching_cubes_test.cpp
+                                 mesh/resumable_test.cpp)
     target_link_libraries(mj_mesh_tests PRIVATE mj_mesh doctest::doctest mj_warnings)
     target_compile_definitions(mj_mesh_tests PRIVATE
         MJ_MESH_TEST_OUT="${CMAKE_CURRENT_BINARY_DIR}/mesh_out")

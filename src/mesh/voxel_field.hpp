@@ -6,9 +6,14 @@
 // pixel-pack buffers; WebGL 2 reads synchronously). classify() needs a current GL context;
 // evaluate() also float colour buffers (desktop GL; GLES and WebGL 2 need
 // EXT_color_buffer_float, see float_targets()).
+//
+// As stages (mesh/resumable.hpp) the passes pause between draws, and a draw covers at most
+// Pacing::draw_pixels, so the GPU is never busy for long at a time; the viewer's GL state is
+// restored before every pause.
 
 #include "core/state.hpp"
 #include "gpu/program.hpp"
+#include "mesh/resumable.hpp"
 
 #include <array>
 #include <cstdint>
@@ -30,6 +35,9 @@ class VoxelField {
 public:
     // Builds the programs and waits for them.
     static Result<std::unique_ptr<VoxelField>> create(const ShaderFiles& files, GlslTarget target);
+    // The same, looking at the build once per resume instead of waiting.
+    static Task<Result<std::unique_ptr<VoxelField>>> create(ShaderFiles files, GlslTarget target,
+                                                            Budget& budget);
     ~VoxelField();
     VoxelField(const VoxelField&) = delete;
     VoxelField& operator=(const VoxelField&) = delete;
@@ -43,23 +51,35 @@ public:
     // The field: -1 where the orbit stays bounded, else the distance estimate (>= 0). Calls
     // `consume` for slabs 0 .. nz - 1 in order.
     Result<void> evaluate(const FieldGrid& grid, const Consume& consume, const Needed& needed = {});
+    Task<Result<void>> evaluate(FieldGrid grid, Consume consume, Needed needed, Budget& budget);
 
     // Only whether field <= threshold (threshold >= 0), thresholded on the GPU: 255 for solid,
     // else 0. A quarter of the read-back of evaluate().
     Result<void> classify(const FieldGrid& grid, double threshold, const ConsumeBytes& consume);
+    Task<Result<void>> classify(FieldGrid grid, double threshold, ConsumeBytes consume,
+                                Budget& budget);
 
     // Whether evaluate() can run: R32F render targets.
     bool float_targets() const { return float_targets_; }
 
+    // Pixels per read-back (slabs are read whole, so at least one slab) and per draw.
+    struct Pacing {
+        long long batch_pixels, draw_pixels;
+    };
+    static Pacing straight_through(); // few, large draws: the fastest
+    static Pacing interactive();      // draws of a few milliseconds, between viewer frames
+    void set_pacing(Pacing pacing) { pacing_ = pacing; }
+
 private:
-    VoxelField() = default;
+    VoxelField();
     using Deliver = std::function<void(int slab, const std::uint8_t* tile, std::size_t stride)>;
-    Result<void> run(const Program& program, const FieldGrid& grid, bool bytes, float threshold,
-                     const Deliver& deliver, const Needed& needed);
+    Task<Result<void>> pass(const Program& program, FieldGrid grid, bool bytes, float threshold,
+                            Deliver deliver, Needed needed, Budget& budget);
 
     Program field_, solid_;
     GLuint vao_ = 0;
     bool float_targets_ = true;
+    Pacing pacing_;
 };
 
 } // namespace mj

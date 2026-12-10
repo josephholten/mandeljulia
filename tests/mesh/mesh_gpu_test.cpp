@@ -16,7 +16,7 @@ using namespace mj;
 
 namespace {
 
-VoxelField& field() {
+HeadlessContext& context() {
     static auto context = HeadlessContext::create();
     REQUIRE_MESSAGE(context, (context ? "" : context.error().message));
     static const bool once = [] {
@@ -24,10 +24,50 @@ VoxelField& field() {
         return true;
     }();
     (void)once;
+    return **context;
+}
+
+VoxelField& field() {
     static auto created =
-        VoxelField::create(ShaderFiles::directory(MJ_SOURCE_SHADER_DIR), (*context)->target());
+        VoxelField::create(ShaderFiles::directory(MJ_SOURCE_SHADER_DIR), context().target());
     REQUIRE_MESSAGE(created, (created ? "" : created.error().message));
     return **created;
+}
+
+// A framebuffer, viewport and scissor box standing in for the viewer's, which the pipeline
+// must leave as they are whenever it pauses.
+struct ViewerState {
+    GLuint texture = 0, framebuffer = 0;
+    ViewerState() {
+        glGenTextures(1, &texture);
+        glBindTexture(GL_TEXTURE_2D, texture);
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, 64, 64, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+        glGenFramebuffers(1, &framebuffer);
+        glBindFramebuffer(GL_FRAMEBUFFER, framebuffer);
+        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, texture, 0);
+        glViewport(3, 4, 50, 60);
+        glDisable(GL_SCISSOR_TEST);
+    }
+    ~ViewerState() {
+        glBindFramebuffer(GL_FRAMEBUFFER, 0);
+        glDeleteFramebuffers(1, &framebuffer);
+        glDeleteTextures(1, &texture);
+    }
+    bool intact() const {
+        GLint bound = 0, viewport[4] = {0, 0, 0, 0}, current_texture = 0;
+        glGetIntegerv(GL_FRAMEBUFFER_BINDING, &bound);
+        glGetIntegerv(GL_VIEWPORT, viewport);
+        glGetIntegerv(GL_TEXTURE_BINDING_2D, &current_texture);
+        return static_cast<GLuint>(bound) == framebuffer && viewport[0] == 3 && viewport[1] == 4 &&
+               viewport[2] == 50 && viewport[3] == 60 && !glIsEnabled(GL_SCISSOR_TEST) &&
+               static_cast<GLuint>(current_texture) == texture;
+    }
+};
+
+SliceMeshOptions small_mesh() {
+    SliceMeshOptions options;
+    options.resolution = 40;
+    return options;
 }
 
 ViewState jan_default() {
@@ -104,6 +144,77 @@ TEST_CASE("skipped voxels come back as zero") {
                 needed[i] = (i + static_cast<std::size_t>(k)) % 2;
         });
     REQUIRE_MESSAGE(ok, (ok ? "" : ok.error().message));
+}
+
+TEST_CASE("the pipeline in small steps gives the same mesh and leaves the GL state alone") {
+    SliceMeshStats stats;
+    const auto reference = mesh_slice(jan_default(), small_mesh(), field(), stats);
+    REQUIRE_MESSAGE(reference, (reference ? "" : reference.error().message));
+
+    // One slab per read-back, draws of a few rows, and a pause at every chance.
+    field().set_pacing({1, 500});
+    int resumes = 0;
+    bool intact = true;
+    Result<Mesh> stepped;
+    {
+        const ViewerState viewer;
+        Budget budget;
+        budget.always_pause();
+        SliceMeshStats stepped_stats;
+        Task<Result<Mesh>> task =
+            mesh_slice(jan_default(), small_mesh(), field(), stepped_stats, budget);
+        while (!task.resume(budget)) {
+            ++resumes;
+            intact = intact && viewer.intact();
+        }
+        intact = intact && viewer.intact();
+        stepped = std::move(task.result());
+    }
+    field().set_pacing(VoxelField::straight_through());
+    CHECK(glGetError() == GL_NO_ERROR);
+    REQUIRE_MESSAGE(stepped, (stepped ? "" : stepped.error().message));
+    CHECK(intact);
+    CHECK(resumes > 300); // 40 slabs in 4 draws each, twice, and the CPU passes
+    CHECK(stepped->vertices == reference->vertices);
+    CHECK(stepped->triangles == reference->triangles);
+    CHECK(stepped->colors == reference->colors);
+}
+
+TEST_CASE("an export cancelled midway leaves the GL state alone, and the next one is whole") {
+    SliceMeshStats stats;
+    const auto reference = mesh_slice(jan_default(), small_mesh(), field(), stats);
+    REQUIRE(reference);
+    field().set_pacing({1, 500});
+    for (int steps : {1, 30, 200, 330}) {
+        CAPTURE(steps);
+        const ViewerState viewer;
+        {
+            Budget budget;
+            budget.always_pause();
+            Task<Result<Mesh>> task =
+                mesh_slice(jan_default(), small_mesh(), field(), stats, budget);
+            for (int i = 0; i < steps; ++i) REQUIRE_FALSE(task.resume(budget));
+        } // cancelled: the coroutines, their grids and their GL objects go
+        CHECK(viewer.intact());
+        CHECK(glGetError() == GL_NO_ERROR);
+    }
+    field().set_pacing(VoxelField::straight_through());
+    const auto again = mesh_slice(jan_default(), small_mesh(), field(), stats);
+    REQUIRE(again);
+    CHECK(again->triangles == reference->triangles);
+    CHECK(again->vertices == reference->vertices);
+}
+
+TEST_CASE("the field's programs build across resumes") {
+    Budget budget;
+    budget.always_pause();
+    auto task = VoxelField::create(ShaderFiles::directory(MJ_SOURCE_SHADER_DIR), context().target(),
+                                   budget);
+    while (!task.resume(budget)) {
+    }
+    auto& created = task.result();
+    REQUIRE_MESSAGE(created, (created ? "" : created.error().message));
+    CHECK((*created)->float_targets());
 }
 
 TEST_CASE("a small mesh of Jan's default view is closed and manifold") {

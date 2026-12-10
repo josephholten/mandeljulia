@@ -3,15 +3,19 @@
 // The viewer's mesh export: the 3D slice as a closed, printable STL or PLY, made as mjmesh
 // makes it (mesh/slice_mesh.hpp) but with the field computed in the viewer's own GL context
 // (WebGL 2 in the browser). Natively the file goes next to the state file; on the web it is
-// downloaded. The pipeline blocks the frame loop, so an export starts one frame after it is
-// asked for, and that frame says "meshing".
+// downloaded.
+//
+// The pipeline is a coroutine (mesh/resumable.hpp) that the frame loop resumes for a few
+// milliseconds per frame, so the view keeps moving and the overlay shows the stage and the
+// progress. Cancelling destroys it, which frees its memory at once. A new export while one
+// runs cancels the running one and starts afresh: the newest settings win, and nothing stale
+// keeps the GPU busy.
 
 #include "gpu/shader_source.hpp"
 #include "mesh/slice_mesh.hpp"
 
 #include <filesystem>
 #include <memory>
-#include <optional>
 #include <string>
 
 namespace mj {
@@ -30,6 +34,15 @@ constexpr int k_max_mesh_resolution = 2048;
 struct MeshExportOptions {
     SliceMeshOptions mesh = default_options(); // mjmesh's defaults; resolution lower on the web
     MeshFormat format = MeshFormat::stl;
+    // Work per frame: at least this, more while the view itself takes long to draw (a slow
+    // GPU), up to half its time, so the export never crawls at a few milliseconds per second.
+    // In Chrome on a laptop's integrated GPU 12 ms still keeps 60 frames per second; the web
+    // build stays at 8 for phones.
+#ifdef __EMSCRIPTEN__
+    double slice_ms = 8.0;
+#else
+    double slice_ms = 12.0;
+#endif
 
     static SliceMeshOptions default_options();
 };
@@ -39,29 +52,30 @@ public:
     MeshExport();
     ~MeshExport();
 
-    // Meshes `state` into `file` (its extension is replaced by the format's).
+    // Meshes `state` into `file` (its extension is replaced by the format's), cancelling a
+    // running export first.
     void start(const ViewState& state, const MeshExportOptions& options,
                std::filesystem::path file);
-    // Once per frame, with the GL context current: runs a started export on the frame after
-    // the one that showed it starting.
+    void cancel();
+    // Once per frame, with the GL context current: resumes a running export.
     void update(const ShaderFiles& shaders, GlslTarget target);
+    // Frees the GL objects; call while the context is still there.
+    void shutdown();
 
-    bool busy() const { return job_.has_value(); }
+    bool busy() const { return job_ != nullptr; }
     bool failed() const { return failed_; }
-    // One line: "meshing ..." while busy, else the last result or error.
+    double progress() const;        // 0 to 1, while busy
+    std::string_view stage() const; // while busy
+    // The last result or error.
     const std::string& status() const { return status_; }
 
 private:
-    struct Job {
-        ViewState state;
-        MeshExportOptions options;
-        std::filesystem::path file;
-        int frames = 0; // updates since start
-    };
-    void run(const Job& job, const ShaderFiles& shaders, GlslTarget target);
+    struct Job;
+    void finish(Job& job);
+    void fail(const std::string& message);
 
     std::unique_ptr<VoxelField> field_;
-    std::optional<Job> job_;
+    std::unique_ptr<Job> job_;
     std::string status_;
     bool failed_ = false;
 };
