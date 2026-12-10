@@ -55,6 +55,28 @@ EM_JS(char*, js_gpu_name, (), {
     return stringToNewUTF8(String(info ? GLctx.getParameter(info.UNMASKED_RENDERER_WEBGL)
                                        : GLctx.getParameter(GLctx.RENDERER)));
 });
+// The chooser needs the page's user activation, which a key or click a few frames earlier
+// still provides. The file is read asynchronously and waits in Module.mjOpened.
+EM_JS(void, js_choose_file, (), {
+    const input = document.createElement('input');
+    input.type = 'file';
+    input.accept = '.json,.png';
+    input.onchange = async () => {
+        const file = input.files[0];
+        if (!file) return;
+        FS.mkdirTree('/opened');
+        const path = '/opened/' + file.name;
+        FS.writeFile(path, new Uint8Array(await file.arrayBuffer()));
+        Module.mjOpened = path;
+    };
+    input.click();
+});
+
+EM_JS(char*, js_opened_file, (), {
+    const path = Module.mjOpened;
+    Module.mjOpened = null;
+    return path ? stringToNewUTF8(path) : 0;
+});
 // clang-format on
 
 std::string take(char* text) {
@@ -82,6 +104,14 @@ std::string gpu_name() {
 
 void download(const std::filesystem::path& file, const char* mime_type) {
     js_download(file.string().c_str(), file.filename().string().c_str(), mime_type);
+}
+
+void choose_file() {
+    js_choose_file();
+}
+
+std::filesystem::path opened_file() {
+    return take(js_opened_file());
 }
 
 } // namespace mj::web

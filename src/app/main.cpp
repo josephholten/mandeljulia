@@ -1,11 +1,12 @@
 // mj: interactive viewer. SDL3 callback main loop (also the shape the browser needs).
 //
-//   mj [state.json | anim.path.json] [--shaders DIR]
+//   mj [state.json | anim.path.json | view.png] [--shaders DIR]
 //   mj --export-shaders DIR       write the built-in shaders to DIR, for editing with --shaders
 //
 // Without a state file, ./state.json is used (created by Ctrl+S). The state file is watched
 // and hot-reloaded; overlay edits stay in memory until Ctrl+S. A state file can also be
-// dropped onto the window, or a PNG saved by F12 or mjrender to restore its view.
+// opened with Ctrl+O or dropped onto the window, and so can a PNG saved by F12 or mjrender,
+// which restores its view (as the first argument too).
 // A path file (core/path.hpp) plays; its state file is the one next to it without ".path".
 // Errors and warnings go to stderr as well as to the overlay.
 //
@@ -45,6 +46,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstdint>
 #include <fstream>
 #include <memory>
 #include <numbers>
@@ -117,8 +119,9 @@ struct App {
         int still = 0;       // frames since `drawn` last changed
     } resolution;
     std::string logged_shader_error;
-    std::string gpu;     // GL_RENDERER, or on the web the name WebGL hides behind it
-    std::string message; // last screenshot / dropped file
+    std::string gpu;       // GL_RENDERER, or on the web the name WebGL hides behind it
+    std::string message;   // last screenshot / dropped file
+    Uint32 open_event = 0; // the native file dialog's choice (or error) comes back as this
     // F12 waits for the worker's reference orbit (web, deep zoom).
     bool screenshot_waiting = false;
 
@@ -215,8 +218,8 @@ void advance_playback(App& app, double dt) {
         if (p.time >= p.path.end()) p.running = false; // hold the last view
     }
     app.message = mj::format("{} {:.1f} / {:g} s {}   P: {}  R: restart  ,/.: step  Esc: leave",
-                              p.file.filename().string(), p.time, p.path.end(),
-                              p.running ? "playing" : "paused", p.running ? "pause" : "play");
+                             p.file.filename().string(), p.time, p.path.end(),
+                             p.running ? "playing" : "paused", p.running ? "pause" : "play");
 }
 
 // For people who start mj by double-click: there is no console to read errors from.
@@ -307,8 +310,8 @@ std::filesystem::path dated_file(const App& app, std::string_view extension) {
     SDL_TimeToDateTime(now, &t, true);
     std::filesystem::path path = app.state_path;
     return path.replace_filename(mj::format("{}-{:04}{:02}{:02}-{:02}{:02}{:02}{}",
-                                             app.state_path.stem().string(), t.year, t.month, t.day,
-                                             t.hour, t.minute, t.second, extension));
+                                            app.state_path.stem().string(), t.year, t.month, t.day,
+                                            t.hour, t.minute, t.second, extension));
 }
 
 // Whether a screenshot should wait for the reference job: the view needs a reference this
@@ -365,6 +368,37 @@ void open_dropped(App& app, const std::filesystem::path& path) {
     watch_files(app);
 }
 
+#ifndef __EMSCRIPTEN__
+// SDL may call this from another thread, so the choice goes back to the main loop as an
+// event: data1 the chosen file, or data2 the error; both from SDL_strdup.
+void SDLCALL file_chosen(void* event_type, const char* const* files, int) {
+    if (files && !files[0]) return; // cancelled
+    SDL_Event event{};
+    event.type = static_cast<Uint32>(reinterpret_cast<std::uintptr_t>(event_type));
+    if (files)
+        event.user.data1 = SDL_strdup(files[0]);
+    else
+        event.user.data2 = SDL_strdup(SDL_GetError());
+    SDL_PushEvent(&event);
+}
+#endif
+
+void open_file([[maybe_unused]] App& app) { // unused on the web
+#ifdef __EMSCRIPTEN__
+    web::choose_file(); // comes back through web::opened_file()
+#else
+    static constexpr SDL_DialogFileFilter filters[] = {
+        {"states, paths and PNGs", "json;png"},
+        {"all files", "*"},
+    };
+    // The trailing separator makes it the folder to start in (zenity selects it otherwise).
+    const std::string folder =
+        (std::filesystem::absolute(app.state_path).parent_path() / "").string();
+    SDL_ShowOpenFileDialog(file_chosen, reinterpret_cast<void*>(std::uintptr_t{app.open_event}),
+                           app.window, filters, 2, folder.c_str(), false);
+#endif
+}
+
 void handle_key(App& app, const SDL_KeyboardEvent& key) {
     const bool ctrl = key.mod & SDL_KMOD_CTRL;
     if (key.key == SDLK_P) return play_pause(app);
@@ -409,6 +443,9 @@ void handle_key(App& app, const SDL_KeyboardEvent& key) {
     case SDLK_R:
         if (ctrl) load_state(app);
         break;
+    case SDLK_O:
+        if (ctrl) open_file(app);
+        break;
     case SDLK_K:
         append_key(app);
         break;
@@ -451,7 +488,7 @@ bool create_gl_context(App& app, GlslTarget& target) {
 SDL_AppResult SDL_AppInit(void** appstate, int argc, char** argv) {
     install_console_log();
     auto app = std::make_unique<App>();
-    std::filesystem::path shader_dir;
+    std::filesystem::path shader_dir, png;
     for (int i = 1; i < argc; ++i) {
         const std::string_view arg = argv[i];
         if (arg == "--shaders" && i + 1 < argc) {
@@ -461,9 +498,10 @@ SDL_AppResult SDL_AppInit(void** appstate, int argc, char** argv) {
                 return fail(nullptr, exported.error().message);
             return SDL_APP_SUCCESS;
         } else if (!arg.starts_with("--")) {
-            app->state_path = arg;
+            (std::filesystem::path(arg).extension() == ".png" ? png : app->state_path) = arg;
         } else {
-            return fail(nullptr, "usage: mj [state.json | anim.path.json] [--shaders DIR]\n"
+            return fail(nullptr, "usage: mj [state.json | anim.path.json | view.png] "
+                                 "[--shaders DIR]\n"
                                  "       mj --export-shaders DIR");
         }
     }
@@ -483,8 +521,8 @@ SDL_AppResult SDL_AppInit(void** appstate, int argc, char** argv) {
         app->state_path = state_file_for(open_path_file);
     }
 
-    if (!SDL_Init(SDL_INIT_VIDEO))
-        return fail(nullptr, mj::format("SDL_Init: {}", SDL_GetError()));
+    if (!SDL_Init(SDL_INIT_VIDEO)) return fail(nullptr, mj::format("SDL_Init: {}", SDL_GetError()));
+    app->open_event = SDL_RegisterEvents(1);
     SDL_WindowFlags window_flags =
         SDL_WINDOW_OPENGL | SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY;
 #ifdef __EMSCRIPTEN__
@@ -502,8 +540,8 @@ SDL_AppResult SDL_AppInit(void** appstate, int argc, char** argv) {
         !gladLoadGL(reinterpret_cast<GLADloadfunc>(SDL_GL_GetProcAddress)))
         return fail(app->window,
                     mj::format("This computer's graphics driver does not provide OpenGL 4.1 or "
-                                "newer ({}). Updating the graphics driver usually helps.",
-                                SDL_GetError()));
+                               "newer ({}). Updating the graphics driver usually helps.",
+                               SDL_GetError()));
 #endif
     SDL_GL_SetSwapInterval(1);
 #ifdef __EMSCRIPTEN__
@@ -537,6 +575,7 @@ SDL_AppResult SDL_AppInit(void** appstate, int argc, char** argv) {
             report_error(*app, "state link: " + applied.error().message);
     }
 #endif
+    if (!png.empty()) open_dropped(*app, png); // its view, over the (default) state file
     watch_files(*app);
     if (!open_path_file.empty()) open_path(*app, open_path_file);
     app->last_frame_ns = SDL_GetTicksNS();
@@ -676,6 +715,13 @@ SDL_AppResult SDL_AppEvent(void* appstate, SDL_Event* event) {
                       event->wheel.mouse_x, event->wheel.mouse_y);
         break;
     default:
+        if (event->type == app.open_event) {
+            if (auto* file = static_cast<char*>(event->user.data1)) open_dropped(app, file);
+            if (auto* error = static_cast<char*>(event->user.data2))
+                report_error(app, mj::format("file dialog: {}", error));
+            SDL_free(event->user.data1);
+            SDL_free(event->user.data2);
+        }
         break;
     }
     return SDL_APP_CONTINUE;
@@ -744,9 +790,9 @@ void precision_status(const App& app, OverlayInfo& info) {
         const double seconds = reference->seconds;
         info.precision =
             mj::format("precision: perturbation, ref {} it, {}",
-                        std::max(reference->primary_length, reference->critical_length) - 1,
-                        seconds < 1.0 ? mj::format("{:.2g} ms", 1000.0 * seconds)
-                                      : mj::format("{:.1f} s", seconds));
+                       std::max(reference->primary_length, reference->critical_length) - 1,
+                       seconds < 1.0 ? mj::format("{:.2g} ms", 1000.0 * seconds)
+                                     : mj::format("{:.1f} s", seconds));
         info.precision_detail = reference->arithmetic;
     } else {
         info.precision = "precision: perturbation, waiting for reference";
@@ -768,6 +814,10 @@ SDL_AppResult SDL_AppIterate(void* appstate) {
     const double dt = static_cast<double>(now_ns - app.last_frame_ns) * 1e-9;
     app.frame_ms = 0.9 * app.frame_ms + 0.1 * 1000.0 * dt;
     app.last_frame_ns = now_ns;
+#ifdef __EMSCRIPTEN__
+    if (const std::filesystem::path file = web::opened_file(); !file.empty())
+        open_dropped(app, file);
+#endif
 
     if (app.playback) advance_playback(app, std::min(dt, 0.1));
     if ((!app.playback || !app.playback->running) && !ImGui::GetIO().WantCaptureKeyboard) {
@@ -873,6 +923,7 @@ SDL_AppResult SDL_AppIterate(void* appstate) {
         draw_overlay(app.state, info, requests);
     }
     draw_view_buttons(app.overlay_visible, app.pad);
+    if (requests.action == OverlayAction::open) open_file(app);
     if (requests.action == OverlayAction::save) save_state(app);
     if (requests.action == OverlayAction::screenshot) screenshot(app);
     if (requests.cancel_mesh) app.mesh_export.cancel();

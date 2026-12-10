@@ -103,14 +103,16 @@ full list on screen.
 | touch: one finger / two fingers | as the left mouse button / pinch to zoom and pan |
 | the *controls* button | on-screen buttons for moving, the six rotations and speed (phones) |
 | F11 | fullscreen |
+| Ctrl+O | open a state, path or PNG (a file dialog; also the overlay's *open* button) |
 | Ctrl+S / Ctrl+R | save to / reload from the state file |
 | F12 | screenshot next to the state file (2×2 supersampled), carrying its state |
 | K | append the view as a keyframe to `<state>.path.json` (or to the open path) |
 | P | play / pause / resume that path; `mj anim.path.json` or dropping one opens it |
 | with a path open: R, `,` / `.`, Esc | restart; step 1 s back / forward (Shift: one frame); leave |
 
-Dropping a `.json` onto the window opens it; dropping a PNG from F12 or `mjrender` restores
-the view it shows. Errors and warnings appear in the overlay and on stderr.
+Opening or dropping a `.json` makes it the state file; a PNG from F12 or `mjrender` restores
+the view it shows, and so does `mj view.png`, while the state file stays where it was (so
+Ctrl+S writes that view into it). Errors and warnings appear in the overlay and on stderr.
 
 ### Overlay
 
@@ -302,7 +304,7 @@ python -m http.server -d build/web 8000   # then open http://localhost:8000/mj.h
 `?state=NAME` and `?path=NAME` open `states/NAME.json` and `paths/NAME.path.json`, which are
 packed into `mj.data`. Ctrl+S (or the overlay's button) puts the view into the URL as a
 link, copies it, and downloads the state file; F12 or the button downloads a PNG. Dropping a
-state, path or PNG onto the page opens it. *Export mesh* downloads an STL or PLY of the 3D
+state, path or PNG onto the page, or choosing one with Ctrl+O or the *open* button, opens it. *Export mesh* downloads an STL or PLY of the 3D
 slice. Every field is reachable there through the overlay's *fields* and *console* tabs. On
 phones the overlay starts hidden and drops down from the top; touch gestures, the *controls*
 pad and the overlay's buttons stand in for mouse and keys.

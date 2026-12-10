@@ -245,7 +245,7 @@ void section_keys() {
                    "L (held, 3D): carry the light in front of the eye\n"
                    "touch: drag as the mouse; two fingers pinch to zoom and pan\n"
                    "` (backtick), Tab, Enter: this panel   Ctrl+S: save   Ctrl+R: reload\n"
-                   "F12: screenshot   drop a .json: open it   drop a PNG: its view");
+                   "Ctrl+O or drop: open a .json, or a PNG for its view   F12: screenshot");
 }
 
 void section_licenses() {
@@ -499,10 +499,14 @@ void section_mesh(const OverlayInfo& info, OverlayRequests& requests) {
 // Native: the keys' actions; web: a link with the state, and downloads.
 void section_buttons(OverlayAction& action) {
 #ifdef __EMSCRIPTEN__
+    if (ImGui::Button("open")) action = OverlayAction::open;
+    ImGui::SameLine();
     if (ImGui::Button("copy link, download state")) action = OverlayAction::save;
     ImGui::SameLine();
     if (ImGui::Button("download PNG")) action = OverlayAction::screenshot;
 #else
+    if (ImGui::Button("open (Ctrl+O)")) action = OverlayAction::open;
+    ImGui::SameLine();
     if (ImGui::Button("save (Ctrl+S)")) action = OverlayAction::save;
     ImGui::SameLine();
     if (ImGui::Button("screenshot (F12)")) action = OverlayAction::screenshot;

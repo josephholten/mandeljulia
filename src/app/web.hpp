@@ -1,7 +1,8 @@
 #pragma once
 
 // The browser side of the web build (Emscripten only): the page URL carries a state, files
-// go out as downloads. Everything else (preloaded states, MEMFS, drops) is plain files.
+// go out as downloads and come in through the browser's file chooser. Everything else
+// (preloaded states, MEMFS, drops) is plain files.
 
 #include <filesystem>
 #include <string>
@@ -19,5 +20,10 @@ void set_link(const std::string& json, const std::string& default_json);
 std::string gpu_name();
 // Offers a file from the in-memory file system as a download.
 void download(const std::filesystem::path& file, const char* mime_type);
+// Shows the browser's file chooser for a state, path or PNG. The chosen file is copied into
+// the in-memory file system and comes back from opened_file() on a later frame.
+void choose_file();
+// The file chosen since the last call, once; empty if none.
+std::filesystem::path opened_file();
 
 } // namespace mj::web

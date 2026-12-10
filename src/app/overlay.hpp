@@ -49,7 +49,7 @@ struct OverlayInfo {
 };
 
 // What a button asked for (the web build has no keys for these: browsers keep F12).
-enum class OverlayAction { none, save, screenshot };
+enum class OverlayAction { none, open, save, screenshot };
 
 struct OverlayRequests {
     OverlayAction action = OverlayAction::none;
