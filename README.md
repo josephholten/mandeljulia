@@ -40,7 +40,8 @@ installed (yyjson, doctest, stb, Dear ImGui) are downloaded during configuration
 hash. The configure step prints which of them were found and which were downloaded. On
 Windows the `windows` preset takes all of them from vcpkg (`vcpkg.json`), and the `vcpkg`
 preset does the same on Linux or macOS (on Linux, vcpkg's SDL3 build additionally needs
-`autoconf autoconf-archive automake libtool` from the system).
+`autoconf autoconf-archive automake libtool` from the system). The Windows release is
+cross-compiled on Linux instead, see [Releases](#releases).
 
 ```sh
 cmake --preset dev
@@ -51,7 +52,8 @@ ctest --preset dev
 ```
 
 The presets are `dev` (debug), `release`, `asan` (address and undefined-behaviour
-sanitizers), `ci` (release with warnings as errors), `windows` and `macos`.
+sanitizers), `ci` (release with warnings as errors), `windows`, `mingw` (the Windows release,
+cross-compiled on Linux) and `macos`.
 
 ### Keys
 
@@ -105,8 +107,8 @@ Depth limits: with MPFR, a scale of about 1e-300 (the scale is a double). Withou
 reference orbits are computed in double-double, which is enough down to about 1e-23; deeper
 views still render, but blocky and wrong, and the overlay, `mjrender` and `mjbench` say so.
 CMake uses MPFR when it finds it (`-DMJ_MPFR=AUTO`, the default; `ON` requires it, `OFF`
-leaves it out). The `windows` preset builds it with vcpkg (feature `deepzoom`); on macOS,
-`brew install mpfr`.
+leaves it out). The released Windows exe has it; the `windows` preset builds it with vcpkg
+when asked to (`-DVCPKG_MANIFEST_FEATURES=deepzoom`); on macOS, `brew install mpfr`.
 
 Deep views with many iterations are slow: the minibrot above needs 30000 iterations and
 takes about 0.9 s per 1080p frame on a Radeon 780M.
@@ -133,9 +135,11 @@ Press K in the viewer to collect keys, P to preview them, then render:
     --codec av1 --out-dir frames --video turntable.webm   # frames/ makes it resumable
 ```
 
-`--video` needs FFmpeg's libraries at build time (`pacman -S ffmpeg`, `brew install ffmpeg`;
-on Windows the `windows` preset builds them with vcpkg, LGPL parts only). Without them,
-`--out-dir` still writes PNG frames.
+`--video` needs FFmpeg's libraries at build time (`pacman -S ffmpeg`, `brew install ffmpeg`).
+The released Windows exe has an LGPL-only FFmpeg with SVT-AV1 for AV1, and Media Foundation,
+NVENC and AMF for H.264, HEVC and AV1 where Windows or the graphics driver provides them; the
+`windows` preset builds a similar one with vcpkg when asked to
+(`-DVCPKG_MANIFEST_FEATURES=video`). Without them, `--out-dir` still writes PNG frames.
 
 ### 3D printing
 
@@ -249,6 +253,35 @@ the example states:
 ```sh
 git tag v0.1.0 && git push origin v0.1.0
 ```
+
+The Windows exe is cross-compiled on Linux with MinGW-w64 (`.github/workflows/ci.yml`, job
+`windows-mingw`), fully static, with the same features as the Linux build: MPFR for deep
+zoom, and FFmpeg for `--video`. Before a release it also has to pass `windows-smoke`, which
+runs it on a Windows runner without building anything there: the unit tests, `mjrender`
+images of a 2D, a 3D and a deep view compared with the Linux build's (within a tolerance;
+`.github/scripts/compare_images.py`), a short AV1 video, and `mj` itself started, screenshot
+and closed. The runners have no GPU, so Mesa's software renderer
+([mesa-dist-win](https://github.com/pal1000/mesa-dist-win)) is put next to the exes as
+`opengl32.dll`; the images and the screenshot are the job's artifacts. The `windows` job
+builds natively with Visual Studio and vcpkg, as [docs/SETUP.md](docs/SETUP.md) describes,
+without MPFR and FFmpeg.
+
+#### The Windows exe, built on Linux
+
+Needs `pacman -S mingw-w64-gcc nasm` (and `wine` for the tests). The dependencies (SDL3,
+GMP, MPFR, SVT-AV1 and FFmpeg, versions and hashes in `cmake/mingw/build-deps.sh`) are built
+once into `build/mingw-deps`, in about three minutes on 16 cores:
+
+```sh
+cmake/mingw/build-deps.sh
+cmake --preset mingw
+cmake --build --preset mingw
+ctest --preset mingw                     # under wine
+cmake --install build/mingw --component app --prefix mj-windows-x64 --strip
+```
+
+`mj-windows-x64/` then holds what the release zip holds. `wine build/mingw/mj.exe` runs the
+viewer, `wine build/mingw/mjrender.exe ...` renders (wine's OpenGL is the host's).
 
 ## Licence
 

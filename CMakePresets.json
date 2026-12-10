@@ -49,12 +49,11 @@
     {
       "name": "windows",
       "displayName": "Windows, Visual Studio",
-      "description": "Dependencies from vcpkg (VCPKG_ROOT; Visual Studio ships it), all static: mj.exe runs without extra DLLs.",
+      "description": "Dependencies from vcpkg (VCPKG_ROOT; Visual Studio ships it), all static: mj.exe runs without extra DLLs. Add -DVCPKG_MANIFEST_FEATURES=video;deepzoom for FFmpeg and MPFR, which take an hour or more to build the first time.",
       "inherits": "base",
       "cacheVariables": {
         "MJ_WARNINGS_AS_ERRORS": "ON",
         "VCPKG_TARGET_TRIPLET": "x64-windows-static",
-        "VCPKG_MANIFEST_FEATURES": "video;deepzoom",
         "CMAKE_MSVC_RUNTIME_LIBRARY": "MultiThreaded$<$<CONFIG:Debug>:Debug>"
       },
       "toolchainFile": "$env{VCPKG_ROOT}/scripts/buildsystems/vcpkg.cmake"
