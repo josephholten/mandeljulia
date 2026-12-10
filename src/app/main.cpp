@@ -24,6 +24,7 @@
 #include "app/mesh_export.hpp"
 #include "app/overlay.hpp"
 #include "app/reference_job.hpp"
+#include "core/compat.hpp"
 #include "core/embedded.hpp"
 #include "core/image.hpp"
 #include "core/path.hpp"
@@ -44,7 +45,6 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
-#include <format>
 #include <fstream>
 #include <memory>
 #include <numbers>
@@ -161,7 +161,7 @@ void append_key(App& app) {
     const auto file = app.playback ? app.playback->file : path_file_for(app.state_path);
     auto time = append_keyframe(file, app.state);
     if (!time) return report_error(app, time.error().message);
-    app.message = std::format("key at {:g} s in {}", *time, file.string());
+    app.message = mj::format("key at {:g} s in {}", *time, file.string());
     if (app.playback && app.playback->file == file)
         if (auto reloaded = load_path_file(file)) app.playback->path = std::move(*reloaded);
 }
@@ -208,7 +208,7 @@ void advance_playback(App& app, double dt) {
         app.state = state_at(p.path, p.time);
         if (p.time >= p.path.end()) p.running = false; // hold the last view
     }
-    app.message = std::format("{} {:.1f} / {:g} s {}   P: {}  R: restart  ,/.: step  Esc: leave",
+    app.message = mj::format("{} {:.1f} / {:g} s {}   P: {}  R: restart  ,/.: step  Esc: leave",
                               p.file.filename().string(), p.time, p.path.end(),
                               p.running ? "playing" : "paused", p.running ? "pause" : "play");
 }
@@ -227,8 +227,8 @@ Result<void> export_shaders(const std::filesystem::path& directory) {
         std::ofstream out(directory / file.name, std::ios::binary);
         out.write(file.data.data(), static_cast<std::streamsize>(file.data.size()));
         if (!out)
-            return std::unexpected(
-                Error{std::format("{}: cannot write", (directory / file.name).string())});
+            return mj::unexpected(
+                Error{mj::format("{}: cannot write", (directory / file.name).string())});
     }
     return {};
 }
@@ -300,7 +300,7 @@ std::filesystem::path dated_file(const App& app, std::string_view extension) {
     SDL_GetCurrentTime(&now);
     SDL_TimeToDateTime(now, &t, true);
     std::filesystem::path path = app.state_path;
-    return path.replace_filename(std::format("{}-{:04}{:02}{:02}-{:02}{:02}{:02}{}",
+    return path.replace_filename(mj::format("{}-{:04}{:02}{:02}-{:02}{:02}{:02}{}",
                                              app.state_path.stem().string(), t.year, t.month, t.day,
                                              t.hour, t.minute, t.second, extension));
 }
@@ -312,10 +312,10 @@ void screenshot(App& app) {
     auto image = render_image(*app.renderer, app.state, width, height, k_screenshot_supersample);
     const std::filesystem::path path = dated_file(app, ".png");
     auto written = image ? write_png(path, *image, to_json(app.state))
-                         : Result<void>(std::unexpected(image.error()));
+                         : Result<void>(mj::unexpected(image.error()));
     if (!written)
-        return report_error(app, std::format("screenshot failed: {}", written.error().message));
-    app.message = std::format("saved {}", path.string());
+        return report_error(app, mj::format("screenshot failed: {}", written.error().message));
+    app.message = mj::format("saved {}", path.string());
     SDL_Log("%s", app.message.c_str());
 #ifdef __EMSCRIPTEN__
     web::download(path, "image/png");
@@ -329,10 +329,10 @@ void open_dropped(App& app, const std::filesystem::path& path) {
     if (path.extension() == ".png") {
         auto json = read_png_state(path);
         ViewState state;
-        auto applied = json ? apply_json(state, *json) : std::unexpected(json.error());
+        auto applied = json ? apply_json(state, *json) : mj::unexpected(json.error());
         if (!applied) return report_error(app, applied.error().message);
         app.state = state;
-        app.message = std::format("view from {}", path.filename().string());
+        app.message = mj::format("view from {}", path.filename().string());
         return;
     }
     close_path(app);
@@ -448,9 +448,9 @@ SDL_AppResult SDL_AppInit(void** appstate, int argc, char** argv) {
 #ifdef __EMSCRIPTEN__
     const std::string link = web::state_from_link();
     if (const std::string path = web::query_parameter("path"); !path.empty())
-        app->state_path = std::format("paths/{}.path.json", path);
+        app->state_path = mj::format("paths/{}.path.json", path);
     else if (const std::string state = web::query_parameter("state"); !state.empty())
-        app->state_path = std::format("states/{}.json", state);
+        app->state_path = mj::format("states/{}.json", state);
     else
         app->state_path = link.empty() ? k_web_start_state : k_default_state_file;
 #endif
@@ -462,24 +462,24 @@ SDL_AppResult SDL_AppInit(void** appstate, int argc, char** argv) {
     }
 
     if (!SDL_Init(SDL_INIT_VIDEO))
-        return fail(nullptr, std::format("SDL_Init: {}", SDL_GetError()));
+        return fail(nullptr, mj::format("SDL_Init: {}", SDL_GetError()));
     SDL_WindowFlags window_flags =
         SDL_WINDOW_OPENGL | SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY;
 #ifdef __EMSCRIPTEN__
     window_flags |= SDL_WINDOW_FILL_DOCUMENT; // the canvas follows the browser window
 #endif
     app->window = SDL_CreateWindow("mj", 1280, 800, window_flags);
-    if (!app->window) return fail(nullptr, std::format("SDL_CreateWindow: {}", SDL_GetError()));
+    if (!app->window) return fail(nullptr, mj::format("SDL_CreateWindow: {}", SDL_GetError()));
     GlslTarget target = GlslTarget::gl460;
 #ifdef __EMSCRIPTEN__
     if (!create_gl_context(*app, target))
         return fail(app->window,
-                    std::format("This browser does not provide WebGL 2 ({}).", SDL_GetError()));
+                    mj::format("This browser does not provide WebGL 2 ({}).", SDL_GetError()));
 #else
     if (!create_gl_context(*app, target) ||
         !gladLoadGL(reinterpret_cast<GLADloadfunc>(SDL_GL_GetProcAddress)))
         return fail(app->window,
-                    std::format("This computer's graphics driver does not provide OpenGL 4.1 or "
+                    mj::format("This computer's graphics driver does not provide OpenGL 4.1 or "
                                 "newer ({}). Updating the graphics driver usually helps.",
                                 SDL_GetError()));
 #endif
@@ -716,15 +716,15 @@ void precision_status(const App& app, OverlayInfo& info) {
         info.precision = "precision: float";
         info.precision_detail =
             app.state.slice_dim == 2 && app.state.precision == Precision::automatic
-                ? std::format("perturbation below scale {:g}", k_perturbation_scale)
+                ? mj::format("perturbation below scale {:g}", k_perturbation_scale)
                 : " ";
     } else if (app.renderer->last_draw_mode() == DrawMode::perturbation && reference) {
         const double seconds = reference->seconds;
         info.precision =
-            std::format("precision: perturbation, ref {} it, {}",
+            mj::format("precision: perturbation, ref {} it, {}",
                         std::max(reference->primary_length, reference->critical_length) - 1,
-                        seconds < 1.0 ? std::format("{:.2g} ms", 1000.0 * seconds)
-                                      : std::format("{:.1f} s", seconds));
+                        seconds < 1.0 ? mj::format("{:.2g} ms", 1000.0 * seconds)
+                                      : mj::format("{:.1f} s", seconds));
         info.precision_detail = reference->arithmetic;
     } else {
         info.precision = "precision: perturbation, waiting for reference";
@@ -732,7 +732,7 @@ void precision_status(const App& app, OverlayInfo& info) {
     }
     if (app.reference_job.running())
         info.precision_detail =
-            std::format("computing reference ... {:.1f} s", app.reference_job.running_seconds());
+            mj::format("computing reference ... {:.1f} s", app.reference_job.running_seconds());
     if (too_deep_for_build(app.state)) {
         info.precision_detail = "too deep without MPFR: the view drifts off its coordinates";
         info.precision_warning = true;

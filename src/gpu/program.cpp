@@ -1,7 +1,8 @@
 #include "gpu/program.hpp"
 
+#include "core/compat.hpp"
+
 #include <chrono>
-#include <format>
 
 namespace mj {
 namespace {
@@ -101,11 +102,11 @@ bool Program::poll() {
             GLint compiled = GL_FALSE;
             glGetShaderiv(pending_shaders_[i], GL_COMPILE_STATUS, &compiled);
             if (!compiled)
-                error_ += std::format(
+                error_ += mj::format(
                     "{} shader:\n{}\n", stage_names[i],
                     map_log_to_files(shader_log(pending_shaders_[i]), pending_sources_[i]));
         }
-        if (error_.empty()) error_ = std::format("link:\n{}\n", program_log(pending_));
+        if (error_.empty()) error_ = mj::format("link:\n{}\n", program_log(pending_));
         discard_pending();
         return false;
     }

@@ -1,6 +1,7 @@
 #include "app/field_editor.hpp"
 
 #include "app/widgets.hpp"
+#include "core/compat.hpp"
 #include "core/state_fields.hpp"
 
 #include <imgui.h>
@@ -8,7 +9,6 @@
 #include <algorithm>
 #include <cctype>
 #include <cmath>
-#include <format>
 #include <string>
 #include <unordered_map>
 #include <utility>
@@ -20,7 +20,7 @@ namespace {
 const ImVec4 k_changed{1.0f, 0.85f, 0.35f, 1.0f}; // differs from the default
 
 std::string join_path(std::string_view prefix, std::string_view name) {
-    return prefix.empty() ? std::string(name) : std::format("{}.{}", prefix, name);
+    return prefix.empty() ? std::string(name) : mj::format("{}.{}", prefix, name);
 }
 
 std::string lowercase(std::string_view text) {
@@ -175,7 +175,7 @@ public:
             ImGui::TableNextRow();
             ImGui::TableSetColumnIndex(0);
             ImGui::AlignTextToFramePadding();
-            ImGui::TextUnformatted(std::format("  [{}]", col).c_str());
+            ImGui::TextUnformatted(mj::format("  [{}]", col).c_str());
             ImGui::TableSetColumnIndex(1);
             ImGui::PushID(col);
             ImGui::SetNextItemWidth(-FLT_MIN);
@@ -212,9 +212,9 @@ public:
         leaf(name, value, [&] {
             if (max - min < 8) {
                 bool changed = false;
-                if (ImGui::BeginCombo("##", std::format("{}", value).c_str())) {
+                if (ImGui::BeginCombo("##", mj::format("{}", value).c_str())) {
                     for (int i = min; i <= max; ++i)
-                        if (ImGui::Selectable(std::format("{}", i).c_str(), i == value)) {
+                        if (ImGui::Selectable(mj::format("{}", i).c_str(), i == value)) {
                             value = i;
                             changed = true;
                         }
@@ -294,7 +294,7 @@ private:
             }
             if (!node && ImGui::MenuItem("copy as set command"))
                 if (const auto json = field_json(context_.state, path))
-                    ImGui::SetClipboardText(std::format("set {} {}", path, *json).c_str());
+                    ImGui::SetClipboardText(mj::format("set {} {}", path, *json).c_str());
             ImGui::EndPopup();
         }
     }

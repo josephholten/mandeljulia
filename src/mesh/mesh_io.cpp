@@ -1,10 +1,11 @@
 #include "mesh/mesh_io.hpp"
 
+#include "core/compat.hpp"
+
 #include <algorithm>
 #include <bit>
 #include <cmath>
 #include <cstring>
-#include <format>
 #include <fstream>
 #include <limits>
 #include <numeric>
@@ -33,7 +34,7 @@ template <class T> T get(const char* bytes) {
 }
 
 Result<void> write_failed(const std::filesystem::path& path) {
-    return std::unexpected(Error{std::format("{}: cannot write", path.string())});
+    return mj::unexpected(Error{mj::format("{}: cannot write", path.string())});
 }
 
 // Writes `buffer` out once it holds about 4 MB.
@@ -58,7 +59,7 @@ std::array<float, 3> facet_normal(const std::array<float, 3>& a, const std::arra
 
 Result<std::string> read_file(const std::filesystem::path& path) {
     std::ifstream in(path, std::ios::binary);
-    if (!in) return std::unexpected(Error{std::format("{}: cannot open", path.string())});
+    if (!in) return mj::unexpected(Error{mj::format("{}: cannot open", path.string())});
     std::ostringstream text;
     text << in.rdbuf();
     return std::move(text).str();
@@ -89,7 +90,7 @@ template <class Body> void parallel_chunks(std::size_t n, unsigned threads, Body
 
 Result<void> write_stl(const std::filesystem::path& path, const Mesh& mesh) {
     if (mesh.triangles.size() > std::numeric_limits<std::uint32_t>::max())
-        return std::unexpected(Error{"too many triangles for STL"});
+        return mj::unexpected(Error{"too many triangles for STL"});
     std::ofstream out(path, std::ios::binary);
     if (!out) return write_failed(path);
     std::vector<char> buffer;
@@ -117,12 +118,12 @@ Result<void> write_ply(const std::filesystem::path& path, const Mesh& mesh) {
     std::ofstream out(path, std::ios::binary);
     if (!out) return write_failed(path);
     const bool colors = !mesh.colors.empty() && mesh.colors.size() == mesh.vertices.size();
-    std::string header = std::format("ply\nformat binary_little_endian 1.0\ncomment mjmesh, "
+    std::string header = mj::format("ply\nformat binary_little_endian 1.0\ncomment mjmesh, "
                                      "millimetres\nelement vertex {}\nproperty float x\n"
                                      "property float y\nproperty float z\n",
                                      mesh.vertices.size());
     if (colors) header += "property uchar red\nproperty uchar green\nproperty uchar blue\n";
-    header += std::format("element face {}\nproperty list uchar uint vertex_indices\n"
+    header += mj::format("element face {}\nproperty list uchar uint vertex_indices\n"
                           "end_header\n",
                           mesh.triangles.size());
     std::vector<char> buffer(header.begin(), header.end());
@@ -144,15 +145,15 @@ Result<void> write_mesh(const std::filesystem::path& path, const Mesh& mesh) {
     const std::string extension = path.extension().string();
     if (extension == ".stl" || extension == ".STL") return write_stl(path, mesh);
     if (extension == ".ply" || extension == ".PLY") return write_ply(path, mesh);
-    return std::unexpected(
-        Error{std::format("{}: unknown mesh format (use .stl or .ply)", path.string())});
+    return mj::unexpected(
+        Error{mj::format("{}: unknown mesh format (use .stl or .ply)", path.string())});
 }
 
 Result<Mesh> read_stl(const std::filesystem::path& path) {
     auto data = read_file(path);
-    if (!data) return std::unexpected(data.error());
+    if (!data) return mj::unexpected(data.error());
     const auto bad = [&] {
-        return std::unexpected(Error{std::format("{}: not a binary STL file", path.string())});
+        return mj::unexpected(Error{mj::format("{}: not a binary STL file", path.string())});
     };
     if (data->size() < 84) return bad();
     const std::uint32_t count = get<std::uint32_t>(data->data() + 80);
@@ -171,9 +172,9 @@ Result<Mesh> read_stl(const std::filesystem::path& path) {
 
 Result<Mesh> read_ply(const std::filesystem::path& path) {
     auto data = read_file(path);
-    if (!data) return std::unexpected(data.error());
+    if (!data) return mj::unexpected(data.error());
     const auto bad = [&](std::string_view why) {
-        return std::unexpected(Error{std::format("{}: {}", path.string(), why)});
+        return mj::unexpected(Error{mj::format("{}: {}", path.string(), why)});
     };
     const std::size_t end = data->find("end_header\n");
     if (!data->starts_with("ply\n") || end == std::string::npos) return bad("not a PLY file");

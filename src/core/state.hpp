@@ -3,11 +3,11 @@
 // The complete, serialisable view state. One state file is one preset; partial files layer
 // on top of a full state (apply_json only touches the keys it contains).
 
+#include "core/compat.hpp"
 #include "core/decimal.hpp"
 #include "core/function_view.hpp"
 #include "core/so4.hpp"
 
-#include <expected>
 #include <filesystem>
 #include <optional>
 #include <string>
@@ -20,7 +20,7 @@ struct Error {
     std::string message;
 };
 
-template <class T> using Result = std::expected<T, Error>;
+template <class T> using Result = mj::expected<T, Error>;
 
 inline constexpr int k_state_schema = 1;
 

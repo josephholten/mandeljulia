@@ -1,8 +1,8 @@
 #include "gpu/shader_source.hpp"
 
+#include "core/compat.hpp"
 #include "core/embedded.hpp"
 
-#include <format>
 #include <fstream>
 #include <regex>
 #include <sstream>
@@ -30,15 +30,15 @@ struct Assembler {
 
     Result<void> append(const std::filesystem::path& file, int depth) {
         if (depth > k_max_include_depth)
-            return std::unexpected(
-                Error{std::format("{}: includes nested too deeply", file.string())});
+            return mj::unexpected(
+                Error{mj::format("{}: includes nested too deeply", file.string())});
         auto text = files.read(file);
-        if (!text) return std::unexpected(text.error());
+        if (!text) return mj::unexpected(text.error());
         std::istringstream stream(std::move(*text));
 
         const int index = static_cast<int>(out.files.size());
         out.files.push_back(file);
-        out.text += std::format("#line 1 {}\n", index);
+        out.text += mj::format("#line 1 {}\n", index);
 
         std::string line;
         int number = 0;
@@ -51,11 +51,11 @@ struct Assembler {
                 const auto open = view.find('"');
                 const auto close = view.rfind('"');
                 if (open == std::string_view::npos || close <= open)
-                    return std::unexpected(Error{
-                        std::format("{}:{}: expected #include \"file\"", file.string(), number)});
+                    return mj::unexpected(Error{
+                        mj::format("{}:{}: expected #include \"file\"", file.string(), number)});
                 const std::filesystem::path included(view.substr(open + 1, close - open - 1));
                 if (auto ok = append(included, depth + 1); !ok) return ok;
-                out.text += std::format("#line {} {}\n", number + 1, index);
+                out.text += mj::format("#line {} {}\n", number + 1, index);
                 continue;
             }
             out.text += line;
@@ -71,10 +71,10 @@ Result<std::string> ShaderFiles::read(const std::filesystem::path& file) const {
     if (root_.empty()) {
         for (const EmbeddedFile& embedded : embedded_shaders())
             if (embedded.name == file.generic_string()) return std::string(embedded.data);
-        return std::unexpected(Error{std::format("{}: not built in", file.generic_string())});
+        return mj::unexpected(Error{mj::format("{}: not built in", file.generic_string())});
     }
     std::ifstream stream(root_ / file, std::ios::binary);
-    if (!stream) return std::unexpected(Error{std::format("{}: cannot open", file.string())});
+    if (!stream) return mj::unexpected(Error{mj::format("{}: cannot open", file.string())});
     std::ostringstream text;
     text << stream.rdbuf();
     return std::move(text).str();
@@ -105,8 +105,8 @@ Result<ShaderSource> assemble_shader(const ShaderFiles& files, const std::filesy
     Assembler assembler{files, {}};
     assembler.out.text = header(target);
     for (const std::string& define : defines)
-        assembler.out.text += std::format("#define {}\n", define);
-    if (auto ok = assembler.append(file, 0); !ok) return std::unexpected(ok.error());
+        assembler.out.text += mj::format("#define {}\n", define);
+    if (auto ok = assembler.append(file, 0); !ok) return mj::unexpected(ok.error());
     return std::move(assembler.out);
 }
 
@@ -121,7 +121,7 @@ std::string map_log_to_files(const std::string& log, const ShaderSource& source)
         if (index >= source.files.size()) continue;
         const std::string line = match[2].matched ? match[2].str() : match[3].str();
         result.append(last, match[0].first);
-        result += std::format("{}:{}", source.files[index].generic_string(), line);
+        result += mj::format("{}:{}", source.files[index].generic_string(), line);
         last = match[0].second;
     }
     result.append(last, log.cend());

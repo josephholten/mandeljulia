@@ -1,10 +1,11 @@
 #include "mesh/voxel_field.hpp"
 
+#include "core/compat.hpp"
+
 #include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <cstring>
-#include <format>
 #include <limits>
 #include <string>
 #include <thread>
@@ -33,23 +34,23 @@ void uniform(GLint location, const Vec4& v) {
 
 Result<void> gl_check(const char* what) {
     if (const GLenum error = glGetError(); error != GL_NO_ERROR)
-        return std::unexpected(Error{std::format("GL error 0x{:x} {}", error, what)});
+        return mj::unexpected(Error{mj::format("GL error 0x{:x} {}", error, what)});
     return {};
 }
 
 Result<void> build(Program& program, const ShaderFiles& files, GlslTarget target,
                    std::span<const std::string> defines) {
     auto vertex = assemble_shader(files, "fullscreen.vert", target);
-    if (!vertex) return std::unexpected(vertex.error());
+    if (!vertex) return mj::unexpected(vertex.error());
     auto fragment = assemble_shader(files, "voxel_field.frag", target, defines);
-    if (!fragment) return std::unexpected(fragment.error());
+    if (!fragment) return mj::unexpected(fragment.error());
     program.build(std::move(*vertex), std::move(*fragment));
     while (program.building()) {
         program.poll();
         if (program.building()) std::this_thread::sleep_for(std::chrono::milliseconds(1));
     }
     if (!program.id())
-        return std::unexpected(Error{std::format("voxel_field.frag: {}", program.error())});
+        return mj::unexpected(Error{mj::format("voxel_field.frag: {}", program.error())});
     return {};
 }
 
@@ -58,10 +59,10 @@ Result<void> build(Program& program, const ShaderFiles& files, GlslTarget target
 Result<std::unique_ptr<VoxelField>> VoxelField::create(const ShaderFiles& files,
                                                        GlslTarget target) {
     std::unique_ptr<VoxelField> field(new VoxelField);
-    if (auto ok = build(field->field_, files, target, {}); !ok) return std::unexpected(ok.error());
+    if (auto ok = build(field->field_, files, target, {}); !ok) return mj::unexpected(ok.error());
     const std::string solid[] = {"MJ_OUTPUT_SOLID 1"};
     if (auto ok = build(field->solid_, files, target, solid); !ok)
-        return std::unexpected(ok.error());
+        return mj::unexpected(ok.error());
     glGenVertexArrays(1, &field->vao_);
     // GLES and WebGL 2 render to R32F only with EXT_color_buffer_float.
     GLuint texture = 0, framebuffer = 0;
@@ -122,8 +123,8 @@ Result<void> VoxelField::run(const Program& program, const FieldGrid& grid, bool
     glGetIntegerv(GL_MAX_VIEWPORT_DIMS, max_viewport);
     max_size = std::min({max_size, max_viewport[0], max_viewport[1]});
     if (nx > max_size || ny > max_size)
-        return std::unexpected(Error{
-            std::format("slabs of {}x{} exceed the GPU's {} pixels per side", nx, ny, max_size)});
+        return mj::unexpected(Error{
+            mj::format("slabs of {}x{} exceed the GPU's {} pixels per side", nx, ny, max_size)});
 
     // Tiles: as many slabs per draw as fit the pixel budget and the texture size.
     const long long slab_pixels = static_cast<long long>(nx) * ny;
@@ -175,7 +176,7 @@ Result<void> VoxelField::run(const Program& program, const FieldGrid& grid, bool
             glDeleteTextures(1, &mask);
         }
     } cleanup{target, framebuffer, mask, pack};
-    if (!complete) return std::unexpected(Error{"voxel field framebuffer incomplete"});
+    if (!complete) return mj::unexpected(Error{"voxel field framebuffer incomplete"});
     if (auto ok = gl_check("setting up the voxel field"); !ok) return ok;
 
     const GLuint id = program.id();
@@ -231,7 +232,7 @@ Result<void> VoxelField::run(const Program& program, const FieldGrid& grid, bool
         const auto* data = static_cast<const std::uint8_t*>(
             glMapBufferRange(GL_PIXEL_PACK_BUFFER, 0, static_cast<GLsizeiptr>(pixels * pixel_size),
                              GL_MAP_READ_BIT));
-        if (!data) return std::unexpected(Error{"cannot map the read-back buffer"});
+        if (!data) return mj::unexpected(Error{"cannot map the read-back buffer"});
         deliver_tiles(batch, data);
         glUnmapBuffer(GL_PIXEL_PACK_BUFFER);
         glBindBuffer(GL_PIXEL_PACK_BUFFER, 0);

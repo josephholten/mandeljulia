@@ -2,6 +2,7 @@
 // The field runs on the GPU without a window (EGL on Linux); cleanup and marching cubes run
 // on the CPU. See src/mesh/slice_mesh.hpp for the pipeline.
 
+#include "core/compat.hpp"
 #include "core/decimal.hpp"
 #include "gpu/headless.hpp"
 #include "mesh/mesh_io.hpp"
@@ -12,7 +13,6 @@
 #include <cmath>
 #include <cstdio>
 #include <filesystem>
-#include <format>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -98,7 +98,7 @@ bool parse_box(std::string_view text, std::array<double, 6>& box) {
 
 Result<Options> parse(int argc, char** argv) {
     Options o;
-    auto fail = [](std::string message) { return std::unexpected(Error{std::move(message)}); };
+    auto fail = [](std::string message) { return mj::unexpected(Error{std::move(message)}); };
     for (int i = 1; i < argc; ++i) {
         const std::string_view arg = argv[i];
         const bool has_value = i + 1 < argc;
@@ -153,7 +153,7 @@ Result<Options> parse(int argc, char** argv) {
                 !(o.mesh.bailout >= 2.0 && o.mesh.bailout <= 1e9))
                 return fail("--bailout: expected a number from 2 to 1e9");
         } else if (arg.starts_with("-"))
-            return fail(std::format("unknown option {}", arg));
+            return fail(mj::format("unknown option {}", arg));
         else if (o.input.empty())
             o.input = arg;
         else
@@ -165,7 +165,7 @@ Result<Options> parse(int argc, char** argv) {
         const std::string extension = output.extension().string();
         if (extension != ".stl" && extension != ".ply" && extension != ".STL" &&
             extension != ".PLY")
-            return fail(std::format("{}: unknown mesh format (use .stl or .ply)", output.string()));
+            return fail(mj::format("{}: unknown mesh format (use .stl or .ply)", output.string()));
     }
     return o;
 }
@@ -199,8 +199,8 @@ int main(int argc, char** argv) {
     for (const auto& setting : o.settings)
         if (state)
             if (auto applied = apply_setting(*state, setting); !applied)
-                state = std::unexpected(applied.error());
-    if (!state) return fail(std::format("{}: {}", o.input.string(), state.error().message));
+                state = mj::unexpected(applied.error());
+    if (!state) return fail(mj::format("{}: {}", o.input.string(), state.error().message));
 
     auto context = HeadlessContext::create();
     if (!context) return fail(context.error().message);
@@ -211,7 +211,7 @@ int main(int argc, char** argv) {
     const auto log = [&](std::string_view line) {
         if (!o.quiet) std::printf("%.*s\n", static_cast<int>(line.size()), line.data());
     };
-    log(std::format("{}; shaders {}", (*context)->description(), shaders.description()));
+    log(mj::format("{}; shaders {}", (*context)->description(), shaders.description()));
 
     SliceMeshStats stats;
     const auto start = std::chrono::steady_clock::now();
@@ -222,26 +222,26 @@ int main(int argc, char** argv) {
     const double mm = stats.mm_per_unit;
     const double total = static_cast<double>(box.n[0]) * box.n[1] * box.n[2];
     const Vec3 hi = box.max();
-    log(std::format("box [{:.4g}, {:.4g}] x [{:.4g}, {:.4g}] x [{:.4g}, {:.4g}], {} x {} x {} "
+    log(mj::format("box [{:.4g}, {:.4g}] x [{:.4g}, {:.4g}] x [{:.4g}, {:.4g}], {} x {} x {} "
                     "voxels of {:.4g} ({:.3f} mm), thicken {:.4g} ({:.3f} mm), {} iterations",
                     box.min[0], hi[0], box.min[1], hi[1], box.min[2], hi[2], box.n[0], box.n[1],
                     box.n[2], box.h, box.h * mm, stats.thicken, stats.thicken * mm,
                     state->max_iterations));
-    log(std::format("  field (GPU)        {:7.2f} s  solid {} voxels ({:.2f}%)",
+    log(mj::format("  field (GPU)        {:7.2f} s  solid {} voxels ({:.2f}%)",
                     stats.field_seconds, with_commas(stats.solid_voxels),
                     100.0 * static_cast<double>(stats.solid_voxels) / total));
     if (o.mesh.close_radius > 0)
-        log(std::format("  close              {:7.2f} s  added {} voxels", stats.close_seconds,
+        log(mj::format("  close              {:7.2f} s  added {} voxels", stats.close_seconds,
                         with_commas(stats.closed_voxels)));
     if (o.mesh.fill_cavities)
-        log(std::format("  fill cavities      {:7.2f} s  filled {} voxels", stats.fill_seconds,
+        log(mj::format("  fill cavities      {:7.2f} s  filled {} voxels", stats.fill_seconds,
                         with_commas(stats.filled_voxels)));
-    log(std::format("  components         {:7.2f} s  {} found, {} kept (largest {} voxels), "
+    log(mj::format("  components         {:7.2f} s  {} found, {} kept (largest {} voxels), "
                     "removed {} voxels",
                     stats.components_seconds, with_commas(stats.components.components),
                     with_commas(stats.components.kept), with_commas(stats.components.largest),
                     with_commas(stats.components.removed_voxels)));
-    log(std::format("  surface (GPU + MC) {:7.2f} s  marching cubes {:.2f} s, field at {:.2f}% "
+    log(mj::format("  surface (GPU + MC) {:7.2f} s  marching cubes {:.2f} s, field at {:.2f}% "
                     "of voxels",
                     stats.surface_seconds, stats.marching_cubes_seconds,
                     100.0 * static_cast<double>(stats.needed_voxels) / total));
@@ -250,18 +250,18 @@ int main(int argc, char** argv) {
     const MeshReport report = check_mesh(*mesh);
     const double check_seconds =
         std::chrono::duration<double>(std::chrono::steady_clock::now() - check_start).count();
-    log(std::format("  check              {:7.2f} s", check_seconds));
+    log(mj::format("  check              {:7.2f} s", check_seconds));
     const auto yes = [](bool b) { return b ? "yes" : "NO"; };
-    log(std::format("mesh: {} triangles, {} vertices, {} component(s), Euler characteristic {}",
+    log(mj::format("mesh: {} triangles, {} vertices, {} component(s), Euler characteristic {}",
                     with_commas(report.triangles), with_commas(report.vertices),
                     with_commas(report.components), report.euler));
-    log(std::format("  watertight {}, manifold {}, oriented {} (boundary edges {}, non-manifold "
+    log(mj::format("  watertight {}, manifold {}, oriented {} (boundary edges {}, non-manifold "
                     "edges {}, misoriented edges {}, non-manifold vertices {}, degenerate "
                     "triangles {})",
                     yes(report.watertight()), yes(report.manifold()), yes(report.oriented()),
                     report.boundary_edges, report.nonmanifold_edges, report.misoriented_edges,
                     report.nonmanifold_vertices, report.degenerate_triangles));
-    log(std::format("  volume {:.2f} cm^3, area {:.1f} cm^2, size {:.1f} x {:.1f} x {:.1f} mm",
+    log(mj::format("  volume {:.2f} cm^3, area {:.1f} cm^2, size {:.1f} x {:.1f} x {:.1f} mm",
                     report.volume / 1000.0, report.area / 100.0, report.max[0] - report.min[0],
                     report.max[1] - report.min[1], report.max[2] - report.min[2]));
 
@@ -271,12 +271,12 @@ int main(int argc, char** argv) {
             return fail(written.error().message);
         std::error_code ec;
         const auto bytes = std::filesystem::file_size(output, ec);
-        log(std::format(
+        log(mj::format(
             "wrote {} ({:.1f} MB, {:.2f} s)", output.string(),
             ec ? 0.0 : static_cast<double>(bytes) / 1e6,
             std::chrono::duration<double>(std::chrono::steady_clock::now() - write_start).count()));
     }
-    log(std::format(
+    log(mj::format(
         "total {:.2f} s",
         std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count()));
     if (!report.manifold() || report.volume <= 0.0) {

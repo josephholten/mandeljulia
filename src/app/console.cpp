@@ -1,6 +1,7 @@
 #include "app/console.hpp"
 
 #include "app/widgets.hpp"
+#include "core/compat.hpp"
 
 #include <SDL3/SDL_log.h>
 #include <imgui.h>
@@ -8,7 +9,6 @@
 #include <algorithm>
 #include <charconv>
 #include <deque>
-#include <format>
 #include <mutex>
 #include <string>
 #include <string_view>
@@ -126,8 +126,8 @@ void help() {
 void get(const ViewState& state, std::string_view key) {
     if (!key.empty()) {
         if (const auto json = field_json(state, key))
-            return add_line(Kind::output, std::format("{} = {}", key, one_line(*json)));
-        return add_line(Kind::error, std::format("unknown key \"{}\"", key));
+            return add_line(Kind::output, mj::format("{} = {}", key, one_line(*json)));
+        return add_line(Kind::error, mj::format("unknown key \"{}\"", key));
     }
     static const std::vector<FieldText> defaults = list_fields(ViewState{});
     const std::vector<FieldText> fields = list_fields(state);
@@ -152,7 +152,7 @@ bool set(ViewState& state, std::string_view arguments) {
             return false;
         }
         setting =
-            std::format("{}={}", arguments.substr(0, space), trim(arguments.substr(space + 1)));
+            mj::format("{}={}", arguments.substr(0, space), trim(arguments.substr(space + 1)));
     }
     if (auto applied = apply_setting(state, setting); !applied) {
         add_line(Kind::error, without_prefix(applied.error().message));
@@ -170,10 +170,10 @@ bool reset(ViewState& state, std::string_view key) {
     }
     const auto json = field_json(ViewState{}, key);
     if (!json) {
-        add_line(Kind::error, std::format("unknown key \"{}\"", key));
+        add_line(Kind::error, mj::format("unknown key \"{}\"", key));
         return false;
     }
-    if (auto applied = apply_setting(state, std::format("{}={}", key, *json)); !applied) {
+    if (auto applied = apply_setting(state, mj::format("{}={}", key, *json)); !applied) {
         add_line(Kind::error, without_prefix(applied.error().message));
         return false;
     }
@@ -197,7 +197,7 @@ void mesh(std::string_view arguments, MeshExportOptions options, OverlayRequests
             options.format = word == "stl" ? MeshFormat::stl : MeshFormat::ply;
         else
             return add_line(Kind::error,
-                            std::format("mesh: expected a resolution (8 to {}), stl or ply",
+                            mj::format("mesh: expected a resolution (8 to {}), stl or ply",
                                         k_max_mesh_resolution));
     }
     requests.export_mesh = options;
@@ -207,7 +207,7 @@ bool execute(ViewState& state, std::string_view command, OverlayRequests& reques
              const MeshExportOptions& mesh_options) {
     OverlayAction& action = requests.action;
     command = trim(command);
-    add_line(Kind::command, std::format("> {}", command));
+    add_line(Kind::command, mj::format("> {}", command));
     const size_t space = command.find_first_of(" \t");
     const std::string_view verb = command.substr(0, space);
     const std::string_view rest =
@@ -231,7 +231,7 @@ bool execute(ViewState& state, std::string_view command, OverlayRequests& reques
     } else if (rest.empty() && command.find('=') != std::string_view::npos) {
         return set(state, command); // a bare KEY=VALUE, as mjrender --set takes it
     } else {
-        add_line(Kind::error, std::format("unknown command \"{}\" (help lists them)", verb));
+        add_line(Kind::error, mj::format("unknown command \"{}\" (help lists them)", verb));
     }
     return false;
 }
@@ -271,7 +271,7 @@ void complete(ImGuiInputTextCallbackData* data) {
         return;
     }
     std::string list;
-    for (std::string_view c : candidates) list += std::format("{}  ", c);
+    for (std::string_view c : candidates) list += mj::format("{}  ", c);
     add_line(Kind::output, list);
 }
 

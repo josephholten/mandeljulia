@@ -1,10 +1,10 @@
 #include "gpu/function_renderer.hpp"
 
+#include "core/compat.hpp"
 #include "core/expression.hpp"
 
 #include <algorithm>
 #include <cmath>
-#include <format>
 #include <limits>
 #include <numbers>
 
@@ -37,7 +37,7 @@ void uniform(GLint location, const Vec4& v) {
 // "function.w: column 4: missing ...", then the expression with a caret under that column.
 std::string describe_error(std::string_view field, std::string_view text,
                            const ExpressionError& error) {
-    return std::format("function.{}: {}\n  {}\n  {}^", field, error.what(), text,
+    return mj::format("function.{}: {}\n  {}\n  {}^", field, error.what(), text,
                        std::string(std::min(error.position, text.size()), ' '));
 }
 

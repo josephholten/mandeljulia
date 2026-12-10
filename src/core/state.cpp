@@ -1,12 +1,12 @@
 #include "core/state.hpp"
 
+#include "core/compat.hpp"
 #include "core/state_fields.hpp"
 
 #include <yyjson.h>
 
 #include <algorithm>
 #include <cmath>
-#include <format>
 #include <fstream>
 #include <memory>
 #include <numbers>
@@ -33,9 +33,9 @@ std::string json_string(std::string_view text) {
     std::string out = "\"";
     for (const char c : text) {
         if (c == '"' || c == '\\')
-            out += std::format("\\{}", c);
+            out += mj::format("\\{}", c);
         else if (static_cast<unsigned char>(c) < 0x20)
-            out += std::format("\\u{:04x}", static_cast<unsigned char>(c));
+            out += mj::format("\\u{:04x}", static_cast<unsigned char>(c));
         else
             out += c;
     }
@@ -43,7 +43,7 @@ std::string json_string(std::string_view text) {
 }
 
 std::string join_path(std::string_view prefix, std::string_view name) {
-    return prefix.empty() ? std::string(name) : std::format("{}.{}", prefix, name);
+    return prefix.empty() ? std::string(name) : mj::format("{}.{}", prefix, name);
 }
 
 // --- reading ---------------------------------------------------------------------------------
@@ -71,7 +71,7 @@ public:
         if (!expect_array(value, path)) return;
         Vec4 result{};
         for (size_t i = 0; i < 4 && !error; ++i)
-            store_into(read_coordinate(yyjson_arr_get(value, i), std::format("{}[{}]", path, i)),
+            store_into(read_coordinate(yyjson_arr_get(value, i), mj::format("{}[{}]", path, i)),
                        result[i]);
         if (!error) out = result;
     }
@@ -84,7 +84,7 @@ public:
         Point4 result;
         for (size_t i = 0; i < 4 && !error; ++i) {
             yyjson_val* entry = yyjson_arr_get(value, i);
-            const std::string entry_path = std::format("{}[{}]", path, i);
+            const std::string entry_path = mj::format("{}[{}]", path, i);
             if (yyjson_is_num(entry)) {
                 const double x = yyjson_get_num(entry);
                 if (!std::isfinite(x)) return fail(entry_path, "non-finite number");
@@ -93,7 +93,7 @@ public:
                 auto decimal = Decimal::parse(yyjson_get_str(entry));
                 if (!decimal)
                     return fail(entry_path,
-                                std::format("invalid decimal \"{}\"", yyjson_get_str(entry)));
+                                mj::format("invalid decimal \"{}\"", yyjson_get_str(entry)));
                 result[i] = *decimal;
             } else {
                 return fail(entry_path, "expected a decimal string or a number");
@@ -110,7 +110,7 @@ public:
             return fail(path, "expected [r, g, b]");
         Color result{};
         for (size_t i = 0; i < 3 && !error; ++i)
-            store_into(read_number(yyjson_arr_get(value, i), std::format("{}[{}]", path, i)),
+            store_into(read_number(yyjson_arr_get(value, i), mj::format("{}[{}]", path, i)),
                        result[i]);
         if (!error) out = result;
     }
@@ -122,12 +122,12 @@ public:
         if (!expect_array(value, path)) return;
         Mat4 result{};
         for (size_t col = 0; col < 4 && !error; ++col) {
-            const std::string column_path = std::format("{}[{}]", path, col);
+            const std::string column_path = mj::format("{}[{}]", path, col);
             yyjson_val* column = yyjson_arr_get(value, col);
             if (!expect_array(column, column_path)) return;
             for (size_t row = 0; row < 4 && !error; ++row)
                 store_into(read_number(yyjson_arr_get(column, row),
-                                       std::format("{}[{}]", column_path, row)),
+                                       mj::format("{}[{}]", column_path, row)),
                            result[col][row]);
         }
         if (!error) out = result;
@@ -140,7 +140,7 @@ public:
         if (!yyjson_is_int(value)) return fail(path, "expected an integer");
         const int64_t number = yyjson_get_sint(value);
         if (number < min || number > max)
-            return fail(path, std::format("must be in [{}, {}]", min, max));
+            return fail(path, mj::format("must be in [{}, {}]", min, max));
         out = static_cast<int>(number);
     }
 
@@ -162,8 +162,8 @@ public:
                     return;
                 }
         std::string expected;
-        for (std::string_view candidate : names) expected += std::format(" \"{}\"", candidate);
-        fail(join_path(path_, name), std::format("expected one of{}", expected));
+        for (std::string_view candidate : names) expected += mj::format(" \"{}\"", candidate);
+        fail(join_path(path_, name), mj::format("expected one of{}", expected));
     }
 
     void text(std::string_view name, std::string& out) {
@@ -204,7 +204,7 @@ private:
     }
 
     void fail(std::string_view path, std::string_view what) {
-        if (!error) error = Error{std::format("{}: {}", path, what)};
+        if (!error) error = Error{mj::format("{}: {}", path, what)};
     }
 
     bool expect_array(yyjson_val* value, std::string_view path) {
@@ -215,7 +215,7 @@ private:
 
     Result<double> read_number(yyjson_val* value, std::string_view path) {
         if (!yyjson_is_num(value))
-            return std::unexpected(Error{std::format("{}: expected a number", path)});
+            return mj::unexpected(Error{mj::format("{}: expected a number", path)});
         return yyjson_get_num(value);
     }
 
@@ -228,10 +228,10 @@ private:
             const char* end = yyjson_read_number(text, &number, 0, nullptr, nullptr);
             if (end == text + yyjson_get_len(value) && yyjson_is_num(&number))
                 return yyjson_get_num(&number);
-            return std::unexpected(Error{std::format("{}: invalid decimal \"{}\"", path, text)});
+            return mj::unexpected(Error{mj::format("{}: invalid decimal \"{}\"", path, text)});
         }
-        return std::unexpected(
-            Error{std::format("{}: expected a decimal string or a number", path)});
+        return mj::unexpected(
+            Error{mj::format("{}: expected a decimal string or a number", path)});
     }
 
     void store_into(Result<double> number, double& out) {
@@ -250,7 +250,7 @@ private:
         }
         if (!std::isfinite(*number) || *number < bounds.min || *number > bounds.max)
             return fail(join_path(path_, name),
-                        std::format("must be in [{:.6g}, {:.6g}]", bounds.min, bounds.max));
+                        mj::format("must be in [{:.6g}, {:.6g}]", bounds.min, bounds.max));
         out = *number;
     }
 
@@ -279,25 +279,25 @@ public:
     void coordinates(std::string_view name, const Vec4& v) {
         key(name);
         out +=
-            std::format("[{}, {}, {}, {}]", quoted(v[0]), quoted(v[1]), quoted(v[2]), quoted(v[3]));
+            mj::format("[{}, {}, {}, {}]", quoted(v[0]), quoted(v[1]), quoted(v[2]), quoted(v[3]));
     }
 
     void point(std::string_view name, const Point4& p) {
         key(name);
-        out += std::format("[\"{}\", \"{}\", \"{}\", \"{}\"]", p[0].to_string(), p[1].to_string(),
+        out += mj::format("[\"{}\", \"{}\", \"{}\", \"{}\"]", p[0].to_string(), p[1].to_string(),
                            p[2].to_string(), p[3].to_string());
     }
 
     void color(std::string_view name, const Color& c) {
         key(name);
-        out += std::format("[{}, {}, {}]", json_number(c[0]), json_number(c[1]), json_number(c[2]));
+        out += mj::format("[{}, {}, {}]", json_number(c[0]), json_number(c[1]), json_number(c[2]));
     }
 
     void columns(std::string_view name, const Mat4& m) {
         key(name);
         out += "[\n";
         for (int col = 0; col < 4; ++col)
-            out += std::format("{}[{}, {}, {}, {}]{}\n", indent(depth_ + 1), json_number(m[col][0]),
+            out += mj::format("{}[{}, {}, {}, {}]{}\n", indent(depth_ + 1), json_number(m[col][0]),
                                json_number(m[col][1]), json_number(m[col][2]),
                                json_number(m[col][3]), col < 3 ? "," : "");
         out += indent(depth_) + "]";
@@ -305,7 +305,7 @@ public:
 
     void integer(std::string_view name, int value, int, int) {
         key(name);
-        out += std::format("{}", value);
+        out += mj::format("{}", value);
     }
 
     void boolean(std::string_view name, bool value) {
@@ -316,7 +316,7 @@ public:
     template <class E>
     void enumeration(std::string_view name, E value, std::span<const std::string_view> names) {
         key(name);
-        out += std::format("\"{}\"", names[static_cast<size_t>(value)]);
+        out += mj::format("\"{}\"", names[static_cast<size_t>(value)]);
     }
 
     void text(std::string_view name, const std::string& value) {
@@ -332,19 +332,19 @@ public:
     template <class T> static std::string begin_object(const T& value, int depth) {
         JsonWriter nested(depth);
         describe(nested, value);
-        return std::format("{{\n{}\n{}}}", nested.out, indent(depth - 1));
+        return mj::format("{{\n{}\n{}}}", nested.out, indent(depth - 1));
     }
 
     void key(std::string_view name) {
         if (!out.empty()) out += ",\n";
-        out += std::format("{}\"{}\": ", indent(depth_), name);
+        out += mj::format("{}\"{}\": ", indent(depth_), name);
     }
 
 private:
     static std::string indent(int depth) {
         return std::string(2 * static_cast<size_t>(depth), ' ');
     }
-    static std::string quoted(double value) { return std::format("\"{}\"", json_number(value)); }
+    static std::string quoted(double value) { return mj::format("\"{}\"", json_number(value)); }
 
     int depth_;
 };
@@ -358,25 +358,25 @@ public:
     std::vector<FieldText> fields;
 
     void number(std::string_view name, double value, Bounds) {
-        add(name, std::format("{:.6g}", value));
+        add(name, mj::format("{:.6g}", value));
     }
     void coordinate(std::string_view name, double value, Bounds) {
-        add(name, std::format("{:.10g}", value));
+        add(name, mj::format("{:.10g}", value));
     }
     void coordinates(std::string_view name, const Vec4& v) { add(name, vec4(v, "{:.10g}")); }
     void point(std::string_view name, const Point4& p) { add(name, vec4(to_vec4(p), "{:.10g}")); }
 
     void color(std::string_view name, const Color& c) {
-        add(name, std::format("({:.3g}, {:.3g}, {:.3g})", c[0], c[1], c[2]));
+        add(name, mj::format("({:.3g}, {:.3g}, {:.3g})", c[0], c[1], c[2]));
     }
 
     void columns(std::string_view name, const Mat4& m) {
         for (size_t col = 0; col < 4; ++col)
-            add(std::format("{}[{}]", name, col), vec4(m[col], "{:.4f}"));
+            add(mj::format("{}[{}]", name, col), vec4(m[col], "{:.4f}"));
     }
 
     void integer(std::string_view name, int value, int, int) {
-        add(name, std::format("{}", value));
+        add(name, mj::format("{}", value));
     }
 
     void boolean(std::string_view name, bool value) { add(name, value ? "true" : "false"); }
@@ -402,7 +402,7 @@ private:
     static std::string vec4(const Vec4& v, std::string_view format) {
         std::string result = "(";
         for (size_t i = 0; i < 4; ++i)
-            result += std::vformat(format, std::make_format_args(v[i])) + (i < 3 ? ", " : ")");
+            result += mj::vformat(format, mj::make_format_args(v[i])) + (i < 3 ? ", " : ")");
         return result;
     }
 
@@ -524,10 +524,10 @@ Result<void> apply_json(ViewState& state, std::string_view json) {
         yyjson_read_opts(const_cast<char*>(json.data()), json.size(), 0, nullptr, &read_error),
         yyjson_doc_free);
     if (!doc)
-        return std::unexpected(
-            Error{std::format("JSON error at byte {}: {}", read_error.pos, read_error.msg)});
+        return mj::unexpected(
+            Error{mj::format("JSON error at byte {}: {}", read_error.pos, read_error.msg)});
     yyjson_val* root = yyjson_doc_get_root(doc.get());
-    if (!yyjson_is_obj(root)) return std::unexpected(Error{"expected a JSON object"});
+    if (!yyjson_is_obj(root)) return mj::unexpected(Error{"expected a JSON object"});
 
     ViewState next = state;
     JsonReader reader(root, "");
@@ -535,19 +535,19 @@ Result<void> apply_json(ViewState& state, std::string_view json) {
     reader.integer("schema", schema, 1, k_state_schema);
     describe(reader, next);
     reader.reject_unknown_keys();
-    if (reader.error) return std::unexpected(*reader.error);
+    if (reader.error) return mj::unexpected(*reader.error);
 
     const Vec4& domain = next.function.domain;
     if (!(domain[0] < domain[1] && domain[2] < domain[3]))
-        return std::unexpected(
+        return mj::unexpected(
             Error{"function.domain: expected [re_min, re_max, im_min, im_max], min < max"});
 
     // Hand-written axes (e.g. 0.7071) are accepted if nearly orthonormal and then cleaned up;
     // axes that are orthonormal up to rounding are kept bit for bit.
     const double error = orthonormality_error(next.frame.axes);
     if (error > 1e-3)
-        return std::unexpected(
-            Error{std::format("frame.axes: columns are not orthonormal (error {:.3g})", error)});
+        return mj::unexpected(
+            Error{mj::format("frame.axes: columns are not orthonormal (error {:.3g})", error)});
     if (error > 1e-12) next.frame.axes = orthonormalize(next.frame.axes);
 
     state = next;
@@ -557,14 +557,14 @@ Result<void> apply_json(ViewState& state, std::string_view json) {
 Result<void> apply_setting(ViewState& state, std::string_view setting) {
     const auto equals = setting.find('=');
     if (equals == std::string_view::npos || equals == 0)
-        return std::unexpected(Error{std::format("\"{}\": expected key=value", setting)});
+        return mj::unexpected(Error{mj::format("\"{}\": expected key=value", setting)});
     const std::string_view key = setting.substr(0, equals), value = setting.substr(equals + 1);
     auto nested = [&](std::string_view json_value) {
         std::string json(json_value), path(key);
         for (size_t end = path.size();;) {
             const size_t dot = path.rfind('.', end - 1);
             const size_t begin = dot == std::string::npos ? 0 : dot + 1;
-            json = std::format("{{\"{}\": {}}}", path.substr(begin, end - begin), json);
+            json = mj::format("{{\"{}\": {}}}", path.substr(begin, end - begin), json);
             if (dot == std::string::npos) break;
             end = dot;
         }
@@ -572,16 +572,16 @@ Result<void> apply_setting(ViewState& state, std::string_view setting) {
     };
     if (auto applied = apply_json(state, nested(value)); applied) return applied;
     // Not valid as JSON (or the wrong type): try it as a string, e.g. march=distance.
-    auto as_string = apply_json(state, nested(std::format("\"{}\"", value)));
+    auto as_string = apply_json(state, nested(mj::format("\"{}\"", value)));
     if (as_string) return as_string;
-    return std::unexpected(Error{std::format("--set {}: {}", setting, as_string.error().message)});
+    return mj::unexpected(Error{mj::format("--set {}: {}", setting, as_string.error().message)});
 }
 
 std::string to_json(const ViewState& state) {
     JsonWriter writer(1);
     writer.integer("schema", k_state_schema, 1, k_state_schema);
     describe(writer, state);
-    return std::format("{{\n{}\n}}\n", writer.out);
+    return mj::format("{{\n{}\n}}\n", writer.out);
 }
 
 std::vector<FieldText> list_fields(const ViewState& state) {
@@ -598,12 +598,12 @@ std::optional<std::string> field_json(const ViewState& state, std::string_view p
 
 Result<ViewState> load_state_file(const std::filesystem::path& path, ViewState base) {
     std::ifstream file(path, std::ios::binary);
-    if (!file) return std::unexpected(Error{std::format("{}: cannot open", path.string())});
+    if (!file) return mj::unexpected(Error{mj::format("{}: cannot open", path.string())});
     std::ostringstream text;
     text << file.rdbuf();
     if (auto applied = apply_json(base, text.str()); !applied)
-        return std::unexpected(
-            Error{std::format("{}: {}", path.string(), applied.error().message)});
+        return mj::unexpected(
+            Error{mj::format("{}: {}", path.string(), applied.error().message)});
     return base;
 }
 
@@ -615,11 +615,11 @@ Result<void> save_state_file(const std::filesystem::path& path, const ViewState&
         std::ofstream file(temporary, std::ios::binary | std::ios::trunc);
         file << to_json(state);
         if (!file)
-            return std::unexpected(Error{std::format("{}: cannot write", temporary.string())});
+            return mj::unexpected(Error{mj::format("{}: cannot write", temporary.string())});
     }
     std::error_code ec;
     std::filesystem::rename(temporary, path, ec);
-    if (ec) return std::unexpected(Error{std::format("{}: {}", path.string(), ec.message())});
+    if (ec) return mj::unexpected(Error{mj::format("{}: {}", path.string(), ec.message())});
     return {};
 }
 

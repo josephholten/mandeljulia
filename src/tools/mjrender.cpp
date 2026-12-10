@@ -2,6 +2,7 @@
 // Each PNG carries its state, so it can be dropped onto mj or rendered again here.
 // With --path, render an animation (core/path.hpp) to a video and/or numbered PNG frames.
 
+#include "core/compat.hpp"
 #include "core/decimal.hpp"
 #include "core/image.hpp"
 #include "core/path.hpp"
@@ -14,7 +15,6 @@
 #include <chrono>
 #include <cstdio>
 #include <filesystem>
-#include <format>
 #include <memory>
 #include <optional>
 #include <string>
@@ -85,7 +85,7 @@ bool parse_int(std::string_view text, int& out) {
 
 Result<Options> parse(int argc, char** argv) {
     Options o;
-    auto fail = [](std::string message) { return std::unexpected(Error{std::move(message)}); };
+    auto fail = [](std::string message) { return mj::unexpected(Error{std::move(message)}); };
     for (int i = 1; i < argc; ++i) {
         const std::string_view arg = argv[i];
         const bool has_value = i + 1 < argc;
@@ -147,7 +147,7 @@ Result<Options> parse(int argc, char** argv) {
                 !parse_int(size.substr(x + 1), o.height))
                 return fail("--size: expected WxH, e.g. 1920x1080");
         } else if (arg.starts_with("-"))
-            return fail(std::format("unknown option {}", arg));
+            return fail(mj::format("unknown option {}", arg));
         else
             o.inputs.emplace_back(arg);
     }
@@ -169,11 +169,11 @@ Result<Options> parse(int argc, char** argv) {
 Result<ViewState> load_input(const std::filesystem::path& input) {
     if (input.extension() != ".png") return load_state_file(input);
     auto json = read_png_state(input);
-    if (!json) return std::unexpected(json.error());
+    if (!json) return mj::unexpected(json.error());
     ViewState state;
     if (auto applied = apply_json(state, *json); !applied)
-        return std::unexpected(
-            Error{std::format("{}: {}", input.string(), applied.error().message)});
+        return mj::unexpected(
+            Error{mj::format("{}: {}", input.string(), applied.error().message)});
     return state;
 }
 
@@ -220,7 +220,7 @@ int render_path(Renderer& renderer, const Options& o) {
     }
     Path& path = *loaded;
     for (const Keyframe& key : path.keys)
-        warn_if_too_deep(with_settings(key.state, o), std::format("key at {:g} s", key.time));
+        warn_if_too_deep(with_settings(key.state, o), mj::format("key at {:g} s", key.time));
     if (o.fps > 0.0) path.fps = o.fps;
     for (const auto& setting : o.settings) {
         ViewState probe = path.keys.front().state;
@@ -254,13 +254,13 @@ int render_path(Renderer& renderer, const Options& o) {
     const auto start = std::chrono::steady_clock::now();
     int rendered = 0, reused = 0;
     for (int frame = first; frame < end; ++frame) {
-        const auto file = o.out_dir / std::format("frame_{:05}.png", frame);
-        Result<Image> image = std::unexpected(Error{});
+        const auto file = o.out_dir / mj::format("frame_{:05}.png", frame);
+        Result<Image> image = mj::unexpected(Error{});
         if (o.out_dir_given && std::filesystem::exists(file)) {
             image = read_png(file);
             if (image && (image->width != o.width || image->height != o.height))
-                image = std::unexpected(Error{
-                    std::format("{}: is {}x{}, not {}x{}; delete it or change --size",
+                image = mj::unexpected(Error{
+                    mj::format("{}: is {}x{}, not {}x{}; delete it or change --size",
                                 file.string(), image->width, image->height, o.width, o.height)});
             ++reused;
         } else {
@@ -271,7 +271,7 @@ int render_path(Renderer& renderer, const Options& o) {
                 auto moment = render_image(renderer, with_settings(state_at(path, t), o), o.width,
                                            o.height, o.supersample);
                 if (!moment) {
-                    image = std::unexpected(moment.error());
+                    image = mj::unexpected(moment.error());
                     break;
                 }
                 moments.push_back(std::move(*moment));
@@ -280,12 +280,12 @@ int render_path(Renderer& renderer, const Options& o) {
             if (image && o.out_dir_given) {
                 const ViewState state = with_settings(state_at(path, path.frame_time(frame)), o);
                 if (auto written = write_png(file, *image, to_json(state)); !written)
-                    image = std::unexpected(written.error());
+                    image = mj::unexpected(written.error());
             }
             ++rendered;
         }
         Result<void> encoded = image ? (video ? video->write(*image) : Result<void>{})
-                                     : Result<void>(std::unexpected(image.error()));
+                                     : Result<void>(mj::unexpected(image.error()));
         if (!encoded) {
             std::fprintf(stderr, "\nmjrender: frame %d: %s\n", frame,
                          encoded.error().message.c_str());
@@ -294,7 +294,7 @@ int render_path(Renderer& renderer, const Options& o) {
         const double seconds =
             std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
         const int done = frame + 1 - first;
-        progress(o, std::format("frame {}/{} ({}%), {:.0f} s, about {:.0f} s left", frame + 1, end,
+        progress(o, mj::format("frame {}/{} ({}%), {:.0f} s, about {:.0f} s left", frame + 1, end,
                                 100 * done / std::max(end - first, 1), seconds,
                                 rendered ? seconds / done * (end - frame - 1) : 0.0));
     }
@@ -342,16 +342,16 @@ int main(int argc, char** argv) {
         for (const auto& setting : o.settings)
             if (state)
                 if (auto applied = apply_setting(*state, setting); !applied)
-                    state = std::unexpected(applied.error());
+                    state = mj::unexpected(applied.error());
         if (state) {
             place_section(*state);
             warn_if_too_deep(*state, input.string());
         }
         auto image = state ? render_image(renderer, *state, o.width, o.height, o.supersample)
-                           : std::unexpected(state.error());
+                           : mj::unexpected(state.error());
         const auto output = output_path(o, input);
         auto written = image ? write_png(output, *image, to_json(*state))
-                             : Result<void>(std::unexpected(image.error()));
+                             : Result<void>(mj::unexpected(image.error()));
         if (!written) {
             std::fprintf(stderr, "mjrender: %s: %s\n", input.string().c_str(),
                          written.error().message.c_str());

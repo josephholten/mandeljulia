@@ -2,6 +2,7 @@
 // iterations per pixel). Variants come from --set, so a behaviour flag is compared by running
 // the same scenes twice. Needs a real GPU to mean anything; llvmpipe numbers are relative only.
 
+#include "core/compat.hpp"
 #include "core/state.hpp"
 #include "gpu/headless.hpp"
 #include "gpu/offscreen.hpp"
@@ -10,7 +11,6 @@
 #include <charconv>
 #include <cstdio>
 #include <filesystem>
-#include <format>
 #include <numeric>
 #include <string>
 #include <string_view>
@@ -48,7 +48,7 @@ bool parse_int(std::string_view text, int& out) {
 
 Result<Options> parse(int argc, char** argv) {
     Options o;
-    auto fail = [](std::string message) { return std::unexpected(Error{std::move(message)}); };
+    auto fail = [](std::string message) { return mj::unexpected(Error{std::move(message)}); };
     for (int i = 1; i < argc; ++i) {
         const std::string_view arg = argv[i];
         const bool has_value = i + 1 < argc;
@@ -69,7 +69,7 @@ Result<Options> parse(int argc, char** argv) {
                 !parse_int(size.substr(x + 1), o.height))
                 return fail("--size: expected WxH, e.g. 1920x1080");
         } else if (arg.starts_with("-"))
-            return fail(std::format("unknown option {}", arg));
+            return fail(mj::format("unknown option {}", arg));
         else
             o.scenes.emplace_back(arg);
     }
@@ -87,7 +87,7 @@ struct Work {
 Result<Work> measure_work(Renderer& values, const ViewState& state, int width, int height) {
     const int w = std::max(1, width / 4), h = std::max(1, height / 4);
     auto pixels = render_values(values, state, w, h);
-    if (!pixels) return std::unexpected(pixels.error());
+    if (!pixels) return mj::unexpected(pixels.error());
     std::vector<double> work;
     size_t hits = 0;
     for (size_t i = 0; i < pixels->size(); i += 4) {
@@ -142,7 +142,7 @@ int main(int argc, char** argv) {
         for (const auto& setting : o.settings)
             if (state)
                 if (auto applied = apply_setting(*state, setting); !applied)
-                    state = std::unexpected(applied.error());
+                    state = mj::unexpected(applied.error());
         double reference_seconds = 0.0;
         if (state) {
             if (too_deep_for_build(*state))
@@ -153,9 +153,9 @@ int main(int argc, char** argv) {
             values.set_reference(renderer.reference());
         }
         auto times = state ? time_frames(renderer, *state, o.width, o.height, o.frames)
-                           : std::unexpected(state.error());
+                           : mj::unexpected(state.error());
         auto work = times ? measure_work(values, *state, o.width, o.height)
-                          : std::unexpected(times.error());
+                          : mj::unexpected(times.error());
         if (!work) {
             std::fprintf(stderr, "mjbench: %s: %s\n", scene.string().c_str(),
                          work.error().message.c_str());
@@ -169,7 +169,7 @@ int main(int argc, char** argv) {
         const std::string name = scene.stem().string();
         const bool deep = use_perturbation(*state) && renderer.reference();
         const std::string reference =
-            deep ? std::format("{:.3f} s, {} points, {}", reference_seconds,
+            deep ? mj::format("{:.3f} s, {} points, {}", reference_seconds,
                                renderer.reference()->length(), renderer.reference()->arithmetic)
                  : "";
         if (o.csv)

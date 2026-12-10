@@ -1,5 +1,6 @@
 #include "app/mesh_export.hpp"
 
+#include "core/compat.hpp"
 #include "mesh/mesh_io.hpp"
 #ifdef __EMSCRIPTEN__
 #include "app/web.hpp"
@@ -10,7 +11,6 @@
 #include <SDL3/SDL_log.h>
 
 #include <chrono>
-#include <format>
 #include <new>
 
 namespace mj {
@@ -50,7 +50,7 @@ void MeshExport::start(const ViewState& state, const MeshExportOptions& options,
     if (job_) return;
     file.replace_extension(options.format == MeshFormat::stl ? ".stl" : ".ply");
     job_ = Job{state, options, std::move(file)};
-    status_ = std::format("meshing at {}^3 ...", options.mesh.resolution);
+    status_ = mj::format("meshing at {}^3 ...", options.mesh.resolution);
     SDL_Log("%s", status_.c_str());
     failed_ = false;
 }
@@ -62,7 +62,7 @@ void MeshExport::update(const ShaderFiles& shaders, GlslTarget target) {
         run(job, shaders, target);
     } catch (const std::bad_alloc&) { // natively; the web build stays below its limit
         status_ =
-            std::format("mesh export failed: out of memory at {}^3", job.options.mesh.resolution);
+            mj::format("mesh export failed: out of memory at {}^3", job.options.mesh.resolution);
         failed_ = true;
         SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "%s", status_.c_str());
     }
@@ -109,7 +109,7 @@ void MeshExport::run(const Job& job, const ShaderFiles& shaders, GlslTarget targ
 #else
     const std::string name = "wrote " + job.file.string();
 #endif
-    status_ = std::format("{}: {} triangles, {:.1f} MB, {:.1f} s", name,
+    status_ = mj::format("{}: {} triangles, {:.1f} MB, {:.1f} s", name,
                           with_commas(mesh->triangles.size()), megabytes, meshed + write_seconds);
     SDL_Log("mesh export %s, %d^3: %s triangles, %.1f MB; field %.2f s, cleanup %.2f s, surface "
             "%.2f s (marching cubes %.2f s), write %.2f s, total %.2f s",

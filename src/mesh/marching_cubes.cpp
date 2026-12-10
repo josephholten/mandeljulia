@@ -330,7 +330,7 @@ Result<Mesh> MarchingCubes::finish() {
     load_plane(*upper_, box_.n[2], {});
     march_layer();
     std::swap(lower_, upper_);
-    if (overflow_) return std::unexpected(Error{"more than 2^32 vertices; lower the resolution"});
+    if (overflow_) return mj::unexpected(Error{"more than 2^32 vertices; lower the resolution"});
     return std::move(mesh_);
 }
 

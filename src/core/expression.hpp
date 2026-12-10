@@ -21,9 +21,10 @@
 // Constant subexpressions are folded. An integer exponent (a constant, |n| <= 64) is
 // computed by repeated multiplication, any other one as exp(b log a).
 
+#include "core/compat.hpp"
+
 #include <complex>
 #include <cstdint>
-#include <expected>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -40,7 +41,7 @@ struct ExpressionError {
 
 class Expression {
 public:
-    static std::expected<Expression, ExpressionError> parse(std::string_view text);
+    static mj::expected<Expression, ExpressionError> parse(std::string_view text);
 
     std::complex<double> evaluate(std::complex<double> u) const;
 

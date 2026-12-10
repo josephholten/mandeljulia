@@ -1,9 +1,10 @@
 #include "core/expression.hpp"
 
+#include "core/compat.hpp"
+
 #include <algorithm>
 #include <cctype>
 #include <cmath>
-#include <format>
 #include <limits>
 #include <numbers>
 
@@ -86,12 +87,12 @@ std::string describe(const Token& token, std::string_view text) {
         while (end < text.size() && (std::isalnum(static_cast<unsigned char>(text[end])) ||
                                      text[end] == '.' || text[end] == '+' || text[end] == '-'))
             ++end;
-        return std::format("\"{}\"", text.substr(token.position, end - token.position));
+        return mj::format("\"{}\"", text.substr(token.position, end - token.position));
     }
     case Kind::name:
-        return std::format("\"{}\"", token.name->text);
+        return mj::format("\"{}\"", token.name->text);
     default:
-        return std::format("\"{}\"", text[token.position]);
+        return mj::format("\"{}\"", text[token.position]);
     }
 }
 
@@ -144,9 +145,9 @@ std::vector<Token> tokenize(std::string_view text) {
                         (!best || name.text.size() > best->text.size()))
                         best = &name;
                 if (!best) {
-                    if (k == 0) fail(i, std::format("unknown name \"{}\"", word));
+                    if (k == 0) fail(i, mj::format("unknown name \"{}\"", word));
                     fail(i + k,
-                         std::format("unknown name \"{}\" (in \"{}\")", word.substr(k), word));
+                         mj::format("unknown name \"{}\" (in \"{}\")", word.substr(k), word));
                 }
                 tokens.push_back({Kind::name, i + k, 0.0, best});
                 k += best->text.size();
@@ -177,7 +178,7 @@ std::vector<Token> tokenize(std::string_view text) {
                 kind = Kind::close;
                 break;
             default:
-                fail(i, std::format("unexpected character \"{}\"", c));
+                fail(i, mj::format("unexpected character \"{}\"", c));
             }
             tokens.push_back({kind, i});
             ++i;
@@ -226,7 +227,7 @@ complex apply(Function f, complex z) {
 // A float literal GLSL accepts: "2.0", "-1.5e-07".
 std::string glsl_float(double value) {
     if (value == 0.0) return "0.0";
-    std::string text = std::format("{:.9g}", value);
+    std::string text = mj::format("{:.9g}", value);
     if (text.find_first_of(".e") == std::string::npos) text += ".0";
     return text;
 }
@@ -242,7 +243,7 @@ public:
         if (peek().kind != Kind::end)
             fail(peek().position, peek().kind == Kind::close
                                       ? "unmatched \")\""
-                                      : std::format("unexpected {}", describe(peek(), text_)));
+                                      : mj::format("unexpected {}", describe(peek(), text_)));
         check_numbers(out_.root_);
         return std::move(out_);
     }
@@ -275,7 +276,7 @@ private:
                               token.position);
             } else if (token.kind == Kind::number) { // "u 2" is more likely a typo than u * 2
                 fail(token.position,
-                     std::format("expected an operator before {}", describe(token, text_)));
+                     mj::format("expected an operator before {}", describe(token, text_)));
             } else if (token.kind == Kind::name || token.kind == Kind::open) {
                 const size_t position = token.position;
                 left = binary(Op::multiply, left, unary(), position); // 2u, u(u+1)
@@ -340,12 +341,12 @@ private:
                 break;
             }
             if (peek().kind != Kind::open)
-                fail(peek().position, std::format("expected \"(\" after {}", name.text));
+                fail(peek().position, mj::format("expected \"(\" after {}", name.text));
             const size_t open = take().position;
             if (peek().kind == Kind::close)
-                fail(peek().position, std::format("{}() needs an argument", name.text));
+                fail(peek().position, mj::format("{}() needs an argument", name.text));
             const int argument = sum();
-            expect_close(open, std::format("the argument of {}", name.text));
+            expect_close(open, mj::format("the argument of {}", name.text));
             return make({Op::call, name.function, argument}, token.position);
         }
         case Kind::end:
@@ -353,7 +354,7 @@ private:
         case Kind::close:
             fail(token.position, "expected a value before \")\"");
         default:
-            fail(token.position, std::format("expected a value, found {}", describe(token, text_)));
+            fail(token.position, mj::format("expected a value, found {}", describe(token, text_)));
         }
     }
 
@@ -362,9 +363,9 @@ private:
             take();
             return;
         }
-        if (peek().kind == Kind::end) fail(open, std::format("missing \")\" after {}", what));
+        if (peek().kind == Kind::end) fail(open, mj::format("missing \")\" after {}", what));
         fail(peek().position,
-             std::format("expected \")\" after {}, found {}", what, describe(peek(), text_)));
+             mj::format("expected \")\" after {}, found {}", what, describe(peek(), text_)));
     }
 
     int number(complex value, size_t position) {
@@ -431,19 +432,19 @@ private:
 };
 
 std::string ExpressionError::what() const {
-    return std::format("column {}: {}", position + 1, message);
+    return mj::format("column {}: {}", position + 1, message);
 }
 
-std::expected<Expression, ExpressionError> Expression::parse(std::string_view text) {
+mj::expected<Expression, ExpressionError> Expression::parse(std::string_view text) {
     if (text.size() > k_max_length)
-        return std::unexpected(
-            ExpressionError{k_max_length, std::format("longer than {} characters", k_max_length)});
+        return mj::unexpected(
+            ExpressionError{k_max_length, mj::format("longer than {} characters", k_max_length)});
     try {
         if (text.find_first_not_of(" \t\r\n") == std::string_view::npos)
             fail(0, "empty expression");
         return ExpressionParser(text).parse();
     } catch (const Failure& failure) {
-        return std::unexpected(failure.error);
+        return mj::unexpected(failure.error);
     }
 }
 
@@ -494,7 +495,7 @@ std::string Expression::glsl(int index) const {
     const Node& node = nodes_[index];
     switch (node.op) {
     case Op::number:
-        return std::format("vec2({}, {})", glsl_float(node.value.real()),
+        return mj::format("vec2({}, {})", glsl_float(node.value.real()),
                            glsl_float(node.value.imag()));
     case Op::u:
         return "u";
@@ -503,21 +504,21 @@ std::string Expression::glsl(int index) const {
     case Op::y:
         return "vec2(u.y, 0.0)";
     case Op::negate:
-        return std::format("(-{})", glsl(node.left));
+        return mj::format("(-{})", glsl(node.left));
     case Op::add:
-        return std::format("({} + {})", glsl(node.left), glsl(node.right));
+        return mj::format("({} + {})", glsl(node.left), glsl(node.right));
     case Op::subtract:
-        return std::format("({} - {})", glsl(node.left), glsl(node.right));
+        return mj::format("({} - {})", glsl(node.left), glsl(node.right));
     case Op::multiply:
-        return std::format("c_mul({}, {})", glsl(node.left), glsl(node.right));
+        return mj::format("c_mul({}, {})", glsl(node.left), glsl(node.right));
     case Op::divide:
-        return std::format("c_div({}, {})", glsl(node.left), glsl(node.right));
+        return mj::format("c_div({}, {})", glsl(node.left), glsl(node.right));
     case Op::power:
-        return std::format("c_pow({}, {})", glsl(node.left), glsl(node.right));
+        return mj::format("c_pow({}, {})", glsl(node.left), glsl(node.right));
     case Op::integer_power:
-        return std::format("c_powi({}, {})", glsl(node.left), node.integer);
+        return mj::format("c_powi({}, {})", glsl(node.left), node.integer);
     case Op::call:
-        return std::format("{}({})", k_glsl_functions[static_cast<size_t>(node.function)],
+        return mj::format("{}({})", k_glsl_functions[static_cast<size_t>(node.function)],
                            glsl(node.left));
     }
     return {};

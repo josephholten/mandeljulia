@@ -1,5 +1,7 @@
 #include "core/image.hpp"
 
+#include "core/compat.hpp"
+
 #define STB_IMAGE_WRITE_IMPLEMENTATION
 #define STB_IMAGE_WRITE_STATIC
 #define STB_IMAGE_IMPLEMENTATION
@@ -24,7 +26,6 @@
 
 #include <array>
 #include <cmath>
-#include <format>
 #include <fstream>
 #include <memory>
 #include <sstream>
@@ -75,7 +76,7 @@ std::string itxt_chunk(std::string_view keyword, std::string_view text) {
 
 Result<std::string> read_file(const std::filesystem::path& path) {
     std::ifstream file(path, std::ios::binary);
-    if (!file) return std::unexpected(Error{std::format("{}: cannot open", path.string())});
+    if (!file) return mj::unexpected(Error{mj::format("{}: cannot open", path.string())});
     std::ostringstream bytes;
     bytes << file.rdbuf();
     return std::move(bytes).str();
@@ -149,7 +150,7 @@ Result<void> write_png(const std::filesystem::path& path, const Image& image,
                               &length),
         std::free);
     if (!encoded)
-        return std::unexpected(Error{std::format("{}: PNG encoding failed", path.string())});
+        return mj::unexpected(Error{mj::format("{}: PNG encoding failed", path.string())});
     const std::string_view png(reinterpret_cast<const char*>(encoded.get()),
                                static_cast<size_t>(length));
     // The signature and IHDR (8 + 25 bytes) come first; metadata goes right after.
@@ -157,20 +158,20 @@ Result<void> write_png(const std::filesystem::path& path, const Image& image,
     std::ofstream file(path, std::ios::binary | std::ios::trunc);
     file << png.substr(0, after_ihdr) << itxt_chunk(k_state_keyword, state_json)
          << png.substr(after_ihdr);
-    if (!file) return std::unexpected(Error{std::format("{}: cannot write", path.string())});
+    if (!file) return mj::unexpected(Error{mj::format("{}: cannot write", path.string())});
     return {};
 }
 
 Result<Image> read_png(const std::filesystem::path& path) {
     auto bytes = read_file(path);
-    if (!bytes) return std::unexpected(bytes.error());
+    if (!bytes) return mj::unexpected(bytes.error());
     int width = 0, height = 0, channels = 0;
     std::unique_ptr<stbi_uc, decltype(&stbi_image_free)> pixels(
         stbi_load_from_memory(reinterpret_cast<const stbi_uc*>(bytes->data()),
                               static_cast<int>(bytes->size()), &width, &height, &channels, 4),
         stbi_image_free);
     if (!pixels)
-        return std::unexpected(Error{std::format("{}: {}", path.string(), stbi_failure_reason())});
+        return mj::unexpected(Error{mj::format("{}: {}", path.string(), stbi_failure_reason())});
     Image image{width, height, {}};
     image.rgba.assign(pixels.get(), pixels.get() + 4 * static_cast<size_t>(width) * height);
     return image;
@@ -178,10 +179,10 @@ Result<Image> read_png(const std::filesystem::path& path) {
 
 Result<std::string> read_png_state(const std::filesystem::path& path) {
     auto bytes = read_file(path);
-    if (!bytes) return std::unexpected(bytes.error());
+    if (!bytes) return mj::unexpected(bytes.error());
     std::string_view png = *bytes;
     if (!png.starts_with(k_png_signature))
-        return std::unexpected(Error{std::format("{}: not a PNG file", path.string())});
+        return mj::unexpected(Error{mj::format("{}: not a PNG file", path.string())});
     for (size_t at = k_png_signature.size(); at + 12 <= png.size();) {
         const size_t length = read_u32(png.substr(at));
         if (at + 12 + length > png.size()) break;
@@ -191,8 +192,8 @@ Result<std::string> read_png_state(const std::filesystem::path& path) {
             data.size() > k_state_keyword.size() && data[k_state_keyword.size()] == '\0') {
             std::string_view rest = data.substr(k_state_keyword.size() + 1);
             if (rest.size() < 2 || rest[0] != '\0')
-                return std::unexpected(
-                    Error{std::format("{}: compressed mj-state", path.string())});
+                return mj::unexpected(
+                    Error{mj::format("{}: compressed mj-state", path.string())});
             rest.remove_prefix(2);
             for (int skip = 0; skip < 2; ++skip) { // language tag, translated keyword
                 const size_t end = rest.find('\0');
@@ -204,7 +205,7 @@ Result<std::string> read_png_state(const std::filesystem::path& path) {
         if (type == "IEND") break;
         at += 12 + length;
     }
-    return std::unexpected(Error{std::format("{}: no mj state in this PNG", path.string())});
+    return mj::unexpected(Error{mj::format("{}: no mj state in this PNG", path.string())});
 }
 
 } // namespace mj

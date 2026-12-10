@@ -1,10 +1,10 @@
 #include "gpu/offscreen.hpp"
 
+#include "core/compat.hpp"
 #include "gpu/bloom.hpp"
 #include "gpu/function_renderer.hpp"
 
 #include <algorithm>
-#include <format>
 #include <optional>
 
 namespace mj {
@@ -54,7 +54,7 @@ Result<void> check_size(int width, int height) {
     GLint max_size = 0;
     glGetIntegerv(GL_MAX_TEXTURE_SIZE, &max_size);
     if (width < 1 || height < 1 || width > max_size || height > max_size)
-        return std::unexpected(Error{std::format(
+        return mj::unexpected(Error{mj::format(
             "image size {}x{} not supported (1 to {} per side)", width, height, max_size)});
     return {};
 }
@@ -62,11 +62,11 @@ Result<void> check_size(int width, int height) {
 Result<void> draw(Renderer& renderer, const ViewState& state, int width, int height) {
     renderer.prepare(state);
     if (std::string error = renderer.wait_for_shaders(); !error.empty())
-        return std::unexpected(Error{error});
+        return mj::unexpected(Error{error});
     prepare_reference(renderer, state);
     renderer.draw(state, width, height);
     if (GLenum error = glGetError(); error != GL_NO_ERROR)
-        return std::unexpected(Error{std::format("GL error 0x{:x} while rendering", error)});
+        return mj::unexpected(Error{mj::format("GL error 0x{:x} while rendering", error)});
     return {};
 }
 
@@ -124,12 +124,12 @@ double prepare_reference(Renderer& renderer, const ViewState& state) {
 Result<Image> render_image(Renderer& renderer, const ViewState& state, int width, int height,
                            int supersample) {
     const int w = width * supersample, h = height * supersample;
-    if (auto ok = check_size(w, h); !ok) return std::unexpected(ok.error());
+    if (auto ok = check_size(w, h); !ok) return mj::unexpected(ok.error());
     Target target(w, h, GL_RGBA8, GL_RGBA, GL_UNSIGNED_BYTE, needs_depth(state));
-    if (!target.complete()) return std::unexpected(Error{"offscreen framebuffer incomplete"});
+    if (!target.complete()) return mj::unexpected(Error{"offscreen framebuffer incomplete"});
     BloomTarget bloom(state, w, h);
     if (auto ok = bloom.draw(renderer, state, w, h, target); !ok)
-        return std::unexpected(ok.error());
+        return mj::unexpected(ok.error());
 
     Image image{w, h, std::vector<std::uint8_t>(4 * static_cast<size_t>(w) * h)};
     glPixelStorei(GL_PACK_ALIGNMENT, 1);
@@ -140,19 +140,19 @@ Result<Image> render_image(Renderer& renderer, const ViewState& state, int width
 
 Result<std::vector<double>> time_frames(Renderer& renderer, const ViewState& state, int width,
                                         int height, int frames, int warmup) {
-    if (auto ok = check_size(width, height); !ok) return std::unexpected(ok.error());
+    if (auto ok = check_size(width, height); !ok) return mj::unexpected(ok.error());
     Target target(width, height, GL_RGBA8, GL_RGBA, GL_UNSIGNED_BYTE, needs_depth(state));
-    if (!target.complete()) return std::unexpected(Error{"offscreen framebuffer incomplete"});
+    if (!target.complete()) return mj::unexpected(Error{"offscreen framebuffer incomplete"});
     prepare_reference(renderer, state);
     BloomTarget bloom(state, width, height); // timed with the frame
     for (int i = 0; i < warmup; ++i)
         if (auto ok = bloom.draw(renderer, state, width, height, target); !ok)
-            return std::unexpected(ok.error());
+            return mj::unexpected(ok.error());
     glFinish();
 
 #ifdef __EMSCRIPTEN__
     (void)frames;
-    return std::unexpected(Error{"no GPU timer queries in WebGL"});
+    return mj::unexpected(Error{"no GPU timer queries in WebGL"});
 #else
     GLuint query = 0;
     glGenQueries(1, &query);
@@ -170,17 +170,17 @@ Result<std::vector<double>> time_frames(Renderer& renderer, const ViewState& sta
     }
     glDeleteQueries(1, &query);
     if (GLenum error = glGetError(); error != GL_NO_ERROR)
-        return std::unexpected(Error{std::format("GL error 0x{:x} while timing", error)});
+        return mj::unexpected(Error{mj::format("GL error 0x{:x} while timing", error)});
     return milliseconds;
 #endif
 }
 
 Result<std::vector<float>> render_values(Renderer& renderer, const ViewState& state, int width,
                                          int height) {
-    if (auto ok = check_size(width, height); !ok) return std::unexpected(ok.error());
+    if (auto ok = check_size(width, height); !ok) return mj::unexpected(ok.error());
     Target target(width, height, GL_RGBA32F, GL_RGBA, GL_FLOAT, needs_depth(state));
-    if (!target.complete()) return std::unexpected(Error{"RGBA32F framebuffer incomplete"});
-    if (auto ok = draw(renderer, state, width, height); !ok) return std::unexpected(ok.error());
+    if (!target.complete()) return mj::unexpected(Error{"RGBA32F framebuffer incomplete"});
+    if (auto ok = draw(renderer, state, width, height); !ok) return mj::unexpected(ok.error());
 
     std::vector<float> values(4 * static_cast<size_t>(width) * height);
     glPixelStorei(GL_PACK_ALIGNMENT, 4);
