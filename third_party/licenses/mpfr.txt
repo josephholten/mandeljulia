@@ -15,14 +15,19 @@ PURPOSE. See the GNU Lesser General Public License for more details.
 The licence texts are in LGPL-3.0.txt and GPL-3.0.txt (the LGPL version 3 is a set of
 additional permissions on top of the GPL version 3).
 
-On Linux and macOS mj links the system's MPFR dynamically. The Windows build links it
-statically; mj's complete source code and build instructions are published with it, so it
-can be rebuilt and relinked against a modified MPFR.
+Built from source on Linux and macOS, mj links the system's MPFR dynamically. The released
+Windows and Linux builds link it statically; mj's complete source code and build
+instructions are published with them, so they can be rebuilt and relinked against a modified
+MPFR.
 
 The released Windows build is cross-compiled with MinGW-w64 and takes MPFR from
 cmake/mingw/build-deps.sh, which names the version and the address of its source code; a
 Windows build made with Visual Studio takes it from vcpkg, at the baseline pinned in mj's
 vcpkg.json. Every version's source code can be downloaded from https://www.mpfr.org/.
+
+The released Linux build is built on Ubuntu 22.04 (packaging/linux/build-release.sh) and takes
+MPFR from Ubuntu's libmpfr-dev package, MPFR 4.1.0; its source code is in Ubuntu's archive
+(apt-get source mpfr).
 
 The web build links MPFR 4.2.2 statically into mj_reference.wasm, a module of its own that the
 page loads into a Web Worker for deep zoom; mj.wasm, the viewer itself, does not contain it.

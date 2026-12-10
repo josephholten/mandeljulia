@@ -1,5 +1,5 @@
 {fmt} (https://fmt.dev/), used for text formatting by builds whose standard library lacks
-std::format (GCC before 13), among them the Linux AppImage.
+std::format (GCC before 13), among them the released Linux build.
 
 Copyright (c) 2012 - present, Victor Zverovich and {fmt} contributors
 

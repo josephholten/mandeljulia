@@ -30,8 +30,8 @@ include(cmake/Dependencies.cmake)
 include(cmake/Embed.cmake)
 
 # Install layout (cmake --install <build dir> --component app --prefix <folder>): one flat
-# folder for the Windows zip, the usual bin/ and share/ on Linux (the AppImage's AppDir, or a
-# prefix such as ~/.local, with a desktop entry and an icon).
+# folder for the Windows zip, the usual bin/ and share/ on Linux (the release tarball, or a
+# prefix such as /usr or ~/.local, with a desktop entry and an icon).
 if(CMAKE_SYSTEM_NAME STREQUAL Linux)
     include(GNUInstallDirs)
     set(MJ_INSTALL_BINDIR ${CMAKE_INSTALL_BINDIR})

@@ -1,5 +1,6 @@
 The GCC runtime libraries (https://gcc.gnu.org/): libgcc and libstdc++, linked into the
-Windows build when it is cross-compiled with MinGW-w64 (the mingw preset).
+Windows build when it is cross-compiled with MinGW-w64 (the mingw preset), and into the
+released Linux build (packaging/linux/build-release.sh).
 
 They are under the GNU General Public License version 3 (GPL-3.0.txt) with the GCC Runtime
 Library Exception below, which allows them to be combined with mj under mj's own licence.

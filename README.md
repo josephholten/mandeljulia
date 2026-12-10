@@ -33,11 +33,12 @@ projected along the view's fourth axis and drawn as a lit mesh, in 2D as a phase
 **Windows and macOS users: start with [docs/SETUP.md](docs/SETUP.md)**. It covers
 downloading the program, installing a compiler, and building.
 
-**Linux users** can download `mj-linux-x86_64.AppImage` from the repository's **Releases**
-on GitHub and run it without building anything: `chmod +x mj-linux-x86_64.AppImage`, then
-`./mj-linux-x86_64.AppImage` or `./mj-linux-x86_64.AppImage view.json`. It needs glibc 2.35 or newer (Ubuntu 22.04,
-Debian 12, Fedora 36 and later) and holds the command-line tools too, see
-[The Linux AppImage](#the-linux-appimage).
+**Linux users** can download `mj-linux-x86_64` from the repository's **Releases** on GitHub
+and run it without building or installing anything: `chmod +x mj-linux-x86_64`, then
+`./mj-linux-x86_64` or `./mj-linux-x86_64 view.json`. It needs glibc 2.35 or newer (Ubuntu
+22.04, Debian 12, Fedora 36 and later) and nothing else. `mj-linux-x86_64.tar.gz` adds the
+command-line tools, the example states and a menu entry, see
+[The Linux release](#the-linux-release).
 
 On Linux you need a C++20 compiler (GCC 11+ or Clang 14+), CMake 3.22+, Ninja and SDL3. On
 Arch that is `pacman -S cmake ninja sdl3 yyjson doctest stb glslang`, plus `ffmpeg` for video
@@ -333,15 +334,16 @@ deep zoom stops at 1e-23 as before. Every push to `main` deploys the build to Gi
 ### Releases
 
 `mj` is a single self-contained file: the shaders, licence texts and example states are
-compiled in (the zip also has the texts in `licenses/`, for `mjrender`, `mjmesh` and
-`mjstate`). In
+compiled in (the Windows zip and the Linux tarball also have the texts as files, for
+`mjrender`, `mjmesh` and `mjstate`). In
 development builds it reads the shaders from `shaders/` instead, so edits there are
 hot-reloaded. A packaged build can be edited the same way with
 `mj --export-shaders DIR` and then `mj --shaders DIR`.
 
-CI builds `mj-windows-x64.exe` and `mj-linux-x86_64.AppImage` on every push (under
-*Actions*, as build artifacts). When a `v*` tag is pushed, both are attached to a GitHub
-release, together with a zip of the Windows build that also holds the example states:
+CI builds `mj-windows-x64.exe` and `mj-linux-x86_64` on every push (under *Actions*, as
+build artifacts). When a `v*` tag is pushed, both are attached to a GitHub release, together
+with a zip of the Windows build and a tarball of the Linux build, which also hold the
+command-line tools and the example states:
 
 ```sh
 git tag v0.1.0 && git push origin v0.1.0
@@ -377,33 +379,50 @@ cmake --install build/mingw --component app --prefix mj-windows-x64 --strip
 `mj-windows-x64/` then holds what the release zip holds. `wine build/mingw/mj.exe` runs the
 viewer, `wine build/mingw/mjrender.exe ...` renders (wine's OpenGL is the host's).
 
-#### The Linux AppImage
+#### The Linux release
 
-`mj-linux-x86_64.AppImage` (about 8 MB) holds `mj`, `mjrender`, `mjmesh` and `mjstate`, the
-licences, a desktop entry and an icon (`packaging/linux/`; the icon is
-`packaging/linux/icon.json`, rendered), and the example states (`--appimage-extract` unpacks them into
-`squashfs-root/usr/share/mj/states`). It runs `mj`, or a tool named as the first argument or
-by the name of a symlink to it:
+`mj-linux-x86_64` (about 8 MB) is the viewer alone, the same file as `bin/mj` in
+`mj-linux-x86_64.tar.gz` (about 6.5 MB), which unpacks into `mj-linux-x86_64/`:
+
+- `bin/`: `mj`, `mjrender`, `mjmesh` and `mjstate`
+- `share/mj/states/`: the example states
+- `share/licenses/mj/`: the licences
+- `share/applications/mj.desktop` and `share/icons/hicolor/256x256/apps/mj.png`: a menu entry
+  and its icon (`packaging/linux/`; the icon is `packaging/linux/icon.json`, rendered)
+
+That is what `cmake --install` lays out on Linux, an install prefix rather than the Windows
+zip's flat folder, so it installs by copying. For a menu entry:
 
 ```sh
-./mj-linux-x86_64.AppImage mjrender --size 3840x2160 view.json
-ln -s mj-linux-x86_64.AppImage mjmesh && ./mjmesh view.json -o view.stl
+tar -xzf mj-linux-x86_64.tar.gz && cd mj-linux-x86_64
+cp -r bin share ~/.local/
+sed -i "s|^Exec=mj |Exec=$HOME/.local/bin/mj |" ~/.local/share/applications/mj.desktop
 ```
 
-One file rather than three: the tools are small next to what they share, and a symlink gives
-each its own name. It is built on Ubuntu 22.04, so it runs on glibc 2.35 and newer. SDL3,
-{fmt} and the C++ runtime are linked in (the system's libstdc++ stays free for Mesa's
-drivers), MPFR is bundled, and X11, Wayland and OpenGL come from the system. It has no
-FFmpeg: Ubuntu's is built with GPL encoders, so `mjrender --path` writes PNG frames
-(`--out-dir`) for an `ffmpeg` of your own instead of `--video`. CI's `linux-appimage` job
-builds it in an `ubuntu:22.04` container with `packaging/linux/build-appimage.sh`
-(linuxdeploy, appimagetool and the AppImage runtime pinned by hash), then smoke-tests it
-under Xvfb: `mjrender` images compared with the Arch build's, a small mesh, and `mj` started
-and screenshot (the job's artifacts). The same locally, with podman:
+The `sed` is for desktop sessions without `~/.local/bin` on their `PATH`; the entry itself
+says `Exec=mj`. Distribution packages build from source and install with
+`cmake --install <build dir> --component app --prefix /usr` (or `DESTDIR=`), which puts the
+same files where `Exec=mj` finds them.
+
+The programs are built on Ubuntu 22.04, so they run on glibc 2.35 and newer. Everything else
+is linked in: SDL3, the C++ runtime (so the system's newer libstdc++ stays free for Mesa's
+drivers), {fmt}, GMP and MPFR. glibc stays a shared library because SDL loads X11, Wayland
+and the system's OpenGL (Mesa or the NVIDIA driver) at run time, and `mjrender` loads EGL;
+that needs glibc's dynamic loader. There is no FFmpeg: Ubuntu's is built with GPL encoders,
+so `mjrender --path` writes PNG frames (`--out-dir`) for an `ffmpeg` of your own instead of
+`--video`.
+
+CI's `linux-release` job builds them in an `ubuntu:22.04` container with
+`packaging/linux/build-release.sh`, which fails if a program needs a shared library other
+than glibc's, then smoke-tests the tarball under Xvfb: `mjrender` images compared with the
+Arch build's, a small mesh, `mjstate`, and `mj` started and screenshot (the job's artifacts).
+`linux-portable` runs the same test on Debian 12 and current Arch, with only Mesa and X
+installed. The same build locally, with podman (`build/linux-release/dist/` then holds both
+files):
 
 ```sh
 podman run --rm -v "$PWD":/src:ro -v "$PWD/build":/out ubuntu:22.04 bash -c \
-  'sh /src/.github/scripts/apt-deps.sh curl file && /src/packaging/linux/build-appimage.sh /out/appimage'
+  'sh /src/.github/scripts/apt-deps.sh && /src/packaging/linux/build-release.sh /out/linux-release'
 ```
 
 ## Licence

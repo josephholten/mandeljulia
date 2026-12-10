@@ -21,14 +21,19 @@ PURPOSE. See the GNU General Public License for more details.
 
 mj uses GMP under the LGPL version 3; the licence texts are in LGPL-3.0.txt and GPL-3.0.txt.
 
-On Linux and macOS mj links the system's GMP dynamically. The Windows build links it
-statically; mj's complete source code and build instructions are published with it, so it
-can be rebuilt and relinked against a modified GMP.
+Built from source on Linux and macOS, mj links the system's GMP dynamically. The released
+Windows and Linux builds link it statically; mj's complete source code and build
+instructions are published with them, so they can be rebuilt and relinked against a modified
+GMP.
 
 The released Windows build is cross-compiled with MinGW-w64 and takes GMP from
 cmake/mingw/build-deps.sh, which names the version and the address of its source code; a
 Windows build made with Visual Studio takes it from vcpkg, at the baseline pinned in mj's
 vcpkg.json. Every version's source code can be downloaded from https://gmplib.org/.
+
+The released Linux build is built on Ubuntu 22.04 (packaging/linux/build-release.sh) and takes
+GMP from Ubuntu's libgmp-dev package, GMP 6.2.1; its source code is in Ubuntu's archive
+(apt-get source gmp).
 
 The web build links GMP 6.3.0 statically into mj_reference.wasm, a module of its own that the
 page loads into a Web Worker for deep zoom; mj.wasm, the viewer itself, does not contain it.

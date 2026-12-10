@@ -1,5 +1,5 @@
 tl::expected (https://github.com/TartanLlama/expected), used for error results by builds whose
-standard library lacks std::expected (GCC before 12), among them the Linux AppImage.
+standard library lacks std::expected (GCC before 12), among them the released Linux build.
 
 expected - An implementation of std::expected with extensions
 Written in 2017 by Sy Brand (tartanllama@gmail.com, @TartanLlama)
