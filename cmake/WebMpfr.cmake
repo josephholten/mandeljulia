@@ -3,13 +3,18 @@
 # the page's module does not (see src/app/reference_worker.cpp).
 #
 # Generic C (--disable-assembly) with 64-bit limbs: wasm32 has native 64-bit integers, and
-# 64-bit limbs compute reference orbits 1.5-4x faster than GMP's default for a 32-bit `long`.
+# 64-bit limbs compute reference orbits about 2.5x faster than GMP's default for a 32-bit
+# `long`, 32-bit limbs.
 # GMP's configure only picks 64-bit limbs for CPUs it knows; limb=longlong in its environment
-# is the setting those CPUs get.
+# is the setting those CPUs get. Both configure scripts detect the double format by looking
+# into a compiled object, which fails for wasm; it is IEEE little endian, and GMP's fallback
+# for an unknown format breaks with 64-bit limbs and a 32-bit `long` (mpz_set_d and friends
+# fail its tests), so the format is given.
 #
-# The libraries are installed into MJ_WEB_MPFR_PREFIX, whose name carries the versions and a
-# hash of the flags. If it already holds them (a previous build, or CI's cache) they are used
-# as they are; otherwise ExternalProject builds them during the first build, about a minute.
+# The libraries are installed into a directory whose name carries the versions and a hash of
+# the flags (or into MJ_WEB_MPFR_PREFIX). If it already holds them (a previous build, or CI's
+# cache) they are used as they are; otherwise ExternalProject builds them during the first
+# build (a few minutes: configure scripts are slow under Emscripten).
 # Building needs make, m4 and a native C compiler (GMP runs small generators at build time).
 include(ExternalProject)
 
@@ -23,21 +28,26 @@ set(mj_gmp_configure --host=wasm32-unknown-emscripten --disable-assembly --disab
                      --enable-static --disable-cxx)
 set(mj_mpfr_configure --host=wasm32-unknown-emscripten --disable-shared --enable-static
                       --disable-thread-safe --disable-float128 --disable-decimal-float)
-string(SHA1 mj_flags_hash "${mj_wasm_cflags} ${mj_gmp_configure} ${mj_mpfr_configure} limb64")
+string(SHA1 mj_flags_hash "${mj_wasm_cflags} ${mj_gmp_configure} ${mj_mpfr_configure} limb64 ieee")
 string(SUBSTRING ${mj_flags_hash} 0 8 mj_flags_hash)
-set(MJ_WEB_MPFR_PREFIX
-    "${FETCHCONTENT_BASE_DIR}/wasm-gmp-${MJ_GMP_VERSION}-mpfr-${MJ_MPFR_VERSION}-${mj_flags_hash}"
-    CACHE PATH "Where GMP and MPFR for the web build are installed (built there if missing)")
+set(MJ_WEB_MPFR_PREFIX "" CACHE PATH
+    "Where GMP and MPFR for the web build are installed (built there if missing); empty: \
+${FETCHCONTENT_BASE_DIR}/wasm-gmp-<versions>-<flags hash>")
+set(mj_prefix ${MJ_WEB_MPFR_PREFIX})
+if(NOT mj_prefix)
+    set(mj_prefix wasm-gmp-${MJ_GMP_VERSION}-mpfr-${MJ_MPFR_VERSION}-${mj_flags_hash})
+    set(mj_prefix ${FETCHCONTENT_BASE_DIR}/${mj_prefix})
+endif()
 
-set(mj_libgmp ${MJ_WEB_MPFR_PREFIX}/lib/libgmp.a)
-set(mj_libmpfr ${MJ_WEB_MPFR_PREFIX}/lib/libmpfr.a)
+set(mj_libgmp ${mj_prefix}/lib/libgmp.a)
+set(mj_libmpfr ${mj_prefix}/lib/libmpfr.a)
 add_library(mj_mpfr_web INTERFACE)
-file(MAKE_DIRECTORY ${MJ_WEB_MPFR_PREFIX}/include)
-target_include_directories(mj_mpfr_web SYSTEM INTERFACE ${MJ_WEB_MPFR_PREFIX}/include)
+file(MAKE_DIRECTORY ${mj_prefix}/include)
+target_include_directories(mj_mpfr_web SYSTEM INTERFACE ${mj_prefix}/include)
 target_link_libraries(mj_mpfr_web INTERFACE ${mj_libmpfr} ${mj_libgmp})
 
-if(EXISTS ${mj_libmpfr} AND EXISTS ${mj_libgmp} AND EXISTS ${MJ_WEB_MPFR_PREFIX}/include/mpfr.h)
-    list(APPEND MJ_DEPENDENCY_REPORT "GMP/MPFR (wasm): found in ${MJ_WEB_MPFR_PREFIX}")
+if(EXISTS ${mj_libmpfr} AND EXISTS ${mj_libgmp} AND EXISTS ${mj_prefix}/include/mpfr.h)
+    list(APPEND MJ_DEPENDENCY_REPORT "GMP/MPFR (wasm): found in ${mj_prefix}")
     return()
 endif()
 
@@ -54,8 +64,9 @@ ExternalProject_Add(mj_gmp_wasm
     DOWNLOAD_EXTRACT_TIMESTAMP ON
     PREFIX ${CMAKE_BINARY_DIR}/wasm-gmp
     CONFIGURE_COMMAND ${CMAKE_COMMAND} -E env limb=longlong "CFLAGS=${mj_wasm_cflags}"
+                      "gmp_cv_c_double_format=IEEE little endian"
                       ${mj_emconfigure} <SOURCE_DIR>/configure ${mj_gmp_configure}
-                      --prefix=${MJ_WEB_MPFR_PREFIX}
+                      --prefix=${mj_prefix}
     BUILD_COMMAND ${mj_emmake} ${MJ_MAKE} -j${mj_jobs}
     INSTALL_COMMAND ${MJ_MAKE} install
     BUILD_BYPRODUCTS ${mj_libgmp}
@@ -71,12 +82,13 @@ ExternalProject_Add(mj_mpfr_wasm
     DOWNLOAD_EXTRACT_TIMESTAMP ON
     PREFIX ${CMAKE_BINARY_DIR}/wasm-mpfr
     CONFIGURE_COMMAND ${CMAKE_COMMAND} -E env "CFLAGS=${mj_wasm_cflags}"
+                      "mpfr_cv_c_double_format=IEEE double, little endian"
                       ${mj_emconfigure} <SOURCE_DIR>/configure ${mj_mpfr_configure}
-                      --with-gmp=${MJ_WEB_MPFR_PREFIX} --prefix=${MJ_WEB_MPFR_PREFIX}
+                      --with-gmp=${mj_prefix} --prefix=${mj_prefix}
     BUILD_COMMAND ${mj_emmake} ${MJ_MAKE} -j${mj_jobs}
     INSTALL_COMMAND ${MJ_MAKE} install
     BUILD_BYPRODUCTS ${mj_libmpfr}
     LOG_CONFIGURE ON LOG_BUILD ON LOG_INSTALL ON LOG_OUTPUT_ON_FAILURE ON
 )
 add_dependencies(mj_mpfr_web mj_mpfr_wasm)
-list(APPEND MJ_DEPENDENCY_REPORT "GMP/MPFR (wasm): built from source into ${MJ_WEB_MPFR_PREFIX}")
+list(APPEND MJ_DEPENDENCY_REPORT "GMP/MPFR (wasm): built from source into ${mj_prefix}")

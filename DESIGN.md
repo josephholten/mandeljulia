@@ -626,17 +626,20 @@ Built: perturbation for the 2D slice, on any plane in C², down to a scale of ab
   A running job whose result would not fit at all is cancelled and left to wind down. The
   overlay's status section has two fixed lines: mode, reference length and time, then the
   arithmetic, progress or a warning. Offscreen rendering computes references synchronously.
-- **Web.** `cmake/WebMpfr.cmake` compiles GMP 6.3.0 and MPFR 4.2.2 with Emscripten (generic
-  C, `--disable-assembly`) into a prefix whose name carries the versions and a hash of the
-  flags, so CI can cache it. GMP's configure gives a 32-bit `long` host 32-bit limbs;
-  `limb=longlong` gets 64-bit ones, which wasm32 does natively (i64; only 64×64→128
-  multiplies are split): references are 2.4-2.6× faster than with 32-bit limbs, and MPFR's
-  test suite passes under node (191 of 198; the rest test aborts or are skipped). They are
-  linked only into `mj_reference.wasm` (`app/reference_worker.cpp`, 0.5 MB) with
+- **Web.** `cmake/WebMpfr.cmake` compiles GMP 6.3.0 and MPFR 4.2.2 with Emscripten
+  (generic C, `--disable-assembly`) into a prefix whose name carries the versions and a
+  hash of the flags, so CI can cache it. GMP's configure gives a 32-bit `long` host 32-bit
+  limbs; `limb=longlong` gets 64-bit ones, which wasm32 does natively (i64; only 64×64→128
+  multiplies are split): references are 2.4-2.6× faster than with 32-bit limbs. Under
+  node, MPFR's test suite passes (191 of 198; the rest test aborts or are skipped) and
+  GMP's does as well as with 32-bit limbs (174 of 178; the rest fail the same way). Both
+  configure scripts need the double format given (IEEE little endian): they cannot detect
+  it in a wasm object, and GMP's fallback breaks with 64-bit limbs on a 32-bit `long`.
+  They are linked only into `mj_reference.wasm` (`app/reference_worker.cpp`, 0.5 MB) with
   `perturbation.cpp` and `decimal.cpp`; the page's module is compiled with
-  `MJ_MPFR_WORKER`, which makes `have_mpfr()` true without MPFR in it. `ReferenceJob` posts
-  MPFR jobs (the origin as decimal strings) to the worker and polls for the result in
-  `take()`; the orbit comes back as a transferred `Float64Array`. A worker cannot be
+  `MJ_MPFR_WORKER`, which makes `have_mpfr()` true without MPFR in it. `ReferenceJob`
+  posts MPFR jobs (the origin as decimal strings) to the worker and polls for the result
+  in `take()`; the orbit comes back as a transferred `Float64Array`. A worker cannot be
   interrupted inside a computation, so cancelling terminates it, and the next job starts a
   new one (the browser has the module cached: 30-50 ms). `anticipate()` creates the worker
   once a view is within 2¹⁶ of needing MPFR, so a zoom never waits for the download; if it

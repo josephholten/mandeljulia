@@ -237,8 +237,8 @@ Deep zoom goes as deep as natively, to about 1e-300. Beyond 1e-23 the reference 
 comes from GMP and MPFR compiled to WebAssembly, in a separate module (`mj_reference.js` and
 `.wasm`, 0.5 MB) that runs in a Web Worker, so the page stays responsive while it computes.
 The page fetches it only once a view is deeper than about 1e-18, so the first load is
-unchanged. The first build compiles GMP and MPFR from source (pinned versions, about a
-minute; `cmake/WebMpfr.cmake`), later builds reuse them. If the worker cannot be loaded,
+unchanged. The first build compiles GMP and MPFR from source (pinned versions, a few
+minutes; `cmake/WebMpfr.cmake`), later builds reuse them. If the worker cannot be loaded,
 deep zoom stops at 1e-23 as before. Every push to `main` deploys the build to GitHub Pages
 (`.github/workflows/pages.yml`), which caches GMP and MPFR between runs.
 
