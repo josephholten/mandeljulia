@@ -6,6 +6,9 @@
 # Whatever is not found is downloaded, pinned by hash. That fallback only exists for small
 # CMake-friendly libraries; anything heavier (GMP/MPFR, FFmpeg) must come from a package manager,
 # except GMP/MPFR for the web build, which has none (cmake/WebMpfr.cmake builds them).
+# Likewise the standard library is used where it has std::format and std::expected, {fmt} and
+# tl::expected (found or downloaded) where it does not.
+include(CheckCXXSourceCompiles)
 include(FetchContent)
 
 # Where each dependency came from, printed at the end of configuration.
@@ -19,14 +22,72 @@ macro(mj_report name)
     endif()
 endmacro()
 
-FetchContent_Declare(yyjson
+# find_package(<name> <FIND args> QUIET), and download what is not found:
+#   mj_find_or_fetch(<name> FIND <find_package args>... URL <url> URL_HASH <hash>)
+# FetchContent_Declare(... FIND_PACKAGE_ARGS) does the same from CMake 3.24 on.
+macro(mj_find_or_fetch name)
+    cmake_parse_arguments(mj_fetch "" "URL;URL_HASH" "FIND" ${ARGN})
+    find_package(${name} ${mj_fetch_FIND} QUIET)
+    if(NOT ${name}_FOUND)
+        FetchContent_Declare(${name} URL ${mj_fetch_URL} URL_HASH ${mj_fetch_URL_HASH})
+        FetchContent_MakeAvailable(${name})
+    endif()
+endmacro()
+
+# --- std::format and std::expected, or {fmt} and tl::expected (src/core/compat.hpp) ------------
+# Tried by compiling, not by version: libstdc++ has std::format since GCC 13 and std::expected
+# since GCC 12; Apple's libc++ formats doubles only from macOS 13.3 on.
+add_library(mj_compat INTERFACE)
+if(NOT MJ_FORCE_FALLBACKS)
+    check_cxx_source_compiles([[
+        #include <format>
+        #include <string>
+        int main() { return std::format("{} {:.3f}", 1, 0.5) == std::string(); }
+    ]] MJ_HAVE_STD_FORMAT)
+    check_cxx_source_compiles([[
+        #include <expected>
+        int main() { std::expected<int, int> e = std::unexpected(1); return e.error(); }
+    ]] MJ_HAVE_STD_EXPECTED)
+endif()
+if(MJ_HAVE_STD_FORMAT AND NOT MJ_FORCE_FALLBACKS)
+    list(APPEND MJ_DEPENDENCY_REPORT "std::format")
+else()
+    set(FMT_INSTALL OFF CACHE INTERNAL "")
+    mj_find_or_fetch(fmt FIND 8.1 CONFIG
+        URL https://github.com/fmtlib/fmt/archive/refs/tags/12.2.0.tar.gz
+        URL_HASH SHA256=8b852bb5aa6e7d8564f9e81394055395dd1d1936d38dfd3a17792a02bebd7af0
+    )
+    target_link_libraries(mj_compat INTERFACE fmt::fmt)
+    target_compile_definitions(mj_compat INTERFACE MJ_FMT)
+    mj_report(fmt)
+endif()
+if(MJ_HAVE_STD_EXPECTED AND NOT MJ_FORCE_FALLBACKS)
+    list(APPEND MJ_DEPENDENCY_REPORT "std::expected")
+else()
+    find_package(tl-expected 1.0 CONFIG QUIET)
+    if(TARGET tl::expected)
+        target_link_libraries(mj_compat INTERFACE tl::expected)
+    else()
+        # Header-only; its own CMakeLists.txt would build its tests (with Catch2), so only the
+        # header directory is used.
+        FetchContent_Declare(tl-expected
+            URL https://github.com/TartanLlama/expected/archive/refs/tags/v1.3.1.tar.gz
+            URL_HASH SHA256=9a04f4f472fbb5c30bf60402f1ca626c4a76987f867978d0b8a35d7ab3fb8fe7
+            SOURCE_SUBDIR include
+        )
+        FetchContent_MakeAvailable(tl-expected)
+        target_include_directories(mj_compat SYSTEM INTERFACE ${tl-expected_SOURCE_DIR}/include)
+    endif()
+    target_compile_definitions(mj_compat INTERFACE MJ_TL_EXPECTED)
+    mj_report(tl-expected)
+endif()
+
+set(YYJSON_BUILD_TESTS OFF CACHE INTERNAL "")
+# yyjson's installed config has no version file, so a version here would reject it.
+mj_find_or_fetch(yyjson FIND CONFIG
     URL https://github.com/ibireme/yyjson/archive/refs/tags/0.13.0.tar.gz
     URL_HASH SHA256=34e0f62a2bc11ab20d601e8ca1cc2b2079503aa45119a19133d89d19b94a0fae
-    # yyjson's installed config has no version file, so a version here would reject it.
-    FIND_PACKAGE_ARGS CONFIG
 )
-set(YYJSON_BUILD_TESTS OFF CACHE INTERNAL "")
-FetchContent_MakeAvailable(yyjson)
 if(NOT TARGET yyjson::yyjson)
     add_library(yyjson::yyjson ALIAS yyjson)
 endif()
@@ -47,23 +108,19 @@ target_include_directories(mj_stb SYSTEM INTERFACE ${MJ_STB_INCLUDE_DIR})
 mj_report(stb)
 
 if(MJ_BUILD_TESTS)
-    FetchContent_Declare(doctest
+    mj_find_or_fetch(doctest FIND 2.4 CONFIG
         URL https://github.com/doctest/doctest/archive/refs/tags/v2.5.3.tar.gz
         URL_HASH SHA256=174ebc4e769928959614789c5b4e9c3d0a0f81a62bb608756b127bfebfb21331
-        FIND_PACKAGE_ARGS 2.4 CONFIG
     )
-    FetchContent_MakeAvailable(doctest)
     mj_report(doctest)
 endif()
 
 if(MJ_BUILD_APP OR (MJ_BUILD_TOOLS AND NOT CMAKE_SYSTEM_NAME STREQUAL Linux))
-    FetchContent_Declare(SDL3
+    set(SDL_TEST_LIBRARY OFF CACHE INTERNAL "")
+    mj_find_or_fetch(SDL3 FIND 3.4 CONFIG
         URL https://github.com/libsdl-org/SDL/archive/refs/tags/release-3.4.18.tar.gz
         URL_HASH SHA256=c4b08b950bd29d83caae0ab8d884298d27046a9d30700fb42841c50992665c90
-        FIND_PACKAGE_ARGS 3.4 CONFIG
     )
-    set(SDL_TEST_LIBRARY OFF CACHE INTERNAL "")
-    FetchContent_MakeAvailable(SDL3)
     mj_report(SDL3)
 endif()
 
