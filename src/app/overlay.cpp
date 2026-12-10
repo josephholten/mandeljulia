@@ -291,8 +291,12 @@ void section_keys(const Bindings& bindings) {
             ImGui::TableNextColumn();
             ImGui::TextWrapped("%.*s", static_cast<int>(description.size()), description.data());
         };
-        for (size_t i = 0; i < k_action_count; ++i)
+        for (size_t i = 0; i < k_action_count; ++i) {
+#ifndef MJ_HOT_RELOAD
+            if (static_cast<Action>(i) == Action::reload_code) continue; // does nothing here
+#endif
             row(bindings.keys_text(static_cast<Action>(i)), k_actions[i].description);
+        }
         for (size_t i = 0; i < k_manipulator_count; ++i)
             row(bindings.buttons_text(static_cast<Manipulator>(i)), k_manipulators[i].description);
         ImGui::EndTable();

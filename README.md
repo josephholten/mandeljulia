@@ -64,6 +64,8 @@ ctest --preset dev
 The presets are `dev` (debug), `release`, `asan` (address and undefined-behaviour
 sanitizers), `ci` (release with warnings as errors), `windows`, `mingw` (the Windows release,
 cross-compiled on Linux) and `macos`.
+In `dev` a running `mj` switches to the new C++ code after each build, keeping its window
+and view ([hot reload](docs/SETUP.md#hot-reload-development)).
 
 Older distributions work too: Ubuntu 22.04 (GCC 11, Clang 14), Debian 12 (GCC 12) and Ubuntu
 24.04 (GCC 13) are tested. None of them packages SDL3, so it is built from source, which needs

@@ -109,3 +109,43 @@ there, and it works, but the Mac version gets less testing than the others.
 - **Ctrl+S** saves the current view to the state file (`state.json` if none was opened).
   State files are plain text and can be edited in any editor; mj picks up changes as soon
   as the file is saved.
+
+## Hot reload (development)
+
+For working on mj's C++ code: a running mj switches to new code after each build, without
+closing its window or losing the view. The `dev` preset has it on (the CMake option
+`MJ_HOT_RELOAD`); every other build, the releases and the web build are a single program as
+before. It needs SDL3 as a shared library: the system's or Homebrew's, or the one that is
+downloaded otherwise; not vcpkg's static one of the `windows` preset, nor the `mingw` preset's.
+
+```sh
+cmake --preset dev                 # once; or cmake build/dev -DMJ_HOT_RELOAD=ON
+cmake --build --preset dev
+./build/dev/mj states/jan_default.json &
+# edit src/app/, src/core/, src/gpu/ ..., then
+cmake --build --preset dev
+```
+
+`mj` is then a small host that owns the window, and the viewer itself is a library next to it
+(`libmj_app.so`, `mj_app.dll`). Half a second after the build has written a new one, mj loads
+it and the overlay says "code reloaded in 40 ms". **F5** reloads at once, even unchanged code.
+mj loads copies, in `build/dev/hot/`, so that the build can replace the library meanwhile;
+they are removed when mj exits.
+
+A reload goes through text: the old code saves the view, tears itself down and the new code
+starts from that. What survives: the view, the state file and whether the view differs from
+it, an open path, where it is and whether it plays, the overlay shown or hidden and its size,
+mouse look, the movement speed and the last message. What starts afresh: the settings (read
+from `settings.json` again), the console's log, the overlay's tab, the resolution (it climbs
+back within a second), and a running mesh export or reference orbit.
+
+Limits:
+
+- If the new library does not load, or its start fails (an exception or an error), the old
+  code keeps running, restarted from the saved view, and the overlay says why. Fix the code
+  and build again.
+- A crash in the new code (a segfault, an assertion) ends mj like any crash.
+- Changes to the host itself (`src/app/hot_reload_host.cpp`, `module_loader.cpp`) or to the
+  interface between host and library (`src/app/hot_reload.hpp`) need mj restarted; a library
+  with another interface version is refused with a message saying so.
+- Shaders and state files are hot-reloaded in every development build anyway, without this.

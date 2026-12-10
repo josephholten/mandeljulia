@@ -22,8 +22,14 @@
 // Shaders come from, in order: --shaders DIR; the source tree this binary was built from,
 // if it still exists (development builds, MJ_SOURCE_SHADERS); the copies built into the
 // executable. Only the first two are hot-reloaded.
+//
+// With MJ_HOT_RELOAD (development) this is the module mj_app instead of an executable: it has no
+// main, and mj_hot_reload_module, at the end, hands SDL's callbacks to the host, which reloads
+// the module whenever the build replaces it (app/hot_reload.hpp).
 
+#ifndef MJ_HOT_RELOAD
 #define SDL_MAIN_USE_CALLBACKS 1
+#endif
 #include "app/console.hpp"
 #include "app/controls.hpp"
 #include "app/file_watch.hpp"
@@ -43,12 +49,20 @@
 #ifdef __EMSCRIPTEN__
 #include "app/web.hpp"
 #endif
+#ifdef MJ_HOT_RELOAD
+#include "app/hot_reload.hpp"
+#endif
 
 #include <SDL3/SDL.h>
+#ifndef MJ_HOT_RELOAD
 #include <SDL3/SDL_main.h>
+#endif
 #include <imgui.h>
 #include <imgui_impl_opengl3.h>
 #include <imgui_impl_sdl3.h>
+#ifdef MJ_HOT_RELOAD
+#include <yyjson.h>
+#endif
 
 #include <algorithm>
 #include <array>
@@ -60,6 +74,10 @@
 #include <numbers>
 #include <optional>
 #include <string_view>
+#ifdef MJ_HOT_RELOAD
+#include <cstdlib>
+#include <stdexcept>
+#endif
 #include <utility>
 #include <vector>
 
@@ -178,6 +196,12 @@ struct App {
     std::string path_error; // the open path file does not load; the last good one plays
 };
 
+#ifdef MJ_HOT_RELOAD
+MjHost* hot_host = nullptr; // the host that loaded this module
+bool hot_reloading = false; // init after a reload: failures go to the host, not to a dialog
+std::string hot_error;      // why init failed
+#endif
+
 double now_seconds() {
     return static_cast<double>(SDL_GetTicksNS()) * 1e-9;
 }
@@ -265,6 +289,12 @@ void advance_playback(App& app, double dt) {
 // For people who start mj by double-click: there is no console to read errors from.
 SDL_AppResult fail(SDL_Window* window, const std::string& message) {
     SDL_Log("%s", message.c_str());
+#ifdef MJ_HOT_RELOAD
+    if (hot_reloading) {
+        hot_error = message; // the host shows it, and goes back to the old code
+        return SDL_APP_FAILURE;
+    }
+#endif
     SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "mj", message.c_str(), window);
     return SDL_APP_FAILURE;
 }
@@ -426,7 +456,7 @@ void open_dropped(App& app, const std::filesystem::path& path) {
     watch_files(app);
 }
 
-#ifndef __EMSCRIPTEN__
+#if !defined(__EMSCRIPTEN__) && !defined(MJ_HOT_RELOAD) // the host has its own
 // SDL may call this from another thread, so the choice goes back to the main loop as an
 // event: data1 the chosen file, or data2 the error; both from SDL_strdup.
 void SDLCALL file_chosen(void* event_type, const char* const* files, int) {
@@ -452,7 +482,13 @@ void open_file([[maybe_unused]] App& app) { // unused on the web
     // The trailing separator makes it the folder to start in (zenity selects it otherwise).
     const std::string folder =
         (std::filesystem::absolute(app.state_path).parent_path() / "").string();
-    SDL_ShowOpenFileDialog(file_chosen, reinterpret_cast<void*>(std::uintptr_t{app.open_event}),
+#ifdef MJ_HOT_RELOAD
+    // The dialog may answer after this module was replaced; the host's callback is still there.
+    const SDL_DialogFileCallback chosen = hot_host->file_chosen;
+#else
+    const SDL_DialogFileCallback chosen = file_chosen;
+#endif
+    SDL_ShowOpenFileDialog(chosen, reinterpret_cast<void*>(std::uintptr_t{app.open_event}),
                            app.window, filters, 2, folder.c_str(), false);
 #endif
 }
@@ -540,6 +576,9 @@ void run_actions(App& app, const ActionSet& fired) {
     if (has(fired, Action::keyframe)) append_key(app);
     if (has(fired, Action::autofocus)) autofocus(app);
     if (has(fired, Action::mouse_look)) set_mouse_look(app, !app.mouse_look);
+#ifdef MJ_HOT_RELOAD
+    if (has(fired, Action::reload_code)) hot_host->reload_requested = true;
+#endif
 }
 
 // After the settings tab changed the settings: bindings, saving, the start speed.
@@ -577,6 +616,59 @@ bool create_gl_context(App& app, GlslTarget& target) {
         }
     }
     return false;
+}
+
+// SDL, the window, the GL context and its functions; with hot reload after the first load the
+// host's window and context.
+SDL_AppResult open_window(App& app, GlslTarget& target) {
+#ifdef MJ_HOT_RELOAD
+    if (hot_host->window) {
+        app.window = hot_host->window;
+        app.gl = hot_host->gl;
+        // GL's functions are this module's own.
+        if (!SDL_GL_MakeCurrent(app.window, app.gl) ||
+            !gladLoadGL(reinterpret_cast<GLADloadfunc>(SDL_GL_GetProcAddress)))
+            return fail(app.window, mj::format("GL after reloading: {}", SDL_GetError()));
+        target = GLAD_GL_VERSION_4_6 ? GlslTarget::gl460 : GlslTarget::gl410;
+        app.gpu = reinterpret_cast<const char*>(glGetString(GL_RENDERER));
+        return SDL_APP_CONTINUE;
+    }
+#endif
+    if (!SDL_Init(SDL_INIT_VIDEO)) return fail(nullptr, mj::format("SDL_Init: {}", SDL_GetError()));
+    app.open_event = SDL_RegisterEvents(1);
+    SDL_WindowFlags window_flags =
+        SDL_WINDOW_OPENGL | SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY;
+#ifdef __EMSCRIPTEN__
+    window_flags |= SDL_WINDOW_FILL_DOCUMENT; // the canvas follows the browser window
+#endif
+    app.window = SDL_CreateWindow("mj", 1280, 800, window_flags);
+    if (!app.window) return fail(nullptr, mj::format("SDL_CreateWindow: {}", SDL_GetError()));
+#ifdef MJ_HOT_RELOAD
+    hot_host->window = app.window; // the host's from now on
+#endif
+#ifdef __EMSCRIPTEN__
+    if (!create_gl_context(app, target))
+        return fail(app.window,
+                    mj::format("This browser does not provide WebGL 2 ({}).", SDL_GetError()));
+#else
+    const bool created = create_gl_context(app, target);
+#ifdef MJ_HOT_RELOAD
+    hot_host->gl = app.gl;
+#endif
+    if (!created || !gladLoadGL(reinterpret_cast<GLADloadfunc>(SDL_GL_GetProcAddress)))
+        return fail(app.window,
+                    mj::format("This computer's graphics driver does not provide OpenGL 4.1 or "
+                               "newer ({}). Updating the graphics driver usually helps.",
+                               SDL_GetError()));
+#endif
+    SDL_GL_SetSwapInterval(1);
+#ifdef __EMSCRIPTEN__
+    app.gpu = web::gpu_name();
+#else
+    app.gpu = reinterpret_cast<const char*>(glGetString(GL_RENDERER));
+#endif
+    SDL_Log("GL %s, %s", reinterpret_cast<const char*>(glGetString(GL_VERSION)), app.gpu.c_str());
+    return SDL_APP_CONTINUE;
 }
 
 } // namespace
@@ -635,35 +727,9 @@ SDL_AppResult SDL_AppInit(void** appstate, int argc, char** argv) {
         app->state_path = state_file_for(open_path_file);
     }
 
-    if (!SDL_Init(SDL_INIT_VIDEO)) return fail(nullptr, mj::format("SDL_Init: {}", SDL_GetError()));
-    app->open_event = SDL_RegisterEvents(1);
-    SDL_WindowFlags window_flags =
-        SDL_WINDOW_OPENGL | SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY;
-#ifdef __EMSCRIPTEN__
-    window_flags |= SDL_WINDOW_FILL_DOCUMENT; // the canvas follows the browser window
-#endif
-    app->window = SDL_CreateWindow("mj", 1280, 800, window_flags);
-    if (!app->window) return fail(nullptr, mj::format("SDL_CreateWindow: {}", SDL_GetError()));
     GlslTarget target = GlslTarget::gl460;
-#ifdef __EMSCRIPTEN__
-    if (!create_gl_context(*app, target))
-        return fail(app->window,
-                    mj::format("This browser does not provide WebGL 2 ({}).", SDL_GetError()));
-#else
-    if (!create_gl_context(*app, target) ||
-        !gladLoadGL(reinterpret_cast<GLADloadfunc>(SDL_GL_GetProcAddress)))
-        return fail(app->window,
-                    mj::format("This computer's graphics driver does not provide OpenGL 4.1 or "
-                               "newer ({}). Updating the graphics driver usually helps.",
-                               SDL_GetError()));
-#endif
-    SDL_GL_SetSwapInterval(1);
-#ifdef __EMSCRIPTEN__
-    app->gpu = web::gpu_name();
-#else
-    app->gpu = reinterpret_cast<const char*>(glGetString(GL_RENDERER));
-#endif
-    SDL_Log("GL %s, %s", reinterpret_cast<const char*>(glGetString(GL_VERSION)), app->gpu.c_str());
+    if (const SDL_AppResult opened = open_window(*app, target); opened != SDL_APP_CONTINUE)
+        return opened;
 
     IMGUI_CHECKVERSION();
     ImGui::CreateContext();
@@ -1283,17 +1349,195 @@ SDL_AppResult SDL_AppIterate(void* appstate) {
     return SDL_APP_CONTINUE;
 }
 
+namespace {
+
+// Everything the app made but SDL, the window and the GL context (which a hot-reload host
+// keeps); the reference job's threads end with the App.
+void close_app(App& app) {
+    if (!app.gl) return;
+    ImGui_ImplOpenGL3_Shutdown();
+    ImGui_ImplSDL3_Shutdown();
+    ImGui::DestroyContext();
+    app.mesh_export.shutdown(); // GL objects die while the context is alive
+    app.accumulator.reset();
+    app.renderer.reset();
+}
+
+} // namespace
+
 void SDL_AppQuit(void* appstate, SDL_AppResult) {
     std::unique_ptr<App> app(static_cast<App*>(appstate));
     if (!app) return;
-    if (app->gl) {
-        ImGui_ImplOpenGL3_Shutdown();
-        ImGui_ImplSDL3_Shutdown();
-        ImGui::DestroyContext();
-        app->mesh_export.shutdown(); // GL objects die while the context is alive
-        app->accumulator.reset();
-        app->renderer.reset();
-        SDL_GL_DestroyContext(app->gl);
-    }
+    close_app(*app);
+    if (app->gl) SDL_GL_DestroyContext(app->gl);
     if (app->window) SDL_DestroyWindow(app->window);
 }
+
+#ifdef MJ_HOT_RELOAD
+// --- hot reload: the module's side (app/hot_reload.hpp) ----------------------------------------
+namespace {
+
+std::string hot_saved;          // what unload returned, until this module is unloaded
+std::uint32_t hot_seen = 0;     // the host's last message shown
+constexpr int k_hot_format = 1; // of the saved text; a module that does not know it starts afresh
+
+std::string utf8(const std::filesystem::path& path) {
+    const std::u8string text = path.u8string();
+    return {text.begin(), text.end()};
+}
+
+// What survives a reload, as JSON: the view, the state file and how it relates to the view,
+// the message, the overlay, mouse look, the speed, the open path and where it is, the file
+// dialog's event type, and ImGui's window sizes. The settings come from their file again.
+std::string save_app(const App& app) {
+    yyjson_mut_doc* doc = yyjson_mut_doc_new(nullptr);
+    yyjson_mut_val* root = yyjson_mut_obj(doc);
+    yyjson_mut_doc_set_root(doc, root);
+    const auto text = [&](const char* key, std::string_view value) {
+        yyjson_mut_obj_add_strncpy(doc, root, key, value.data(), value.size());
+    };
+    yyjson_mut_obj_add_int(doc, root, "format", k_hot_format);
+    text("state_path", utf8(app.state_path));
+    text("state", to_json(app.state));
+    text("file_state", to_json(app.file_state));
+    text("state_error", app.state_error);
+    yyjson_mut_obj_add_bool(doc, root, "conflict", app.conflict);
+    text("message", app.message);
+    yyjson_mut_obj_add_bool(doc, root, "overlay", app.overlay_visible);
+    yyjson_mut_obj_add_bool(doc, root, "mouse_look", app.mouse_look);
+    yyjson_mut_obj_add_real(doc, root, "move_speed", app.controls.move_speed);
+    yyjson_mut_obj_add_uint(doc, root, "open_event", app.open_event);
+    if (app.playback) {
+        text("path_file", utf8(app.playback->file));
+        yyjson_mut_obj_add_real(doc, root, "path_time", app.playback->time);
+        yyjson_mut_obj_add_bool(doc, root, "path_running", app.playback->running);
+        text("path_before", to_json(app.playback->before));
+    }
+    size_t ini_size = 0;
+    const char* ini = ImGui::SaveIniSettingsToMemory(&ini_size);
+    text("imgui", {ini, ini_size});
+    size_t size = 0;
+    char* json = yyjson_mut_write(doc, 0, &size);
+    std::string saved = json ? std::string(json, size) : std::string();
+    std::free(json);
+    yyjson_mut_doc_free(doc);
+    return saved;
+}
+
+// The other half: `app` has just started from the command line, as on the first load.
+void restore_app(App& app, std::string_view saved) {
+    const std::unique_ptr<yyjson_doc, decltype(&yyjson_doc_free)> doc(
+        yyjson_read(saved.data(), saved.size(), 0), yyjson_doc_free);
+    yyjson_val* root = yyjson_doc_get_root(doc.get());
+    if (yyjson_get_int(yyjson_obj_get(root, "format")) != k_hot_format) {
+        app.message = "the old code's state was not understood: started afresh";
+        return;
+    }
+    const auto value = [&](const char* key) { return yyjson_obj_get(root, key); };
+    const auto text = [&](const char* key) {
+        yyjson_val* v = value(key);
+        return yyjson_is_str(v) ? std::string(yyjson_get_str(v), yyjson_get_len(v)) : std::string();
+    };
+    const auto view = [&](const char* key) {
+        ViewState state;
+        if (auto applied = apply_json(state, text(key)); !applied)
+            throw std::runtime_error(mj::format("saved {}: {}", key, applied.error().message));
+        return state;
+    };
+    close_path(app); // one the command line opened
+    app.state_path = utf8_path(text("state_path"));
+    app.state = view("state");
+    app.file_state = view("file_state");
+    app.state_error = text("state_error");
+    app.conflict = yyjson_get_bool(value("conflict"));
+    app.message = text("message");
+    app.overlay_visible = yyjson_get_bool(value("overlay"));
+    app.controls.move_speed = yyjson_get_real(value("move_speed"));
+    app.open_event = static_cast<Uint32>(yyjson_get_uint(value("open_event")));
+    if (const std::string file = text("path_file"); !file.empty()) {
+        open_path(app, utf8_path(file));
+        if (app.playback) {
+            app.playback->time = std::clamp(yyjson_get_real(value("path_time")),
+                                            app.playback->path.start(), app.playback->path.end());
+            app.playback->running = yyjson_get_bool(value("path_running"));
+            app.playback->before = view("path_before");
+        }
+    }
+    watch_files(app);
+    if (yyjson_get_bool(value("mouse_look"))) set_mouse_look(app, true);
+    const std::string ini = text("imgui");
+    ImGui::LoadIniSettingsFromMemory(ini.data(), ini.size());
+}
+
+// After a failed init: whatever it left behind that points into this module.
+void hot_clean_up() {
+    if (ImGui::GetCurrentContext()) {
+        if (ImGui::GetIO().BackendRendererUserData) ImGui_ImplOpenGL3_Shutdown();
+        if (ImGui::GetIO().BackendPlatformUserData) ImGui_ImplSDL3_Shutdown();
+        ImGui::DestroyContext();
+    }
+    uninstall_console_log();
+}
+
+SDL_AppResult hot_init(void** appstate, MjHost* host, const char* saved, std::size_t size) {
+    hot_host = host;
+    hot_reloading = size > 0;
+    hot_error.clear();
+    *appstate = nullptr;
+    SDL_AppResult result = SDL_APP_FAILURE;
+    try {
+        result = SDL_AppInit(appstate, host->argc, host->argv);
+        if (result == SDL_APP_CONTINUE && hot_reloading)
+            restore_app(*static_cast<App*>(*appstate), {saved, size});
+    } catch (const std::exception& e) {
+        hot_error = e.what();
+        result = SDL_APP_FAILURE;
+    } catch (...) {
+        hot_error = "unknown exception";
+        result = SDL_APP_FAILURE;
+    }
+    if (result != SDL_APP_CONTINUE) {
+        if (std::unique_ptr<App> app{static_cast<App*>(std::exchange(*appstate, nullptr))})
+            close_app(*app);
+        hot_clean_up();
+        if (hot_error.empty()) hot_error = "init failed";
+    }
+    return result;
+}
+
+SDL_AppResult hot_iterate(void* appstate) {
+    if (hot_host->message && hot_host->message_serial != hot_seen) {
+        hot_seen = hot_host->message_serial;
+        static_cast<App*>(appstate)->message = hot_host->message;
+    }
+    return SDL_AppIterate(appstate);
+}
+
+void hot_quit(void* appstate, SDL_AppResult) {
+    if (std::unique_ptr<App> app{static_cast<App*>(appstate)}) close_app(*app);
+    uninstall_console_log();
+}
+
+const char* hot_unload(void* appstate, std::size_t* size) {
+    std::unique_ptr<App> app(static_cast<App*>(appstate));
+    hot_saved = save_app(*app);
+    close_app(*app);
+    app.reset(); // joins the reference job's threads
+    uninstall_console_log();
+    *size = hot_saved.size();
+    return hot_saved.c_str();
+}
+
+const char* hot_last_error() {
+    return hot_error.c_str();
+}
+
+} // namespace
+
+extern "C" MJ_HOT_RELOAD_EXPORT const MjModule* mj_hot_reload_module() {
+    static constexpr MjModule module{MJ_HOT_RELOAD_VERSION, hot_init, hot_iterate,
+                                     SDL_AppEvent,          hot_quit, hot_unload,
+                                     hot_last_error};
+    return &module;
+}
+#endif

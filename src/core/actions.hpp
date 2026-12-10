@@ -70,6 +70,7 @@ enum class ActionKind : std::uint8_t { held, pressed, physical };
     X(open, pressed, "open a state, path or PNG", "Ctrl+O")                                        \
     X(save, pressed, "save the state file", "Ctrl+S")                                              \
     X(reload, pressed, "reload the state file", "Ctrl+R")                                          \
+    X(reload_code, pressed, "reload the C++ code (hot-reload builds)", "F5")                       \
     X(keyframe, pressed, "append a keyframe to <state>.path.json", "K")                            \
     X(play, pressed, "play / pause that path", "P")                                                \
     X(path_restart, pressed, "path open: restart", "R")                                            \
