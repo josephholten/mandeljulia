@@ -55,6 +55,7 @@ inline constexpr std::string_view k_floor_mode_names[] = {"standard", "metallic"
 inline constexpr std::string_view k_projection_names[] = {
     "perspective", "orthographic", "isometric", "oblique", "curvilinear", "reverse", "morph"};
 inline constexpr std::string_view k_glow_color_names[] = {"palette", "color"};
+inline constexpr std::string_view k_cut_face_names[] = {"orbit", "flat"};
 
 template <class Self, class T>
 concept same_or_const = std::same_as<std::remove_const_t<Self>, T>;
@@ -182,6 +183,9 @@ template <class V, same_or_const<Divider> Self> void describe(V& v, Self& d) {
     v.coordinates("point", d.point);
     v.coordinates("normal", d.normal);
     v.boolean("keep_positive", d.keep_positive);
+    v.boolean("follow_camera", d.follow_camera);
+    v.number("depth", d.depth, {0.0, 1e3});
+    v.enumeration("face", d.face, k_cut_face_names);
 }
 
 template <class V, same_or_const<Lens> Self> void describe(V& v, Self& l) {

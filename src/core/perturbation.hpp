@@ -26,9 +26,12 @@
 //
 // Precision: the reference orbit has to resolve the pixels, about -log2(scale) + 24 bits;
 // double up to 50 bits, double-double up to 100, MPFR beyond (when built with it; otherwise
-// double-double, and the view is reported as deeper than the build supports). The orbit is
-// rounded to the GPU's fp32 afterwards: that is harmless, since Z_n only enters the deltas as
-// a coefficient (relative error) and z_n = Z_n + delta_n is never fed back except at a rebase.
+// double-double, and the view is reported as deeper than the build supports). The web build
+// keeps MPFR out of the page's module (MJ_MPFR_WORKER): app/reference_job.* has MPFR orbits
+// computed by a separate module in a Web Worker, and compute_reference there stops at
+// double-double. The orbit is rounded to the GPU's fp32 afterwards: that is harmless, since
+// Z_n only enters the deltas as a coefficient (relative error) and z_n = Z_n + delta_n is
+// never fed back except at a rebase.
 
 #include "core/formulas.hpp"
 #include "core/state.hpp"
@@ -50,6 +53,11 @@ int reference_bits(double scale);
 // The most this build can compute: unlimited with MPFR, double-double's 100 without.
 int supported_bits();
 bool have_mpfr();
+// True if the reference for a view at `scale` is computed with MPFR (on the web: in the worker).
+bool uses_mpfr(double scale);
+// Web build: the MPFR worker could not be loaded, so from now on this build behaves as one
+// without MPFR. Nothing else calls it.
+void mpfr_unavailable();
 // True if the view needs more precision than this build has (no MPFR).
 bool too_deep_for_build(const ViewState& state);
 

@@ -4,6 +4,7 @@
 
 #include <cmath>
 #include <filesystem>
+#include <numbers>
 #include <random>
 
 using namespace mj;
@@ -158,4 +159,42 @@ TEST_CASE("the complex function view's fields") {
     auto bad = apply_json(state, R"({"function": {"domain": [0, 0, -1, 1]}})");
     REQUIRE_FALSE(bad);
     CHECK(bad.error().message.starts_with("function.domain:"));
+}
+
+TEST_CASE("one field as JSON, as apply_setting takes it") {
+    ViewState state;
+    state.raymarch.step = 0.01;
+    state.surface.color_mode = ColorMode::period;
+    CHECK(field_json(state, "raymarch.step") == "0.01");
+    CHECK(field_json(state, "surface.color_mode") == "\"period\"");
+    CHECK(field_json(state, "frame.origin") == "[\"0\", \"0\", \"-0.5\", \"0\"]");
+    CHECK_FALSE(field_json(state, "raymarch.stepp"));
+    CHECK_FALSE(field_json(state, "raymarch.step.x"));
+    // Fields and objects restore themselves from their JSON.
+    for (const char* path : {"raymarch.step", "surface", "frame.axes", "light.position"}) {
+        ViewState other;
+        const auto json = field_json(state, path);
+        REQUIRE(json);
+        REQUIRE(apply_setting(other, std::string(path) + "=" + *json));
+        CHECK(field_json(other, path) == json);
+    }
+}
+
+TEST_CASE("section mode puts the divider in front of the eye") {
+    ViewState state;
+    state.slice_dim = 3;
+    const ViewState before = state;
+    place_section(state);
+    CHECK(state == before); // off by default: Jan's divider stays where the file puts it
+    state.divider.follow_camera = true;
+    state.divider.depth = 1.0;
+    place_section(state);
+    CHECK(state.divider.point == to_vec4(state.frame.origin)); // through the point looked at
+    CHECK(state.divider.normal == state.frame.axes[2]);
+    state.divider.depth = 0.0;
+    place_section(state);
+    const double eye_distance =
+        state.frame.scale / std::tan(state.raymarch.fov * std::numbers::pi / 360.0);
+    const Vec4 eye = to_vec4(state.frame.origin) + (-eye_distance) * state.frame.axes[2];
+    for (size_t i = 0; i < 4; ++i) CHECK(state.divider.point[i] == doctest::Approx(eye[i]));
 }

@@ -21,9 +21,19 @@ jobs:
     runs-on: ubuntu-24.04
     container: archlinux:latest
     steps:
+      # gcc, m4, make and diffutils build GMP and MPFR for the reference worker
+      # (cmake/WebMpfr.cmake).
       - name: Install toolchain
-        run: pacman -Syu --noconfirm --needed cmake ninja git python emscripten
+        run: |
+          pacman -Syu --noconfirm --needed cmake ninja git python emscripten gcc m4 make diffutils
+          echo "EMSCRIPTEN_VERSION=$(pacman -Q emscripten | cut -d' ' -f2)" >> $GITHUB_ENV
       - uses: actions/checkout@v4
+      # GMP and MPFR compiled to wasm: rebuilt only when their versions or flags change (the
+      # directory name carries both) or Emscripten is updated.
+      - uses: actions/cache@v4
+        with:
+          path: build/_deps/wasm-gmp-*
+          key: wasm-gmp-mpfr-${{ env.EMSCRIPTEN_VERSION }}-${{ hashFiles('cmake/WebMpfr.cmake') }}
       - name: Build
         run: |
           export PATH=/usr/lib/emscripten:$PATH
@@ -34,6 +44,7 @@ jobs:
           mkdir site
           cp build/web/mj.html site/index.html
           cp build/web/mj.js build/web/mj.wasm build/web/mj.data site/
+          cp build/web/mj_reference.js build/web/mj_reference.wasm site/
       - uses: actions/upload-pages-artifact@v3
         with:
           path: site

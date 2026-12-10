@@ -62,7 +62,7 @@ constexpr double k_band_steps = 4e9;
 // Bits of u_flags in raymarch3d.frag.
 constexpr int k_flag_distance = 1, k_flag_bisect = 2, k_flag_mid_guard = 4,
               k_flag_escape_normal = 8, k_flag_smooth = 16, k_flag_divider = 32,
-              k_flag_escape_parameter = 64;
+              k_flag_escape_parameter = 64, k_flag_flat_cut = 128;
 
 // Pixels per GPU submission at most for a 3D view, counting each traced ray of a pixel:
 // ~0.1 s on a Radeon 780M for Jan's default view.
@@ -424,7 +424,8 @@ void Renderer::draw(const ViewState& state, int width, int height, DrawOptions o
                         (r.normal == SurfaceNormal::escape ? k_flag_escape_normal : 0) |
                         (smooth_colouring(state) ? k_flag_smooth : 0) |
                         (state.divider.enabled ? k_flag_divider : 0) |
-                        (r.escape_radius == EscapeRadius::parameter ? k_flag_escape_parameter : 0));
+                        (r.escape_radius == EscapeRadius::parameter ? k_flag_escape_parameter : 0) |
+                        (state.divider.face == CutFace::flat ? k_flag_flat_cut : 0));
         {
             // The kept side as dot(p, n) >= offset, n a unit normal towards it (Jan: a
             // degenerate normal means +y).

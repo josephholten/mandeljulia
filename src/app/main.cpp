@@ -18,8 +18,10 @@
 // executable. Only the first two are hot-reloaded.
 
 #define SDL_MAIN_USE_CALLBACKS 1
+#include "app/console.hpp"
 #include "app/controls.hpp"
 #include "app/file_watch.hpp"
+#include "app/mesh_export.hpp"
 #include "app/overlay.hpp"
 #include "app/reference_job.hpp"
 #include "core/embedded.hpp"
@@ -48,6 +50,7 @@
 #include <numbers>
 #include <optional>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -57,6 +60,7 @@ using namespace mj;
 constexpr double k_zoom_per_wheel_step = 0.85;
 constexpr int k_screenshot_supersample = 2;
 constexpr double k_light_follow_distance = 1.5; // Jan's LIGHT_FOLLOW_DISTANCE
+constexpr float k_tap_travel = 8.0f;            // points a click or tap may move and still pick
 // Adaptive resolution (update_resolution): the frame time aimed at while the view moves, the
 // longest a frame may take at rest, and the lowest fraction of the window's pixels per axis.
 constexpr double k_moving_frame_seconds = 1.0 / 30.0;
@@ -76,6 +80,8 @@ struct App {
     std::unique_ptr<Renderer> renderer;
     std::unique_ptr<Accumulator> accumulator;
     ReferenceJob reference_job;
+    MeshExport mesh_export;
+    GlslTarget target = GlslTarget::gl460;
     FileWatch watch;
     Controls controls;
 
@@ -86,13 +92,19 @@ struct App {
     bool conflict = false;
 
     bool overlay_visible = true;
+    bool swallow_text = false; // the text event of the backtick that toggled the overlay
     TouchPad pad;
-    // Fingers on the view (not on the overlay or a button), in window points.
+    // Fingers on the view (not on the overlay or a button), in window points, and how far
+    // each has moved: one that barely moved picks a point.
     struct Finger {
         SDL_FingerID id;
         float x, y;
+        float travel = 0.0f;
     };
     std::vector<Finger> fingers;
+    bool pinched = false;         // since the first finger went down
+    float mouse_travel = -1.0f;   // since the left button went down on the view; -1: up
+    std::optional<Point4> picked; // the last click or tap on a 2D view, for "Julia at tap"
     Uint64 last_frame_ns = 0;
     double frame_ms = 0.0;
     // Adaptive resolution: the fractal is drawn at `scale` times the window's pixels per axis.
@@ -241,6 +253,7 @@ void load_state(App& app) {
         SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "%s", app.state_error.c_str());
         return;
     }
+    place_section(*loaded);
     app.state = app.file_state = *loaded;
     app.state_error.clear();
     app.conflict = false;
@@ -274,19 +287,34 @@ Vec4 world_point(const Frame& frame, double u, double v) {
            (frame.scale * v) * frame.axes[1];
 }
 
-// Next to the state file: <stem>-<local date>-<time>.png, carrying the state.
-void screenshot(App& app) {
-    int width = 0, height = 0;
-    SDL_GetWindowSizeInPixels(app.window, &width, &height);
-    auto image = render_image(*app.renderer, app.state, width, height, k_screenshot_supersample);
+// A click or tap on a 2D view picks the world point under it.
+void pick(App& app, float x, float y) {
+    if (app.state.slice_dim != 2) return;
+    const Frame& frame = app.state.frame;
+    const auto [u, v] = slice_coordinates(app.window, x, y);
+    app.picked =
+        add(frame.origin, (frame.scale * u) * frame.axes[0] + (frame.scale * v) * frame.axes[1],
+            origin_places(frame.scale));
+}
+
+// Next to the state file: <stem>-<local date>-<time><extension>.
+std::filesystem::path dated_file(const App& app, std::string_view extension) {
     SDL_Time now = 0;
     SDL_DateTime t{};
     SDL_GetCurrentTime(&now);
     SDL_TimeToDateTime(now, &t, true);
     std::filesystem::path path = app.state_path;
-    path.replace_filename(std::format("{}-{:04}{:02}{:02}-{:02}{:02}{:02}.png",
-                                      app.state_path.stem().string(), t.year, t.month, t.day,
-                                      t.hour, t.minute, t.second));
+    return path.replace_filename(std::format("{}-{:04}{:02}{:02}-{:02}{:02}{:02}{}",
+                                             app.state_path.stem().string(), t.year, t.month, t.day,
+                                             t.hour, t.minute, t.second, extension));
+}
+
+// A dated PNG next to the state file, carrying the state.
+void screenshot(App& app) {
+    int width = 0, height = 0;
+    SDL_GetWindowSizeInPixels(app.window, &width, &height);
+    auto image = render_image(*app.renderer, app.state, width, height, k_screenshot_supersample);
+    const std::filesystem::path path = dated_file(app, ".png");
     auto written = image ? write_png(path, *image, to_json(app.state))
                          : Result<void>(std::unexpected(image.error()));
     if (!written)
@@ -403,6 +431,7 @@ bool create_gl_context(App& app, GlslTarget& target) {
 } // namespace
 
 SDL_AppResult SDL_AppInit(void** appstate, int argc, char** argv) {
+    install_console_log();
     auto app = std::make_unique<App>();
     std::filesystem::path shader_dir;
     for (int i = 1; i < argc; ++i) {
@@ -470,12 +499,14 @@ SDL_AppResult SDL_AppInit(void** appstate, int argc, char** argv) {
     ImGui::CreateContext();
     ImGui::GetIO().IniFilename = nullptr; // no hidden state next to the binary
     ImGui::StyleColorsDark();
+    ImGui::GetStyle().WindowBorderHoverPadding = 8.0f; // the panel's resizing edge, for fingers
     ImGui_ImplSDL3_InitForOpenGL(app->window, app->gl);
     ImGui_ImplOpenGL3_Init(target == GlslTarget::es300   ? "#version 300 es"
                            : target == GlslTarget::gl410 ? "#version 410 core"
                                                          : "#version 460 core");
 
     app->renderer = std::make_unique<Renderer>(ShaderFiles::find(shader_dir), target);
+    app->target = target;
     app->accumulator = std::make_unique<Accumulator>();
     SDL_Log("shaders: %s", app->renderer->shader_source().description().c_str());
     load_state(*app);
@@ -535,18 +566,24 @@ void handle_finger(App& app, const SDL_TouchFingerEvent& finger) {
     auto& fingers = app.fingers;
     const auto found = std::ranges::find(fingers, finger.fingerID, &App::Finger::id);
     if (finger.type == SDL_EVENT_FINGER_DOWN) {
-        if (found == fingers.end() && !ui_contains(x, y))
+        if (found == fingers.end() && !ui_contains(x, y)) {
+            if (fingers.empty()) app.pinched = false;
             fingers.push_back({finger.fingerID, x, y});
+            app.pinched |= fingers.size() > 1;
+        }
         return;
     }
     if (found == fingers.end()) return;
     if (finger.type != SDL_EVENT_FINGER_MOTION) {
+        if (finger.type == SDL_EVENT_FINGER_UP && !app.pinched && found->travel < k_tap_travel)
+            pick(app, x, y);
         fingers.erase(found);
         return;
     }
     const App::Finger before = *found;
     found->x = x;
     found->y = y;
+    found->travel += std::hypot(x - before.x, y - before.y);
     if (app.playback && app.playback->running) return; // the path drives the view
     if (fingers.size() == 1) return drag_view(app, x - before.x, y - before.y, false);
     const auto index = found - fingers.begin();
@@ -564,6 +601,17 @@ void handle_finger(App& app, const SDL_TouchFingerEvent& finger) {
 
 SDL_AppResult SDL_AppEvent(void* appstate, SDL_Event* event) {
     App& app = *static_cast<App*>(appstate);
+    // The backtick toggles the overlay even while typing in it (a Quake console); its text
+    // event, which follows, is dropped. By scancode: the key left of 1 on every layout.
+    if (event->type == SDL_EVENT_KEY_DOWN && event->key.scancode == SDL_SCANCODE_GRAVE &&
+        !(event->key.mod & (SDL_KMOD_CTRL | SDL_KMOD_ALT | SDL_KMOD_GUI))) {
+        app.overlay_visible = !app.overlay_visible;
+        app.swallow_text = true;
+        return SDL_APP_CONTINUE;
+    }
+    if (event->type == SDL_EVENT_TEXT_INPUT && std::exchange(app.swallow_text, false))
+        return SDL_APP_CONTINUE;
+    if (event->type == SDL_EVENT_KEY_DOWN) app.swallow_text = false;
     ImGui_ImplSDL3_ProcessEvent(event);
     const ImGuiIO& io = ImGui::GetIO();
 
@@ -582,7 +630,20 @@ SDL_AppResult SDL_AppEvent(void* appstate, SDL_Event* event) {
     case SDL_EVENT_FINGER_CANCELED:
         handle_finger(app, event->tfinger);
         break;
+    case SDL_EVENT_MOUSE_BUTTON_DOWN:
+        if (!io.WantCaptureMouse && event->button.which != SDL_TOUCH_MOUSEID &&
+            event->button.button == SDL_BUTTON_LEFT)
+            app.mouse_travel = 0.0f;
+        break;
+    case SDL_EVENT_MOUSE_BUTTON_UP:
+        if (event->button.button == SDL_BUTTON_LEFT && app.mouse_travel >= 0.0f &&
+            app.mouse_travel < k_tap_travel)
+            pick(app, event->button.x, event->button.y);
+        app.mouse_travel = -1.0f;
+        break;
     case SDL_EVENT_MOUSE_MOTION:
+        if (app.mouse_travel >= 0.0f)
+            app.mouse_travel += std::hypot(event->motion.xrel, event->motion.yrel);
         // Touches come as fingers (above) and also as a mouse, for the overlay only.
         if (!io.WantCaptureMouse && event->motion.which != SDL_TOUCH_MOUSEID &&
             (event->motion.state & (SDL_BUTTON_LMASK | SDL_BUTTON_MMASK | SDL_BUTTON_RMASK))) {
@@ -645,6 +706,7 @@ void update_resolution(App& app, double dt) {
 // the current one no longer fits the view exactly.
 void update_reference(App& app) {
     if (auto finished = app.reference_job.take()) app.renderer->set_reference(std::move(finished));
+    app.reference_job.anticipate(app.state);
     if (!use_perturbation(app.state)) return;
     const auto& reference = app.renderer->reference();
     if (!reference || reference_fit(*reference, app.state) != ReferenceFit::exact)
@@ -676,7 +738,7 @@ void precision_status(const App& app, OverlayInfo& info) {
         info.precision_detail =
             std::format("computing reference ... {:.1f} s", app.reference_job.running_seconds());
     if (too_deep_for_build(app.state)) {
-        info.precision_detail = "too deep for this build (no MPFR): blocky";
+        info.precision_detail = "too deep without MPFR: the view drifts off its coordinates";
         info.precision_warning = true;
     }
 }
@@ -739,6 +801,8 @@ SDL_AppResult SDL_AppIterate(void* appstate) {
         app.logged_shader_error = std::move(error);
     }
 
+    app.mesh_export.update(app.renderer->shader_source(), app.target);
+    place_section(app.state); // the divider follows the camera
     int width = 0, height = 0;
     SDL_GetWindowSizeInPixels(app.window, &width, &height);
     update_reference(app);
@@ -755,6 +819,7 @@ SDL_AppResult SDL_AppIterate(void* appstate) {
     ImGui_ImplOpenGL3_NewFrame();
     ImGui_ImplSDL3_NewFrame();
     ImGui::NewFrame();
+    OverlayRequests requests;
     if (app.overlay_visible) {
         OverlayInfo info;
         info.state_path = app.state_path.string();
@@ -780,16 +845,18 @@ SDL_AppResult SDL_AppIterate(void* appstate) {
         info.resolution = app.resolution.scale;
         info.move_speed = app.controls.move_speed;
         precision_status(app, info);
-#ifdef __EMSCRIPTEN__
-        OverlayAction action = OverlayAction::none;
-        draw_overlay(app.state, info, &action);
-        if (action == OverlayAction::save) save_state(app);
-        if (action == OverlayAction::screenshot) screenshot(app);
-#else
-        draw_overlay(app.state, info);
-#endif
+        info.picked = app.picked;
+        info.mesh_status = app.mesh_export.status();
+        info.mesh_busy = app.mesh_export.busy();
+        info.mesh_failed = app.mesh_export.failed();
+        draw_overlay(app.state, info, requests);
     }
     draw_view_buttons(app.overlay_visible, app.pad);
+    if (requests.action == OverlayAction::save) save_state(app);
+    if (requests.action == OverlayAction::screenshot) screenshot(app);
+    if (requests.export_mesh)
+        app.mesh_export.start(app.state, *requests.export_mesh, dated_file(app, ".stl"));
+    for (const SDL_KeyboardEvent& key : requests.keys) handle_key(app, key);
     for (const SDL_KeyboardEvent& key : app.pad.keys) handle_key(app, key);
     ImGui::Render();
     ImGui_ImplOpenGL3_RenderDrawData(ImGui::GetDrawData());

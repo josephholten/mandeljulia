@@ -211,12 +211,20 @@ int reference_bits(double scale) {
     return std::max(1, static_cast<int>(std::ceil(-std::log2(scale)))) + k_margin_bits;
 }
 
+namespace {
+bool mpfr_failed = false; // mpfr_unavailable() was called
+} // namespace
+
 bool have_mpfr() {
-#ifdef MJ_HAVE_MPFR
-    return true;
+#if defined(MJ_HAVE_MPFR) || defined(MJ_MPFR_WORKER)
+    return !mpfr_failed;
 #else
     return false;
 #endif
+}
+
+void mpfr_unavailable() {
+    mpfr_failed = true;
 }
 
 int supported_bits() {
@@ -235,6 +243,10 @@ int computed_bits(double scale) {
 
 } // namespace
 
+bool uses_mpfr(double scale) {
+    return computed_bits(scale) > k_double_double_bits;
+}
+
 bool too_deep_for_build(const ViewState& state) {
     return use_perturbation(state) && reference_bits(state.frame.scale) > supported_bits();
 }
@@ -252,6 +264,10 @@ ReferenceOrbit compute_reference(const Point4& point, double scale, int max_iter
 
     // Fills the orbit from z0 = (z_re, z_im) with the chosen arithmetic.
     std::function<bool(const Decimal&, const Decimal&)> append;
+    const auto in_double_double = [&](const Decimal& re, const Decimal& im) {
+        return append_orbit(to_double_double(re), to_double_double(im), to_double_double(point[2]),
+                            to_double_double(point[3]), max_iterations, bailout2, r.orbit, cancel);
+    };
     if (r.bits == k_double_bits) {
         r.arithmetic = "double";
         append = [&](const Decimal& re, const Decimal& im) {
@@ -260,11 +276,7 @@ ReferenceOrbit compute_reference(const Point4& point, double scale, int max_iter
         };
     } else if (r.bits == k_double_double_bits) {
         r.arithmetic = needed <= k_double_double_bits ? "double-double" : "double-double, too deep";
-        append = [&](const Decimal& re, const Decimal& im) {
-            return append_orbit(to_double_double(re), to_double_double(im),
-                                to_double_double(point[2]), to_double_double(point[3]),
-                                max_iterations, bailout2, r.orbit, cancel);
-        };
+        append = in_double_double;
     } else {
 #ifdef MJ_HAVE_MPFR
         r.arithmetic = std::format("MPFR {} bits", r.bits);
@@ -272,6 +284,11 @@ ReferenceOrbit compute_reference(const Point4& point, double scale, int max_iter
             return append_orbit_mpfr(re, im, point, r.bits, max_iterations, bailout2, r.orbit,
                                      cancel);
         };
+#else
+        // The web page's module (MJ_MPFR_WORKER), asked directly instead of the worker.
+        r.bits = k_double_double_bits;
+        r.arithmetic = "double-double, too deep";
+        append = in_double_double;
 #endif
     }
 

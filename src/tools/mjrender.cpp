@@ -199,6 +199,7 @@ void progress(const Options& o, std::string_view text) {
 
 ViewState with_settings(ViewState state, const Options& o) {
     for (const auto& setting : o.settings) (void)apply_setting(state, setting); // checked before
+    place_section(state);
     return state;
 }
 
@@ -342,7 +343,10 @@ int main(int argc, char** argv) {
             if (state)
                 if (auto applied = apply_setting(*state, setting); !applied)
                     state = std::unexpected(applied.error());
-        if (state) warn_if_too_deep(*state, input.string());
+        if (state) {
+            place_section(*state);
+            warn_if_too_deep(*state, input.string());
+        }
         auto image = state ? render_image(renderer, *state, o.width, o.height, o.supersample)
                            : std::unexpected(state.error());
         const auto output = output_path(o, input);

@@ -9,6 +9,7 @@
 #include <format>
 #include <fstream>
 #include <memory>
+#include <numbers>
 #include <optional>
 #include <span>
 #include <sstream>
@@ -408,6 +409,84 @@ private:
     std::string path_;
 };
 
+// --- one field as JSON -----------------------------------------------------------------------
+
+// Writes the field at `target` with JsonWriter, without its key.
+class FieldFinder {
+public:
+    FieldFinder(std::string_view target, std::string path)
+        : target_(target), path_(std::move(path)) {}
+
+    std::optional<std::string> found;
+
+    void number(std::string_view n, double v, Bounds b) { write(n, &JsonWriter::number, v, b); }
+    void coordinate(std::string_view n, double v, Bounds b) {
+        write(n, &JsonWriter::coordinate, v, b);
+    }
+    template <class... A> void coordinates(std::string_view n, const A&... a) {
+        write(n, &JsonWriter::coordinates, a...);
+    }
+    template <class... A> void point(std::string_view n, const A&... a) {
+        write(n, &JsonWriter::point, a...);
+    }
+    template <class... A> void columns(std::string_view n, const A&... a) {
+        write(n, &JsonWriter::columns, a...);
+    }
+    template <class... A> void color(std::string_view n, const A&... a) {
+        write(n, &JsonWriter::color, a...);
+    }
+    template <class... A> void integer(std::string_view n, const A&... a) {
+        write(n, &JsonWriter::integer, a...);
+    }
+    template <class... A> void boolean(std::string_view n, const A&... a) {
+        write(n, &JsonWriter::boolean, a...);
+    }
+    template <class... A> void text(std::string_view n, const A&... a) {
+        write(n, &JsonWriter::text, a...);
+    }
+
+    template <class E>
+    void enumeration(std::string_view name, E value, std::span<const std::string_view> names) {
+        if (!matches(name)) return;
+        JsonWriter writer(0);
+        writer.enumeration(name, value, names);
+        take(name, writer);
+    }
+
+    template <class T> void object(std::string_view name, const T& value) {
+        if (found) return;
+        const std::string path = join_path(path_, name);
+        if (path == target_) {
+            JsonWriter writer(0);
+            writer.object(name, value);
+            return take(name, writer);
+        }
+        if (!target_.starts_with(path + ".")) return;
+        FieldFinder nested(target_, path);
+        describe(nested, value);
+        found = std::move(nested.found);
+    }
+
+private:
+    bool matches(std::string_view name) const {
+        return !found && join_path(path_, name) == target_;
+    }
+
+    template <class F, class... A> void write(std::string_view name, F method, const A&... a) {
+        if (!matches(name)) return;
+        JsonWriter writer(0);
+        (writer.*method)(name, a...);
+        take(name, writer);
+    }
+
+    void take(std::string_view name, const JsonWriter& writer) {
+        found = writer.out.substr(name.size() + 4); // "name": value
+    }
+
+    std::string_view target_;
+    std::string path_;
+};
+
 } // namespace
 
 long origin_places(double scale) {
@@ -422,6 +501,17 @@ void Frame::zoom(double factor, double u, double v) {
     const double shift = scale * (1.0 - factor);
     scale *= factor;
     move((shift * u) * axes[0] + (shift * v) * axes[1]);
+}
+
+void place_section(ViewState& state) {
+    Divider& d = state.divider;
+    if (!d.follow_camera) return;
+    const Frame& frame = state.frame;
+    const double eye_distance =
+        frame.scale / std::tan(0.5 * state.raymarch.fov * std::numbers::pi / 180.0);
+    d.point = to_vec4(frame.origin) + ((d.depth - 1.0) * eye_distance) * frame.axes[2];
+    d.normal = frame.axes[2];
+    d.keep_positive = true;
 }
 
 std::string_view formula_name(Formula formula) {
@@ -498,6 +588,12 @@ std::vector<FieldText> list_fields(const ViewState& state) {
     FieldLister lister("");
     describe(lister, state);
     return std::move(lister.fields);
+}
+
+std::optional<std::string> field_json(const ViewState& state, std::string_view path) {
+    FieldFinder finder(path, "");
+    describe(finder, state);
+    return std::move(finder.found);
 }
 
 Result<ViewState> load_state_file(const std::filesystem::path& path, ViewState base) {

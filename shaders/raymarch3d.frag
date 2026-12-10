@@ -49,6 +49,7 @@ uniform float u_divider_offset;  // kept: dot(p, u_divider) >= u_divider_offset
 #define MJ_FLAG_SMOOTH 16    // surface.smooth
 #define MJ_FLAG_DIVIDER 32   // divider.enabled
 #define MJ_FLAG_ESCAPE_PARAMETER 64 // escape_radius = parameter
+#define MJ_FLAG_FLAT_CUT 128 // divider.face = flat
 
 layout(location = 0) out vec4 frag_color;
 
@@ -298,6 +299,14 @@ Hit march(vec4 origin, vec4 direction, float t, float t_end, int max_steps) {
                 outside = middle;
         }
         result.t = inside;
+    }
+
+    // divider.face = flat: a hit on the cut face (the first sample, just past the plane) is lit
+    // as the plane, not by the chaotic gradient of the interior.
+    if (flag(MJ_FLAG_FLAT_CUT) && result.steps == 1 &&
+        abs(dot(origin + result.t * direction, u_divider) - u_divider_offset) < 1e-3) {
+        result.normal = -u_divider;
+        return result;
     }
 
     vec4 normal;

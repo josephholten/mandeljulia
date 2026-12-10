@@ -9,6 +9,7 @@
 
 #include <expected>
 #include <filesystem>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -240,11 +241,22 @@ struct Floor {
 // Jan's divider: a half-space clip. Only points p with dot(p - point, normal) >= 0 are drawn
 // (<= 0 without keep_positive); where a ray enters the kept side inside the set, the cut
 // face shows the interior.
+// Section mode (follow_camera, mj's): the cut moves with the camera (place_section), at
+// `depth` times the eye's distance to the point looked at and facing the eye, so that flying
+// into the solid shows a cross-section instead of a screen of one colour.
+enum class CutFace {
+    orbit, // Jan: lit by the orbit's gradient there, like the surface (chaotic inside the set)
+    flat,  // lit as the plane it is
+};
+
 struct Divider {
     bool enabled = false;
     Vec4 point{0.0, 0.0, 0.0, 0.0};
     Vec4 normal{0.0, 1.0, 0.0, 0.0};
     bool keep_positive = true;
+    bool follow_camera = false;
+    double depth = 1.0; // section mode: 1 cuts through frame.origin, 0 at the eye
+    CutFace face = CutFace::orbit;
 
     bool operator==(const Divider&) const = default;
 };
@@ -400,6 +412,15 @@ struct FieldText {
     std::string value;
 };
 std::vector<FieldText> list_fields(const ViewState& state);
+
+// The JSON value of one field or object by its dotted path ("raymarch.step", "lighting"), as
+// a state file writes it; nothing for an unknown path. apply_setting(path=value) restores it.
+std::optional<std::string> field_json(const ViewState& state, std::string_view path);
+
+// Section mode: with divider.follow_camera, puts the divider at divider.depth along the view
+// axis, keeping what lies beyond it; otherwise does nothing. The viewer calls it every
+// frame, mjrender for every image.
+void place_section(ViewState& state);
 
 // Read a state file and apply it on top of `base`.
 Result<ViewState> load_state_file(const std::filesystem::path& path, ViewState base = {});
