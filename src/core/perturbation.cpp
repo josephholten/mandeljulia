@@ -247,6 +247,15 @@ bool uses_mpfr(double scale) {
     return computed_bits(scale) > k_double_double_bits;
 }
 
+bool computes_reference_here(double scale) {
+#ifdef MJ_HAVE_MPFR
+    (void)scale;
+    return true;
+#else
+    return !uses_mpfr(scale);
+#endif
+}
+
 bool too_deep_for_build(const ViewState& state) {
     return use_perturbation(state) && reference_bits(state.frame.scale) > supported_bits();
 }

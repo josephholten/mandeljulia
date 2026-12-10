@@ -119,6 +119,8 @@ struct App {
     std::string logged_shader_error;
     std::string gpu;     // GL_RENDERER, or on the web the name WebGL hides behind it
     std::string message; // last screenshot / dropped file
+    // F12 waits for the worker's reference orbit (web, deep zoom).
+    bool screenshot_waiting = false;
 
     // An open path: P plays and pauses, R restarts, Esc leaves it. While paused the view can
     // be moved freely; playing overrides it.
@@ -309,8 +311,24 @@ std::filesystem::path dated_file(const App& app, std::string_view extension) {
                                              t.hour, t.minute, t.second, extension));
 }
 
+// Whether a screenshot should wait for the reference job: the view needs a reference this
+// module cannot compute itself (the web page, whose MPFR runs in a worker) and the exact one
+// is still being computed.
+bool screenshot_needs_reference(const App& app) {
+    if (!use_perturbation(app.state) || computes_reference_here(app.state.frame.scale))
+        return false;
+    const auto& reference = app.renderer->reference();
+    return app.reference_job.running() &&
+           !(reference && reference_fit(*reference, app.state) == ReferenceFit::exact);
+}
+
 // A dated PNG next to the state file, carrying the state.
 void screenshot(App& app) {
+    app.screenshot_waiting = screenshot_needs_reference(app);
+    if (app.screenshot_waiting) {
+        app.message = "screenshot: waiting for the reference orbit";
+        return;
+    }
     int width = 0, height = 0;
     SDL_GetWindowSizeInPixels(app.window, &width, &height);
     auto image = render_image(*app.renderer, app.state, width, height, k_screenshot_supersample);
@@ -806,6 +824,7 @@ SDL_AppResult SDL_AppIterate(void* appstate) {
     int width = 0, height = 0;
     SDL_GetWindowSizeInPixels(app.window, &width, &height);
     update_reference(app);
+    if (app.screenshot_waiting && !screenshot_needs_reference(app)) screenshot(app);
     update_resolution(app, dt);
     app.resolution.still = app.state != app.resolution.drawn ? 0 : app.resolution.still + 1;
     const bool preview = app.state.slice_dim == 3 && app.resolution.still < k_preview_frames;

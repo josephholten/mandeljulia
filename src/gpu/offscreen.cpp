@@ -114,8 +114,14 @@ template <class T> void flip_rows(std::vector<T>& pixels, size_t row_length, int
 
 double prepare_reference(Renderer& renderer, const ViewState& state) {
     if (!use_perturbation(state)) return 0.0;
-    if (renderer.reference() && reference_fit(*renderer.reference(), state) == ReferenceFit::exact)
-        return 0.0;
+    if (const auto& current = renderer.reference()) {
+        const ReferenceFit fit = reference_fit(*current, state);
+        // In the web page a deep reference computed here would be double-double, worse than
+        // a usable one from the worker.
+        if (fit == ReferenceFit::exact ||
+            (fit == ReferenceFit::usable && !computes_reference_here(state.frame.scale)))
+            return 0.0;
+    }
     auto reference = std::make_shared<const ReferenceOrbit>(compute_reference(state));
     renderer.set_reference(reference);
     return reference->seconds;
@@ -152,6 +158,7 @@ Result<std::vector<double>> time_frames(Renderer& renderer, const ViewState& sta
 
 #ifdef __EMSCRIPTEN__
     (void)frames;
+    (void)preview;
     return std::unexpected(Error{"no GPU timer queries in WebGL"});
 #else
     GLuint query = 0;

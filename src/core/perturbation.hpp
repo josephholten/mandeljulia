@@ -55,6 +55,9 @@ int supported_bits();
 bool have_mpfr();
 // True if the reference for a view at `scale` is computed with MPFR (on the web: in the worker).
 bool uses_mpfr(double scale);
+// False if compute_reference in this module falls short of that: the web page's module, whose
+// MPFR is in the worker (app/reference_job), computes in double-double.
+bool computes_reference_here(double scale);
 // Web build: the MPFR worker could not be loaded, so from now on this build behaves as one
 // without MPFR. Nothing else calls it.
 void mpfr_unavailable();
