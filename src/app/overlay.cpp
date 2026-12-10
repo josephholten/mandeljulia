@@ -127,7 +127,7 @@ bool edit_perspective(Lens& lens) {
                          : morph == 1.0f ? "orthographic"
                          : morph == 2.0f ? "reverse"
                                          : "%.3f";
-    if (!ImGui::SliderFloat("perspective", &morph, 0.0f, 2.0f, format)) return false;
+    if (!ImGui::SliderFloat("morph", &morph, 0.0f, 2.0f, format)) return false;
     lens.projection = morph == 0.0f   ? Projection::perspective
                       : morph == 1.0f ? Projection::orthographic
                       : morph == 2.0f ? Projection::reverse
