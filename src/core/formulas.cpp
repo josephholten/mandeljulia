@@ -182,27 +182,154 @@ Vec4 Orbit::gradient_direction() const {
     return (1.0 / std::sqrt(g2)) * g;
 }
 
+Vec4 quaternion_square(const Vec4& q) {
+    return {2.0 * q[3] * q[0], 2.0 * q[3] * q[1], 2.0 * q[3] * q[2],
+            q[3] * q[3] - (q[0] * q[0] + q[1] * q[1] + q[2] * q[2])};
+}
+
+Vec4 quaternion_square_derivative(const Vec4& q, const Vec4& d) {
+    // 2 (w d_v + d_w v, w d_w - v . d_v) for q = (v, w): the cross products cancel.
+    return {2.0 * (q[3] * d[0] + d[3] * q[0]), 2.0 * (q[3] * d[1] + d[3] * q[1]),
+            2.0 * (q[3] * d[2] + d[3] * q[2]),
+            2.0 * (q[3] * d[3] - (q[0] * d[0] + q[1] * d[1] + q[2] * d[2]))};
+}
+
+Vec4 Formula4::square(const Vec4& z) const {
+    switch (algebra) {
+    case Algebra::quaternion:
+    case Algebra::none:
+        break;
+    }
+    return quaternion_square(z);
+}
+
+Vec4 Formula4::square_derivative(const Vec4& z, const Vec4& d) const {
+    switch (algebra) {
+    case Algebra::quaternion:
+    case Algebra::none:
+        break;
+    }
+    return quaternion_square_derivative(z, d);
+}
+
+Formula4 formula4(const ViewState& state) {
+    const bool julia = is_julia(state.formula);
+    return {algebra(state.formula), julia, julia ? state.fixed.c : state.fixed.z0};
+}
+
+Escape escape_4d(const Formula4& formula, const Vec4& p, int max_iterations, double bailout) {
+    const double bailout2 = bailout * bailout;
+    const Vec4 c = formula.parameter(p);
+    Vec4 z = formula.start(p);
+    Escape e;
+    e.r2 = dot(z, z);
+    for (; e.iterations < max_iterations && e.r2 <= bailout2; ++e.iterations) {
+        z = formula.square(z) + c;
+        e.r2 = dot(z, z);
+    }
+    e.escaped = e.r2 > bailout2;
+    return e;
+}
+
+int escape_step(const Formula4& formula, const Vec4& p, int limit, double bailout2) {
+    const Vec4 c = formula.parameter(p);
+    Vec4 z = formula.start(p);
+    for (int i = 0; i < limit; ++i) {
+        z = formula.square(z) + c;
+        if (!(dot(z, z) <= bailout2)) return i; // also NaN
+    }
+    return -1;
+}
+
+Orbit4 orbit_with_derivatives(const Formula4& formula, const Vec4& p, int steps, double bailout2) {
+    Orbit4 o;
+    const Vec4 c = formula.parameter(p);
+    o.z = formula.start(p);
+    if (formula.julia) o.derivative = identity4();
+    for (int i = 0; i < steps; ++i) {
+        // With the old z; Mandelbrot adds dc/dp = I.
+        for (int k = 0; k < 4; ++k) {
+            o.derivative[k] = formula.square_derivative(o.z, o.derivative[k]);
+            if (!formula.julia) o.derivative[k][k] += 1.0;
+        }
+        o.z = formula.square(o.z) + c;
+        if (!(dot(o.z, o.z) <= bailout2)) {
+            o.escape = i;
+            break;
+        }
+    }
+    return o;
+}
+
+double Orbit4::distance() const {
+    if (escape < 0) return 0.0;
+    const double r = std::sqrt(dot(z, z));
+    double gradient2 = 0.0;
+    for (const Vec4& column : derivative) gradient2 += dot(column, column);
+    if (!(gradient2 > 1e-20) || !std::isfinite(gradient2) || !(r > 1.00001)) return 0.0;
+    const double estimate = 0.5 * r * std::log(r) / std::sqrt(gradient2);
+    return std::isfinite(estimate) ? std::max(estimate, 0.0) : 0.0;
+}
+
+Vec4 Orbit4::gradient_direction() const {
+    const double r2 = dot(z, z);
+    if (!(r2 > 1e-18) || !std::isfinite(r2)) return {};
+    const Vec4 u = (1.0 / std::sqrt(r2)) * z;
+    const Vec4 g{dot(derivative[0], u), dot(derivative[1], u), dot(derivative[2], u),
+                 dot(derivative[3], u)};
+    const double g2 = dot(g, g);
+    if (!(g2 > 1e-18) || !std::isfinite(g2)) return {};
+    return (1.0 / std::sqrt(g2)) * g;
+}
+
 namespace {
 
-// The squared escape radius at p (raymarch.escape_radius; see raymarch3d.frag).
-double bailout2_at(const Raymarch& r, const Vec4& p) {
-    if (r.escape_radius == EscapeRadius::fixed) return r.bailout * r.bailout;
-    const double radius = std::sqrt(4.0 * std::hypot(p[2], p[3]) + 1.0) + 1.0;
-    return radius * radius;
-}
+// The formula as the march sees it, with the squared escape radius of raymarch.escape_radius
+// (see raymarch3d.frag and quaternion.glsl).
+class Fractal {
+public:
+    explicit Fractal(const ViewState& state)
+        : raymarch_(state.raymarch), r4_(algebra(state.formula) != Algebra::none),
+          formula_(r4_ ? formula4(state) : Formula4{}) {}
 
-int escape_step_at(const Raymarch& r, const Vec4& p, int limit) {
-    return escape_step(p, limit, bailout2_at(r, p));
-}
+    int escape(const Vec4& p, int limit) const {
+        if (r4_) return escape_step(formula_, p, limit, bailout2(formula_.parameter(p)));
+        return escape_step(p, limit, bailout2(Vec4{p[2], p[3], 0.0, 0.0}));
+    }
 
-Orbit orbit_at(const Raymarch& r, const Vec4& p, int steps) {
-    return orbit_with_derivatives(p, steps, bailout2_at(r, p));
-}
+    OrbitSample orbit(const Vec4& p, int steps) const {
+        if (r4_) {
+            const Orbit4 o =
+                orbit_with_derivatives(formula_, p, steps, bailout2(formula_.parameter(p)));
+            return {o.escape, o.distance(), o.gradient_direction()};
+        }
+        const Orbit o = orbit_with_derivatives(p, steps, bailout2(Vec4{p[2], p[3], 0.0, 0.0}));
+        return {o.escape, o.distance(), o.gradient_direction()};
+    }
+
+private:
+    // For parameter c: raymarch.bailout, or Jan's sqrt(4|c| + 1) + 1.
+    double bailout2(const Vec4& c) const {
+        if (raymarch_.escape_radius == EscapeRadius::fixed)
+            return raymarch_.bailout * raymarch_.bailout;
+        const double radius = std::sqrt(4.0 * std::sqrt(dot(c, c)) + 1.0) + 1.0;
+        return radius * radius;
+    }
+
+    const Raymarch& raymarch_;
+    bool r4_; // an R^4 formula, else the complex pair
+    Formula4 formula_;
+};
 
 } // namespace
 
+OrbitSample orbit_sample(const ViewState& state, const Vec4& p, int steps) {
+    return Fractal(state).orbit(p, steps);
+}
+
 RayHit march(const ViewState& state, const Ray& ray) {
     const Raymarch& r = state.raymarch;
+    const Fractal fractal(state);
     const int iterations = state.max_iterations;
     const bool use_distance = r.march == MarchStep::distance;
 
@@ -213,21 +340,21 @@ RayHit march(const ViewState& state, const Ray& ray) {
         return result;
 
     double t_outside = -1.0; // last sample known to escape
-    Orbit hit_orbit;         // the hit sample's orbit, if it escaped (DE hit)
+    OrbitSample hit_orbit;   // the hit sample's orbit, if it escaped (DE hit)
     bool hit_escaped = false;
     for (int step = 0; step < r.max_steps; ++step) {
         if (t > t_end) break;
         result.steps = step + 1;
         const Vec4 p = ray.origin + t * ray.direction;
-        Orbit orbit;
+        OrbitSample orbit;
         int escape;
         double estimate = 0.0;
         if (use_distance) {
-            orbit = orbit_at(r, p, iterations);
+            orbit = fractal.orbit(p, iterations);
             escape = orbit.escape;
-            estimate = orbit.distance();
+            estimate = orbit.distance;
         } else {
-            escape = escape_step_at(r, p, iterations);
+            escape = fractal.escape(p, iterations);
         }
         const bool distance_hit =
             use_distance && estimate > 0.0 && estimate <= std::max(r.step, 1e-5);
@@ -246,7 +373,7 @@ RayHit march(const ViewState& state, const Ray& ray) {
                          std::max(1e-7, std::min(0.35, std::max(r.step, 0.1 * r.max_distance))));
         if (r.mid_guard && step_size > std::max(0.02, 4.0 * r.step)) {
             const double t_mid = t + 0.5 * step_size;
-            if (escape_step_at(r, ray.origin + t_mid * ray.direction, iterations) < 0) {
+            if (fractal.escape(ray.origin + t_mid * ray.direction, iterations) < 0) {
                 result.hit = true;
                 result.t = t_mid;
                 t_outside = t;
@@ -267,7 +394,7 @@ RayHit march(const ViewState& state, const Ray& ray) {
         for (int i = 0; i < k_bisection_steps && inside - outside > 0.5 * ray.pixel_angle * inside;
              ++i) {
             const double middle = 0.5 * (inside + outside);
-            if (escape_step_at(r, ray.origin + middle * ray.direction, iterations) < 0)
+            if (fractal.escape(ray.origin + middle * ray.direction, iterations) < 0)
                 inside = middle;
             else
                 outside = middle;
@@ -278,13 +405,12 @@ RayHit march(const ViewState& state, const Ray& ray) {
 
     Vec4 normal{};
     if (hit_escaped) {
-        normal = hit_orbit.gradient_direction(); // DE hit: the march's own orbit
+        normal = hit_orbit.gradient; // DE hit: the march's own orbit
     } else if (r.normal == SurfaceNormal::escape && t_outside >= 0.0) {
-        normal =
-            orbit_at(r, ray.origin + t_outside * ray.direction, iterations).gradient_direction();
+        normal = fractal.orbit(ray.origin + t_outside * ray.direction, iterations).gradient;
     } else {
         const int limit = std::max(1, std::min(iterations, r.shading_iterations));
-        normal = orbit_at(r, result.point, limit).gradient_direction();
+        normal = fractal.orbit(result.point, limit).gradient;
     }
     // Degenerate gradient: face the camera rather than leave the normal undefined.
     result.normal = dot(normal, normal) > 0.0 ? normal : -1.0 * ray.direction;
@@ -365,7 +491,7 @@ Ray lens_ray(const ViewState& state, double sx, double sy) {
 
 std::optional<double> focus_distance_at(const ViewState& state, int width, int height,
                                         const ScreenPoint& point) {
-    if (state.slice_dim != 3 || state.formula != Formula::complex_pair) return std::nullopt;
+    if (state.slice_dim != 3 || state.formula == Formula::surface) return std::nullopt;
     width = std::max(width, 1);
     height = std::max(height, 1);
     // lens.glsl's camera_sample: the screen [-1, 1] vertically, x scaled by the aspect ratio,
@@ -399,6 +525,7 @@ bool apply_autofocus(ViewState& state, int width, int height) {
 double shadow_visibility(const ViewState& state, const Vec4& point, const Vec4& normal) {
     constexpr double k_shadowed = 0.2;
     const Raymarch& r = state.raymarch;
+    const Fractal fractal(state);
     const Vec4 to_light = state.light.position - point;
     const double light_distance = std::sqrt(dot(to_light, to_light));
     if (light_distance < 1e-5) return 1.0;
@@ -415,13 +542,13 @@ double shadow_visibility(const ViewState& state, const Vec4& point, const Vec4& 
     for (int i = 0; i < steps && travel < length - r.shadow_bias; ++i) {
         const Vec4 q = origin + travel * direction;
         if (use_distance) {
-            const Orbit orbit = orbit_at(r, q, limit);
-            const double estimate = orbit.distance();
+            const OrbitSample orbit = fractal.orbit(q, limit);
+            const double estimate = orbit.distance;
             if (orbit.escape < 0 || estimate <= std::max(0.001, 0.5 * r.shadow_bias))
                 return k_shadowed;
             travel += std::min(std::clamp(0.35 * estimate, 0.00025, 0.25), length - travel);
         } else {
-            const int escape = escape_step_at(r, q, limit);
+            const int escape = fractal.escape(q, limit);
             if (escape < 0) return k_shadowed;
             travel += std::max(base_step, std::min(0.12, 3.0 / (escape + 75.0)));
         }

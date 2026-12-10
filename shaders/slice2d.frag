@@ -1,4 +1,5 @@
-// Escape-time image of a 2D slice of the (z0, c) set in C^2 = R^4.
+// Escape-time image of a 2D slice of the (z0, c) set in C^2 = R^4, or with MJ_ORBIT4 of an R^4
+// formula such as Jan's quaternions (orbit4.glsl).
 // World point p = (Re z0, Im z0, Re c, Im c); the slice is origin + span(axes[0], axes[1]).
 // CPU reference: src/core/formulas.cpp. With MJ_OUTPUT_VALUES the output is
 // (smooth escape count or -1 if bounded, steps taken, 0, 1) for comparison with it.
@@ -19,12 +20,23 @@ uniform int u_color_mode; // surface.color_mode; 4 (period): the interior by its
 
 layout(location = 0) out vec4 frag_color;
 
+#ifdef MJ_ORBIT4
+float bailout2_at(vec4 c) {
+    return u_bailout2;
+}
+#include "algebra.glsl"
+#include "orbit4.glsl"
+#endif
+
 void main() {
     vec2 uv = (2.0 * (gl_FragCoord.xy + u_jitter) - u_resolution) / u_resolution.y;
     vec4 p = u_origin + u_scale * (uv.x * u_axes[0] + uv.y * u_axes[1]);
 
-    vec2 z = p.xy;
-    vec2 c = p.zw;
+#ifdef MJ_ORBIT4
+    vec4 z = orbit_start(p), c = orbit_parameter(p), saved = vec4(1e30);
+#else
+    vec2 z = p.xy, c = p.zw, saved = vec2(1e30);
+#endif
     float r2 = dot(z, z);
     int n = 0;
     // Periodicity check (Brent): an fp32 orbit that comes back exactly to an earlier point
@@ -32,11 +44,14 @@ void main() {
     // iterations. Attracting cycles get there within a few dozen periods. The check runs
     // between blocks of 16 plain iterations, from the 64th on, so that the inner loop stays
     // as short as without it (a check every iteration made boundary-heavy views 50% slower).
-    vec2 saved = vec2(1e30);
     int save_at = 64;
     while (true) {
         for (int stop = min(n + 16, u_max_iterations); n < stop && r2 <= u_bailout2; ++n) {
+#ifdef MJ_ORBIT4
+            z = a_square(z) + c;
+#else
             z = cmul(z, z) + c;
+#endif
             r2 = dot(z, z);
         }
         if (n >= u_max_iterations || r2 > u_bailout2) break;
@@ -59,7 +74,11 @@ void main() {
                          : vec4(0.0, 0.0, 0.0, 1.0);
     if (!escaped && u_color_mode == 4) { // the period of c's attracting cycle, as in 3D
         float multiplier;
+#ifdef MJ_ORBIT4
+        int period = attracting_period(a_complex(c), multiplier);
+#else
         int period = attracting_period(c, multiplier);
+#endif
         if (period > 0)
             frag_color.rgb = period_color(period, multiplier);
         else if (u_period.w != 0)

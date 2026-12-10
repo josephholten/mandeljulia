@@ -63,6 +63,61 @@ struct Orbit {
 };
 Orbit orbit_with_derivatives(const Vec4& p, int steps, double bailout2);
 
+// --- R^4 formulas: z <- z^2 + c with an algebra's product (Algebra; Jan's quaternions) ----
+// The world point p is c with z0 = fixed.z0 (*_mandelbrot), or z0 with c = fixed.c (*_julia).
+// Only the square and its derivative depend on the algebra. Shaders: orbit4.glsl with
+// algebra_<name>.glsl.
+
+// Quaternions q = (x, y, z, w) = w + x i + y j + z k, w the real part: q^2 = (2 w v, w^2 - |v|^2)
+// for q = (v, w), as v x v = 0, and its derivative along d, q d + d q.
+Vec4 quaternion_square(const Vec4& q);
+Vec4 quaternion_square_derivative(const Vec4& q, const Vec4& d);
+
+struct Formula4 {
+    Algebra algebra = Algebra::quaternion;
+    bool julia = false;
+    Vec4 fixed{}; // z0 (Mandelbrot) or c (Julia)
+
+    Vec4 start(const Vec4& p) const { return julia ? p : fixed; }
+    Vec4 parameter(const Vec4& p) const { return julia ? fixed : p; }
+    Vec4 square(const Vec4& z) const;
+    Vec4 square_derivative(const Vec4& z, const Vec4& d) const; // of z^2 along d
+};
+// For a state whose formula has an algebra (not Algebra::none).
+Formula4 formula4(const ViewState& state);
+
+// As escape_complex_pair (2D): stops once |z| > bailout or after max_iterations steps.
+Escape escape_4d(const Formula4& formula, const Vec4& p, int max_iterations, double bailout);
+
+// As escape_step (3D): the step at which |z| first exceeds the bailout, or -1.
+int escape_step(const Formula4& formula, const Vec4& p, int limit, double bailout2);
+
+// The orbit with its Jacobian dz/dp, as Jan's testFractalWithDistance for the quaternions:
+// dz0/dp is the identity for Julia and 0 for Mandelbrot, which adds dc/dp = I every step.
+struct Orbit4 {
+    int escape = -1;      // as escape_step
+    Vec4 z{};             // at escape or after `steps`
+    Mat4 derivative = {}; // dz/dp; column k is the derivative along world axis k
+
+    // Jan's distance estimate 0.5 |z| ln|z| / |dz/dp|_F with the Frobenius norm of the
+    // Jacobian, which overestimates the gradient (DESIGN.md, de_norm); 0 if not escaped.
+    double distance() const;
+    // Unit gradient of |z| with respect to the world point, (dz/dp)^T z / |z|: the outward
+    // normal. Nothing (all zero) if degenerate.
+    Vec4 gradient_direction() const;
+};
+Orbit4 orbit_with_derivatives(const Formula4& formula, const Vec4& p, int steps, double bailout2);
+
+// The 3D march's look at a world point for the state's formula, with raymarch.bailout and
+// raymarch.escape_radius: the escape step (-1: bounded for `steps`), the distance estimate
+// and the unit outward gradient of |z_n| (both 0 if not escaped or degenerate).
+struct OrbitSample {
+    int escape = -1;
+    double distance = 0.0;
+    Vec4 gradient{};
+};
+OrbitSample orbit_sample(const ViewState& state, const Vec4& p, int steps);
+
 struct RayHit {
     bool hit = false;
     double t = 0.0; // along the ray from the eye

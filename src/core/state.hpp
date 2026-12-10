@@ -27,6 +27,41 @@ inline constexpr int k_state_schema = 1;
 enum class Formula {
     complex_pair, // z <- z^2 + c on (z0, c) in C^2 = R^4: (x, y, z, w) = (Re z0, Im z0, Re c, Im c)
     surface,      // a complex function u -> (z(u), w(u)) in C^2, see core/function_view.hpp
+    // z <- z^2 + c on R^4 with the product of an algebra (Algebra below): the world point is
+    // c and z0 = fixed.z0 (*_mandelbrot), or z0 with c = fixed.c (*_julia).
+    // Jan's quaternions, q = (x, y, z, w) = w + x i + y j + z k (w is the real part, his order).
+    quaternion_mandelbrot,
+    quaternion_julia,
+};
+
+// The multiplications of the R^4 formulas; a new one is an enum value here and in Formula, its
+// square and derivative in core/formulas.cpp and a shaders/algebra_<name>.glsl.
+enum class Algebra {
+    none, // complex_pair and surface: not an R^4 formula
+    quaternion,
+};
+
+inline Algebra algebra(Formula formula) {
+    switch (formula) {
+    case Formula::quaternion_mandelbrot:
+    case Formula::quaternion_julia:
+        return Algebra::quaternion;
+    default:
+        return Algebra::none;
+    }
+}
+
+inline bool is_julia(Formula formula) {
+    return formula == Formula::quaternion_julia;
+}
+
+// The fixed point of each R^4 formula, in the world point's coordinates (quaternions: Jan's
+// QUATERNION_Z0 and QUATERNION_C, w the real part).
+struct OrbitFixed {
+    Vec4 z0{0.0, 0.0, 0.0, 0.0};    // *_mandelbrot: the orbit's start
+    Vec4 c{-0.20, 0.70, 0.0, 0.30}; // *_julia: the parameter
+
+    bool operator==(const OrbitFixed&) const = default;
 };
 
 // An affine frame in R^4. The slice is spanned by the first `slice_dim` axes through `origin`.
@@ -383,6 +418,7 @@ enum class Precision {
 struct ViewState {
     Formula formula = Formula::complex_pair;
     ComplexFunction function; // formula surface
+    OrbitFixed fixed;         // the R^4 formulas (quaternion_*)
     int slice_dim = 2;
     Precision precision = Precision::automatic;
     // Deep zoom: skip the iterations where the deltas are linear (bilinear approximation,

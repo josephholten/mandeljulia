@@ -40,16 +40,29 @@ vec3 palette_ramp(float x) {
 // Orbit trap: the closest approach of the orbit z_1, ..., z_n of p (until it escapes) to the
 // trap, as 1 / (1 + d / scale) along the palette ramp (1 on the trap); with trap.iteration
 // the iteration of that approach picks the colour and the distance its brightness.
+// R^4 formulas: the trap is the algebra's number for the complex centre, and Re and Im are those
+// of the algebra's complex stand-in for z - trap (quaternions: real part, length of the rest).
 vec3 trap_color(vec4 p) {
-    vec2 z = p.xy;
-    float bailout2 = bailout2_at(p.zw);
+#ifdef MJ_ORBIT4
+    vec4 z = orbit_start(p), c = orbit_parameter(p);
+    vec4 trap = a_from_complex(u_trap.xy);
+#else
+    vec2 z = p.xy, c = p.zw;
+#endif
+    float bailout2 = bailout2_at(c);
     float closest = 1e20;
     int closest_step = 0;
     int iterations = clamp(u_trap_mode.z, 1, 4096);
     for (int i = 1; i <= iterations; ++i) {
-        z = cmul(z, z) + p.zw;
+#ifdef MJ_ORBIT4
+        z = a_square(z) + c;
+        if (!(dot(z, z) <= bailout2)) break;
+        vec2 w = a_complex(z - trap);
+#else
+        z = cmul(z, z) + c;
         if (!(dot(z, z) <= bailout2)) break;
         vec2 w = z - u_trap.xy;
+#endif
         float d = u_trap_mode.x == 0 ? length(w)
                 : u_trap_mode.x == 1 ? abs(length(w) - u_trap.z)
                 : u_trap_mode.x == 2 ? abs(w.y)
@@ -125,7 +138,11 @@ vec3 surface_color(vec4 p, float t, vec4 normal) {
         if (u_trap_mix < 1.0) color = mix(jan_surface_color(p, t, normal), color, u_trap_mix);
     } else if (u_color_mode == 4) {
         float multiplier;
+#ifdef MJ_ORBIT4
+        int period = attracting_period(a_complex(orbit_parameter(p)), multiplier);
+#else
         int period = attracting_period(p.zw, multiplier);
+#endif
         if (period > 0)
             color = period_color(period, multiplier) * exp(-0.10 * t);
         else if (u_period.w == 0)

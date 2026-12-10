@@ -1,9 +1,9 @@
 #pragma once
 
-// The voxel field of the (z0, c) set on the GPU (shaders/voxel_field.frag), delivered one
-// z-slab at a time so the full grid never exists in memory. Several slabs are drawn per call
-// as tiles of one target, and the read-back of one batch overlaps the next batch's draw (two
-// pixel-pack buffers; WebGL 2 reads synchronously). classify() needs a current GL context;
+// The voxel field of the (z0, c) set, or of an R^4 formula, on the GPU (shaders/voxel_field.frag),
+// delivered one z-slab at a time so the full grid never exists in memory. Several slabs are drawn
+// per call as tiles of one target, and the read-back of one batch overlaps the next batch's draw
+// (two pixel-pack buffers; WebGL 2 reads synchronously). classify() needs a current GL context;
 // evaluate() also float colour buffers (desktop GL; GLES and WebGL 2 need
 // EXT_color_buffer_float, see float_targets()).
 //
@@ -13,6 +13,7 @@
 
 #include "core/state.hpp"
 #include "gpu/program.hpp"
+#include "gpu/shader_source.hpp"
 #include "mesh/resumable.hpp"
 
 #include <array>
@@ -29,6 +30,8 @@ struct FieldGrid {
     std::array<int, 3> n{};     // voxels along x, y, z
     int max_iterations = 500;
     double bailout = 64.0;
+    Formula formula = Formula::complex_pair; // the complex pair or an R^4 formula
+    OrbitFixed fixed;                        // R^4 formulas
 };
 
 class VoxelField {
@@ -76,7 +79,7 @@ private:
     Task<Result<void>> pass(const Program& program, FieldGrid grid, bool bytes, float threshold,
                             Deliver deliver, Needed needed, Budget& budget);
 
-    Program field_, solid_;
+    Program field_[k_algebra_count], solid_[k_algebra_count]; // by Algebra
     GLuint vao_ = 0;
     bool float_targets_ = true;
     Pacing pacing_;

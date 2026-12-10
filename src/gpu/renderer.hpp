@@ -182,6 +182,8 @@ public:
         u_bla_tree,
         u_bla_min_level,
         u_coarse,
+        u_fixed,
+        u_julia,
         uniform_count
     };
 

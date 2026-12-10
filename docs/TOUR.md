@@ -405,6 +405,21 @@ slice. Here with 4 rays per side and strength 0.8; his default is 1 ray at 5.75�
 | ![](images/tour/isometric.jpg) | ![](images/tour/ghost.jpg) |
 | [`isometric.json`](tour/isometric.json): one of the parallel projections (`lens.projection`: orthographic, isometric, oblique, also curvilinear, reverse and morph), here with the ocean palette. | [`ghost.json`](tour/ghost.json): ghost mode, an unlit glow from the escape counts along each ray, as if the set were a translucent gas; Jan's neon palette. |
 
+### Jan's quaternions
+
+Jan's other fractals iterate q ↦ q² + c on the quaternions q = w + x i + y j + z k, with the
+world point (x, y, z, w), w the real part. `formula: quaternion_mandelbrot` takes the point
+as c and starts from the fixed `fixed.z0`; `formula: quaternion_julia` starts from the point
+with the fixed `fixed.c`. Everything else is as for the complex pair: the march, his
+distance estimate (with the Frobenius norm of the 4×4 Jacobian), his normals and colourings.
+Deep zoom is the complex pair's only. Both views are reference scenes rendered with his
+program too (`reference/scenes`), and match it.
+
+| | |
+|---|---|
+| ![](images/tour/quaternion_mandelbrot.jpg) | ![](images/tour/quaternion_julia.jpg) |
+| [`quaternion_mandelbrot.json`](tour/quaternion_mandelbrot.json): with z₀ = 0 the orbit of c stays in the plane of 1 and c's imaginary part, where it is the orbit of the complex number Re c + \|Im c\| i. So the set is M spun about the real axis, here the slice z = 0 with the real axis across the screen: the discs are M's bulbs, the rings its filaments. Electric palette, smooth colouring. | [`quaternion_julia.json`](tour/quaternion_julia.json): the Julia set of c = −0.2 + 0.36 i + 0.48 j in the slice z = 0, Icebox palette. Jan's default c (−0.2 i + 0.7 j + 0.3) gives nothing to see: its complex counterpart 0.3 + 0.73 i lies outside M, so the set is dust. |
+
 ## Complex functions
 
 mj can also draw a complex function instead of the fractal (`"formula": "surface"`). The

@@ -312,3 +312,148 @@ TEST_CASE("shadow rays: blocked by the set, free outside it") {
         CHECK(shadow_visibility(state, state.light.position, x_axis) == 1.0);
     }
 }
+
+// --- Jan's quaternions (Formula4 with Algebra::quaternion) -------------------------------
+
+namespace {
+
+Formula4 quaternion_formula(bool julia, const Vec4& fixed) {
+    return {Algebra::quaternion, julia, fixed};
+}
+
+Vec4 orbit4_point(const Formula4& f, const Vec4& p, int steps) {
+    Vec4 z = f.start(p);
+    for (int i = 0; i < steps; ++i) z = f.square(z) + f.parameter(p);
+    return z;
+}
+
+} // namespace
+
+TEST_CASE("quaternion squares by hand") {
+    // (x, y, z, w) = w + x i + y j + z k.
+    CHECK(quaternion_square({1, 0, 0, 0}) == Vec4{0, 0, 0, -1}); // i^2 = -1
+    CHECK(quaternion_square({0, 0, 1, 0}) == Vec4{0, 0, 0, -1}); // k^2 = -1
+    // (4 + i + 2j + 3k)^2 = 16 - 14 + 2 * 4 (i + 2j + 3k).
+    CHECK(quaternion_square({1, 2, 3, 4}) == Vec4{8, 16, 24, 2});
+    // The derivative is the symmetric product q d + d q: along d = q it is 2 q^2.
+    const Vec4 q{0.3, -0.2, 0.5, 0.7};
+    const Vec4 along_q = quaternion_square_derivative(q, q);
+    const Vec4 square = quaternion_square(q);
+    for (int k = 0; k < 4; ++k) CHECK(along_q[k] == doctest::Approx(2.0 * square[k]));
+    // i j + j i = 0: at q = i the derivative along j vanishes.
+    CHECK(quaternion_square_derivative({1, 0, 0, 0}, {0, 1, 0, 0}) == Vec4{0, 0, 0, 0});
+}
+
+TEST_CASE("quaternion orbits by hand") {
+    // Mandelbrot, c = 1 (real): 0, 1, 2, 5, 26, 677 as for complex numbers.
+    const Formula4 mandelbrot = quaternion_formula(false, {0, 0, 0, 0});
+    const Escape one = escape_4d(mandelbrot, {0, 0, 0, 1}, 1000, 256);
+    CHECK(one.escaped);
+    CHECK(one.iterations == 5);
+    CHECK(one.r2 == 677.0 * 677.0);
+    CHECK(escape_step(mandelbrot, {0, 0, 0, 1}, 1000, 4.0) == 2);         // |2| is not > 2; |5| is
+    CHECK_FALSE(escape_4d(mandelbrot, {0, 0, 0, -1}, 1000, 256).escaped); // -1: period 2
+    // Julia, c = 0.5 i, from j: j^2 + 0.5 i = -1 + 0.5 i, (-1 + 0.5 i)^2 + 0.5 i = 0.75 - 0.5 i.
+    const Formula4 julia = quaternion_formula(true, {0.5, 0, 0, 0});
+    CHECK(orbit4_point(julia, {0, 1, 0, 0}, 1) == Vec4{0.5, 0, 0, -1});
+    CHECK(orbit4_point(julia, {0, 1, 0, 0}, 2) == Vec4{-0.5, 0, 0, 0.75});
+    // Jan's z0 is used: from z0 = 2 (real) with c = 0: 2, 4, 16, 256, 65536.
+    const Formula4 from_two = quaternion_formula(false, {0, 0, 0, 2});
+    CHECK(escape_4d(from_two, {0, 0, 0, 0}, 1000, 256).iterations == 4);
+}
+
+TEST_CASE("quaternion Mandelbrot set: M rotated about the real axis") {
+    // With z0 = 0 the orbit of c = (v, w) stays in the plane of 1 and v, where it is the
+    // complex orbit of w + |v| i.
+    std::mt19937_64 rng(5);
+    std::uniform_real_distribution<double> d(-1.2, 1.2);
+    const Formula4 mandelbrot = quaternion_formula(false, {0, 0, 0, 0});
+    int differ = 0;
+    for (int i = 0; i < 2000; ++i) {
+        const Vec4 c{d(rng), d(rng), d(rng), d(rng) - 0.5};
+        const double im = std::sqrt(c[0] * c[0] + c[1] * c[1] + c[2] * c[2]);
+        const Escape q = escape_4d(mandelbrot, c, 300, 256);
+        const Escape z = escape_complex_pair({0, 0, c[3], im}, 300, 256);
+        differ += q.escaped != z.escaped || q.iterations != z.iterations;
+        if (q.escaped && z.escaped && q.iterations == z.iterations)
+            CHECK(q.r2 == doctest::Approx(z.r2).epsilon(1e-6));
+    }
+    CHECK(differ <= 10); // rounding at the boundary
+}
+
+TEST_CASE("quaternion Jacobians match finite differences") {
+    std::mt19937_64 rng(9);
+    std::uniform_real_distribution<double> d(-0.6, 0.6);
+    for (const bool julia : {false, true}) {
+        const Formula4 f = quaternion_formula(julia, julia ? Vec4{0.36, 0.48, 0.0, -0.2}
+                                                           : Vec4{0.1, 0.0, -0.2, 0.05});
+        for (int i = 0; i < 100; ++i) {
+            const Vec4 p{d(rng), d(rng), d(rng), d(rng) - 0.2};
+            const int steps = 5;
+            const Orbit4 orbit = orbit_with_derivatives(f, p, steps, 1e300);
+            REQUIRE(orbit.escape < 0);
+            const double h = 1e-6;
+            Vec4 numeric{};
+            for (int k = 0; k < 4; ++k) {
+                Vec4 plus = p, minus = p;
+                plus[k] += h;
+                minus[k] -= h;
+                const Vec4 zp = orbit4_point(f, plus, steps), zm = orbit4_point(f, minus, steps);
+                for (int j = 0; j < 4; ++j)
+                    CHECK(orbit.derivative[k][j] ==
+                          doctest::Approx((zp[j] - zm[j]) / (2 * h)).epsilon(1e-5).scale(1.0));
+                numeric[k] = (std::sqrt(dot(zp, zp)) - std::sqrt(dot(zm, zm))) / (2 * h);
+            }
+            const Vec4 analytic = orbit.gradient_direction();
+            const double length = std::sqrt(dot(numeric, numeric));
+            if (length < 1e-6) continue;
+            for (int k = 0; k < 4; ++k)
+                CHECK(analytic[k] == doctest::Approx(numeric[k] / length).epsilon(1e-4));
+        }
+    }
+}
+
+TEST_CASE("quaternion distance estimate: Jan's Frobenius norm halves it on the real axis") {
+    // For real c the Jacobian acts on each of the four directions as the real derivative
+    // dz/dc does, so |J|_F = 2 |dz/dc|: the estimate is 0.25 |z| ln|z| / |dz/dc|.
+    const Formula4 mandelbrot = quaternion_formula(false, {0, 0, 0, 0});
+    double previous = 1e9;
+    for (double c = 2.0; c > 0.26; c -= 0.05) {
+        const Orbit4 q = orbit_with_derivatives(mandelbrot, {0, 0, 0, c}, 10000, 1e10);
+        REQUIRE(q.escape >= 0);
+        double x = 0.0, dc = 0.0;
+        for (int i = 0; i <= q.escape; ++i) {
+            dc = 2.0 * x * dc + 1.0;
+            x = x * x + c;
+        }
+        CHECK(q.z[3] == doctest::Approx(x));
+        const double r = std::sqrt(dot(q.z, q.z));
+        CHECK(q.distance() == doctest::Approx(0.25 * r * std::log(r) / std::abs(dc)));
+        CHECK(q.distance() > 0.0);
+        CHECK(q.distance() < previous);
+        previous = q.distance();
+    }
+    CHECK(orbit_with_derivatives(mandelbrot, {0, 0, 0, 0}, 100, 4.0).distance() == 0.0);
+}
+
+TEST_CASE("the march sees the quaternion formulas") {
+    // Jan's camera on his quaternion Julia set with c = -0.2 + 0.36 i + 0.48 j.
+    ViewState state = jan_startup_view();
+    state.formula = Formula::quaternion_julia;
+    state.fixed.c = {0.36, 0.48, 0.0, -0.2};
+    const Ray centre = camera_ray(state, 101, 101, 50, 50);
+    const RayHit jan = march(state, centre);
+    REQUIRE(jan.hit);
+    CHECK(escape_step(formula4(state), jan.point, state.max_iterations, 4.0) < 0);
+    CHECK(std::sqrt(dot(jan.normal, jan.normal)) == doctest::Approx(1.0));
+    state.raymarch.march = MarchStep::distance;
+    const RayHit distance = march(state, centre);
+    REQUIRE(distance.hit);
+    CHECK(distance.t == doctest::Approx(jan.t).epsilon(0.02));
+    // The complex pair is another set.
+    state.formula = Formula::complex_pair;
+    CHECK(march(state, centre).t != doctest::Approx(distance.t).epsilon(1e-3));
+    // Autofocus finds it.
+    state.formula = Formula::quaternion_julia;
+    CHECK(focus_distance_at(state, 101, 101, {}).has_value());
+}

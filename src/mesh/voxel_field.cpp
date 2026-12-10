@@ -125,12 +125,18 @@ Task<Result<std::unique_ptr<VoxelField>>> VoxelField::create(ShaderFiles files, 
     std::unique_ptr<VoxelField> field(new VoxelField);
     // Named, not braced lists in the co_await: GCC 11 crashes on those (internal compiler error
     // in build_special_member_call).
-    std::vector<std::string> defines;
-    auto built = co_await build(field->field_, files, target, defines, budget);
-    if (!built) co_return mj::unexpected(built.error());
-    defines.push_back("MJ_OUTPUT_SOLID 1");
-    built = co_await build(field->solid_, files, target, defines, budget);
-    if (!built) co_return mj::unexpected(built.error());
+    for (int a = 0; a < k_algebra_count; ++a) {
+        std::vector<std::string> defines;
+        if (a > 0) {
+            defines.emplace_back("MJ_ORBIT4 1");
+            defines.push_back(mj::format("{} 1", k_program_algebras[a - 1].define));
+        }
+        auto built = co_await build(field->field_[a], files, target, defines, budget);
+        if (!built) co_return mj::unexpected(built.error());
+        defines.push_back("MJ_OUTPUT_SOLID 1");
+        built = co_await build(field->solid_[a], files, target, defines, budget);
+        if (!built) co_return mj::unexpected(built.error());
+    }
     glGenVertexArrays(1, &field->vao_);
     // GLES and WebGL 2 render to R32F only with EXT_color_buffer_float.
     const GlState viewer = GlState::save();
@@ -165,7 +171,7 @@ Task<Result<void>> VoxelField::evaluate(FieldGrid grid, Consume consume, Needed 
     const int nx = grid.n[0], ny = grid.n[1];
     std::vector<float> slab(static_cast<std::size_t>(nx) * ny);
     co_return co_await pass(
-        field_, grid, false, 0.0f,
+        field_[static_cast<int>(algebra(grid.formula))], grid, false, 0.0f,
         [&](int k, const std::uint8_t* tile, std::size_t stride) {
             for (int y = 0; y < ny; ++y)
                 std::memcpy(&slab[static_cast<std::size_t>(y) * nx], tile + y * stride,
@@ -186,7 +192,7 @@ Task<Result<void>> VoxelField::classify(FieldGrid grid, double threshold, Consum
     const int nx = grid.n[0], ny = grid.n[1];
     std::vector<std::uint8_t> slab(static_cast<std::size_t>(nx) * ny);
     co_return co_await pass(
-        solid_, grid, true, to_float(threshold),
+        solid_[static_cast<int>(algebra(grid.formula))], grid, true, to_float(threshold),
         [&](int k, const std::uint8_t* tile, std::size_t stride) {
             for (int y = 0; y < ny; ++y)
                 std::memcpy(&slab[static_cast<std::size_t>(y) * nx], tile + y * stride, nx);
@@ -300,6 +306,9 @@ Task<Result<void>> VoxelField::pass(const Program& program, FieldGrid grid, bool
     glUniform1i(glGetUniformLocation(id, "u_max_iterations"), grid.max_iterations);
     glUniform1f(glGetUniformLocation(id, "u_bailout2"), to_float(grid.bailout * grid.bailout));
     glUniform1f(glGetUniformLocation(id, "u_threshold"), threshold);
+    uniform(glGetUniformLocation(id, "u_fixed"),
+            is_julia(grid.formula) ? grid.fixed.c : grid.fixed.z0);
+    glUniform1i(glGetUniformLocation(id, "u_julia"), is_julia(grid.formula) ? 1 : 0);
     glUniform1i(glGetUniformLocation(id, "u_use_mask"), needed ? 1 : 0);
     glUniform1i(glGetUniformLocation(id, "u_mask"), 0);
     const GLint first_slab = glGetUniformLocation(id, "u_first_slab");

@@ -161,6 +161,34 @@ TEST_CASE("the complex function view's fields") {
     CHECK(bad.error().message.starts_with("function.domain:"));
 }
 
+TEST_CASE("the quaternion formulas' fields") {
+    // A state without them loads as before, with Jan's defaults.
+    ViewState old;
+    REQUIRE(apply_json(old, R"({"schema": 1, "slice": 3, "iterations": 300})"));
+    CHECK(old.formula == Formula::complex_pair);
+    CHECK(old.fixed == OrbitFixed{});
+    CHECK(old.fixed.c == Vec4{-0.2, 0.7, 0.0, 0.3});
+    CHECK(algebra(old.formula) == Algebra::none);
+
+    ViewState state;
+    state.formula = Formula::quaternion_julia;
+    state.fixed.c = {0.36, 0.48, 0.0, -0.2};
+    state.fixed.z0 = {0.1, -1.0 / 3.0, 0.0, 1e-9};
+    ViewState read;
+    REQUIRE(apply_json(read, to_json(state)));
+    CHECK(read == state);
+    CHECK(algebra(read.formula) == Algebra::quaternion);
+    CHECK(is_julia(read.formula));
+
+    // The console's `set` goes through apply_setting.
+    REQUIRE(apply_setting(state, "formula=quaternion_mandelbrot"));
+    CHECK_FALSE(is_julia(state.formula));
+    REQUIRE(apply_setting(state, "fixed.z0=[0, 0.5, 0, -0.25]"));
+    CHECK(state.fixed.z0 == Vec4{0, 0.5, 0, -0.25});
+    CHECK(field_json(state, "formula") == "\"quaternion_mandelbrot\"");
+    CHECK_FALSE(apply_setting(state, "formula=quaternions"));
+}
+
 TEST_CASE("one field as JSON, as apply_setting takes it") {
     ViewState state;
     state.raymarch.step = 0.01;
