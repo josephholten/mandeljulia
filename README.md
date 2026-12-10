@@ -167,13 +167,14 @@ look:
 ./build/release/mjrender --set raymarch.march=distance --set raymarch.escape_radius=parameter states/jan_look.json
 ```
 
-and his materials, floor, cutaway, lens and ghost mode:
+and his materials, floor, cutaway, lens, ghost mode and ghost-ray overlay:
 
 ```sh
 ./build/release/mjrender --set material.mode=metallic --set floor.enabled=true --set floor.mode=mirror states/jan_look.json
 ./build/release/mjrender --set divider.enabled=true --set 'divider.normal=[0,1,0,0]' states/jan_look.json
 ./build/release/mjrender --set lens.depth_of_field=true --set lens.focus_distance=2 --set lens.chromatic_aberration=0.004 states/jan_look.json
 ./build/release/mjrender --set lens.projection=curvilinear --set surface.color_mode=ghost states/jan_default.json
+./build/release/mjrender --set ghost_rays.enabled=true --set ghost_rays.count=4 states/jan_look.json
 ```
 
 ### Tests

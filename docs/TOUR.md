@@ -327,8 +327,8 @@ is a mountain with M as its core.
 
 ### Jan's rendering
 
-Jan's MandelJulia has a renderer with materials, a floor, a cutaway plane, lens effects and
-projections. mj has all of it, off by default (DESIGN.md, "Jan's look", has the formulas and
+Jan's MandelJulia has a renderer with materials, a floor, a cutaway plane, lens effects,
+projections and an overlay of the neighbouring slices. mj has all of it, off by default (DESIGN.md, "Jan's look", has the formulas and
 where mj differs). These views are his oblique view of his startup slice Im c = 0, with his
 key light.
 
@@ -348,6 +348,15 @@ within the threshold (`raymarch.step`) of the set as surface. That shows the fib
 hull hides, the Julia sets breaking up as c leaves M, and it renders faster. The radius
 that grows with |c| makes the estimate smoother where |c| is large. The web version opens
 here.
+
+![](images/tour/ghost_rays.jpg)
+
+[`ghost_rays.json`](tour/ghost_rays.json): Jan's ghost-ray overlay (`ghost_rays`). The view is
+a 3D slice of the 4D set. For each pixel, more rays leave the eye tilted by up to 8° towards
+either side of the fourth axis, the one the slice leaves out, and see the set in the
+neighbouring slices. What they hit is mixed in faintly, the more the closer it lies to what
+the pixel shows: the soft, shifted echoes along the lower edge are the set just outside the
+slice. Here with 4 rays per side and strength 0.8; his default is 1 ray at 5.75° and 0.5.
 
 | | |
 |---|---|

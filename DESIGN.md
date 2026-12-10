@@ -193,10 +193,27 @@ by default):
   `chromatic_aberration` (red and blue from samples shifted by ±k · min(w, h) pixels along
   the radius).
 
-The optics, the lens and ghost colouring are variants of `raymarch3d.frag` (`MJ_OPTICS` →
-`optics.glsl`, `MJ_LENS` → `lens.glsl`, `MJ_GHOST`), built on first use, so the plain view
-runs exactly the code it ran before (mjbench unchanged). Banding for the GPU timeout counts
-each traced ray (2 + bounces per pixel with optics); lens samples and colour channels are
+Ghost-ray overlay (`ghost_rays.*`, his `GHOST_OVERLAY_*`, off by default; strength 0.5,
+angle 5.75°, `count` 1 ray per side): his overlay of the direction the slice leaves out
+(`blendMissingDirectionGhosts`). Per pixel, `count` more rays on each side leave the eye
+tilted from the camera ray towards ±`axes[3]`, by angle · k/count for k = 1..count, and so
+march through the neighbouring slices. A ray that hits the set or the floor (not the light
+first) contributes its unlit colour, as his G-buffer pass returns it (albedo with ghost tint
+and glow, or the floor colour), with weight a = min(0.38, s · e^(−0.72 d)/count), s the
+strength and d the 4D distance between its hit and the camera ray's, or
+a = min(0.38, 0.22 s/count) where the camera ray hit nothing. The weighted mean of the colours goes into the pixel with
+min(Σa, 0.48): into the albedo before lighting where the camera ray hit the set or floor
+(his deferred renderer lights the blended G-buffer), into the final colour elsewhere. It
+costs one march (no shadow) per extra ray, about 3.3× the plain view at his defaults
+(mjbench: 29 → 98 ms for `3d_jan_default` at 1080p). Checked against his program on his
+oblique view with his default and with 4 rays, 10°/0.8/2 rays: the difference to the plain
+image is the same in both.
+
+The optics, the lens, ghost colouring and the ghost rays are variants of `raymarch3d.frag`
+(`MJ_OPTICS` → `optics.glsl`, `MJ_LENS` → `lens.glsl`, `MJ_GHOST`, `MJ_GHOST_RAYS` →
+`ghost_rays.glsl`), built on first use, so the plain view runs exactly the code it ran
+before (mjbench unchanged). Banding for the GPU timeout counts each traced ray (2 + bounces
+per pixel with optics, 2 · count more with ghost rays); lens samples and colour channels are
 draws of their own.
 
 Deviations, deliberate:
@@ -222,8 +239,14 @@ Deviations, deliberate:
   view shows at the origin) rather than his tan(fov/2)/zoom, which in mj's units would zoom
   in far.
 
-Not yet: Jan's ghost-ray overlay (rays tilted along the missing 4D axis), quaternion
-formulas.
+- **Ghost rays** follow his default (deferred) renderer, which mixes them into the albedo;
+  his legacy forward path mixes them into the lit colour. In the viewer every accumulated
+  frame traces all of them, like each of his temporal frames. With depth of field each lens
+  sample's ray is tilted (his blur acts on the finished pinhole image). `count` is at most
+  8: his slider goes to 32, but his shader traces at most 8 per side while still dividing
+  the weights by the larger count.
+
+Not yet: quaternion formulas.
 
 Deliberate deviations from Jan that are not flags, because they fix precision rather than change the method:
 
