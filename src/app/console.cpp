@@ -240,6 +240,7 @@ struct Prompt {
     std::string input;
     std::vector<std::string> history;
     int history_position = -1; // -1: a new line
+    bool clear = false;        // empty the line on the next callback (it stays active)
 };
 
 // Tab: the word before the cursor, completed to the longest common prefix of the commands
@@ -276,7 +277,10 @@ void complete(ImGuiInputTextCallbackData* data) {
 
 int prompt_callback(ImGuiInputTextCallbackData* data) {
     auto& prompt = *static_cast<Prompt*>(data->UserData);
-    if (data->EventFlag == ImGuiInputTextFlags_CallbackCompletion) {
+    if (data->EventFlag == ImGuiInputTextFlags_CallbackAlways) {
+        if (prompt.clear) data->DeleteChars(0, data->BufTextLen);
+        prompt.clear = false;
+    } else if (data->EventFlag == ImGuiInputTextFlags_CallbackCompletion) {
         complete(data);
     } else if (data->EventFlag == ImGuiInputTextFlags_CallbackHistory) {
         const int count = static_cast<int>(prompt.history.size());
@@ -332,10 +336,17 @@ bool draw_console(ViewState& state, OverlayRequests& requests, const MeshExportO
 
     bool edited = false;
     ImGui::SetNextItemWidth(-FLT_MIN);
-    constexpr ImGuiInputTextFlags flags = ImGuiInputTextFlags_EnterReturnsTrue |
-                                          ImGuiInputTextFlags_CallbackCompletion |
-                                          ImGuiInputTextFlags_CallbackHistory;
-    if (input_text("##command", prompt.input, flags, prompt_callback, &prompt)) {
+    constexpr ImGuiInputTextFlags flags =
+        ImGuiInputTextFlags_EnterReturnsTrue | ImGuiInputTextFlags_CallbackCompletion |
+        ImGuiInputTextFlags_CallbackHistory | ImGuiInputTextFlags_CallbackAlways;
+    // Enter keeps the line active, so typing goes on: no focus round trip, which would stop
+    // and restart SDL's text input (and close and reopen a phone's on-screen keyboard).
+    ImGuiIO& io = ImGui::GetIO();
+    const bool keep_active = io.ConfigInputTextEnterKeepActive;
+    io.ConfigInputTextEnterKeepActive = true;
+    const bool entered = input_text("##command", prompt.input, flags, prompt_callback, &prompt);
+    io.ConfigInputTextEnterKeepActive = keep_active;
+    if (entered) {
         if (!trim(prompt.input).empty()) {
             edited = execute(state, prompt.input, requests, mesh);
             if (prompt.history.empty() || prompt.history.back() != prompt.input)
@@ -343,8 +354,8 @@ bool draw_console(ViewState& state, OverlayRequests& requests, const MeshExportO
             if (prompt.history.size() > k_max_history) prompt.history.erase(prompt.history.begin());
         }
         prompt.input.clear();
+        prompt.clear = true;
         prompt.history_position = -1;
-        ImGui::SetKeyboardFocusHere(-1); // keep typing
     }
     return edited;
 }
