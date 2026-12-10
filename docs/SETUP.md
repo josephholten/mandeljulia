@@ -50,6 +50,11 @@ cmake --build --preset windows
 .\build\windows\Release\mj.exe states\mandelbrot.json
 ```
 
+This build leaves out two things the download has: video output (`mjrender --video`) and
+deep zoom beyond 1e-23. Adding `-DVCPKG_MANIFEST_FEATURES="video;deepzoom"` to the first
+command includes them, but vcpkg then also compiles FFmpeg and MPFR, which takes an hour or
+more the first time. The download itself is built on Linux; see the README's *Releases*.
+
 ## macOS
 
 There is no ready-made download for macOS yet; building takes about ten minutes. You need

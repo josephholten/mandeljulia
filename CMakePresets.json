@@ -49,15 +49,29 @@
     {
       "name": "windows",
       "displayName": "Windows, Visual Studio",
-      "description": "Dependencies from vcpkg (VCPKG_ROOT; Visual Studio ships it), all static: mj.exe runs without extra DLLs.",
+      "description": "Dependencies from vcpkg (VCPKG_ROOT; Visual Studio ships it), all static: mj.exe runs without extra DLLs. Add -DVCPKG_MANIFEST_FEATURES=video;deepzoom for FFmpeg and MPFR, which take an hour or more to build the first time.",
       "inherits": "base",
       "cacheVariables": {
         "MJ_WARNINGS_AS_ERRORS": "ON",
         "VCPKG_TARGET_TRIPLET": "x64-windows-static",
-        "VCPKG_MANIFEST_FEATURES": "video;deepzoom",
         "CMAKE_MSVC_RUNTIME_LIBRARY": "MultiThreaded$<$<CONFIG:Debug>:Debug>"
       },
       "toolchainFile": "$env{VCPKG_ROOT}/scripts/buildsystems/vcpkg.cmake"
+    },
+    {
+      "name": "mingw",
+      "displayName": "Windows, cross-compiled on Linux with MinGW-w64",
+      "description": "The released mj.exe: static, built-in shaders only. Dependencies from cmake/mingw/build-deps.sh (MJ_MINGW_PREFIX, default build/mingw-deps). Tests run under wine; the glslang shader check is left to the native builds.",
+      "inherits": "release",
+      "toolchainFile": "${sourceDir}/cmake/mingw/toolchain.cmake",
+      "cacheVariables": {
+        "FETCHCONTENT_BASE_DIR": "${sourceDir}/build/${presetName}/_deps",
+        "MJ_WARNINGS_AS_ERRORS": "ON",
+        "MJ_SOURCE_SHADERS": "OFF",
+        "MJ_FFMPEG": "ON",
+        "MJ_MPFR": "ON",
+        "GLSLANG_VALIDATOR": ""
+      }
     },
     {
       "name": "macos",
@@ -111,6 +125,10 @@
       "configuration": "Release"
     },
     {
+      "name": "mingw",
+      "configurePreset": "mingw"
+    },
+    {
       "name": "macos",
       "configurePreset": "macos"
     },
@@ -149,6 +167,16 @@
       "name": "windows",
       "configurePreset": "windows",
       "configuration": "Release",
+      "output": {
+        "outputOnFailure": true
+      }
+    },
+    {
+      "name": "mingw",
+      "configurePreset": "mingw",
+      "environment": {
+        "WINEDEBUG": "-all"
+      },
       "output": {
         "outputOnFailure": true
       }
