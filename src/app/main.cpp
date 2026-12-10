@@ -28,6 +28,7 @@
 #include "app/reference_job.hpp"
 #include "core/compat.hpp"
 #include "core/embedded.hpp"
+#include "core/formulas.hpp"
 #include "core/image.hpp"
 #include "core/path.hpp"
 #include "gpu/accumulator.hpp"
@@ -363,6 +364,23 @@ void screenshot(App& app) {
 #endif
 }
 
+// F: depth of field, focused on what the centre of a 3D view shows (core/formulas.hpp).
+void autofocus(App& app) {
+    if (app.state.slice_dim != 3 || app.state.formula != Formula::complex_pair) return;
+    ViewState view = app.state;
+    place_section(view); // as it will be drawn
+    int width = 0, height = 0;
+    SDL_GetWindowSizeInPixels(app.window, &width, &height);
+    const auto focus = centre_focus_distance(view, height);
+    if (!focus) {
+        app.message = "focus: nothing at the centre of the view";
+        return;
+    }
+    app.state.lens.depth_of_field = true;
+    app.state.lens.focus_distance = *focus;
+    app.message = mj::format("focus {:.4g}", *focus);
+}
+
 // A view without a file of its own (a PNG's state, a built-in example): the watched state
 // file stays, and Ctrl+S writes the view into it.
 void show_view(App& app, const Result<ViewState>& view, std::string_view from) {
@@ -465,6 +483,9 @@ void handle_key(App& app, const SDL_KeyboardEvent& key) {
         break;
     case SDLK_K:
         append_key(app);
+        break;
+    case SDLK_F:
+        autofocus(app);
         break;
     default:
         break;
@@ -1004,6 +1025,7 @@ SDL_AppResult SDL_AppIterate(void* appstate) {
     if (!requests.example.empty()) show_view(app, load_example(requests.example), requests.example);
     if (requests.action == OverlayAction::save) save_state(app);
     if (requests.action == OverlayAction::screenshot) screenshot(app);
+    if (requests.action == OverlayAction::focus) autofocus(app);
     if (requests.cancel_mesh) app.mesh_export.cancel();
     if (requests.export_mesh)
         app.mesh_export.start(app.state, *requests.export_mesh, dated_file(app, ".stl"));

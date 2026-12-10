@@ -62,6 +62,55 @@ bool clip_to_sphere(const Ray& ray, double radius, double max_distance, double& 
     return t_start <= t_end && t_far >= 0.0;
 }
 
+// Jan's divider as Renderer::draw passes it: kept where dot(p, normal) >= offset, with
+// `normal` a unit vector towards the kept side (a degenerate one means +y).
+struct KeptSide {
+    Vec4 normal;
+    double offset;
+};
+
+KeptSide kept_side(const Divider& d) {
+    const double length = std::sqrt(dot(d.normal, d.normal));
+    const double sign = d.keep_positive ? 1.0 : -1.0;
+    const Vec4 normal = length > 1e-5 ? (sign / length) * d.normal : Vec4{0.0, sign, 0.0, 0.0};
+    return {normal, dot(normal, d.point)};
+}
+
+bool kept(const Divider& d, const Vec4& p) {
+    if (!d.enabled) return true;
+    const KeptSide side = kept_side(d);
+    return dot(p, side.normal) - side.offset >= -1e-5;
+}
+
+// Cut [t_start, t_end] to the divider's kept side, nudged off the plane; false if nothing is
+// left (raymarch3d.frag).
+bool clip_to_divider(const Divider& d, const Ray& ray, double& t_start, double& t_end) {
+    if (!d.enabled) return t_start <= t_end;
+    const KeptSide kept = kept_side(d);
+    const double side = dot(ray.origin, kept.normal) - kept.offset;
+    const double slope = dot(ray.direction, kept.normal);
+    if (std::abs(slope) < 1e-8) return side >= 0.0 && t_start <= t_end;
+    const double crossing = -side / slope;
+    constexpr double nudge = 0.00025;
+    if (slope > 0.0) {
+        if (crossing >= t_end) return false;
+        if (crossing >= t_start) t_start = crossing + nudge;
+    } else {
+        if (crossing <= t_start) return false;
+        if (crossing <= t_end) t_end = crossing - nudge;
+    }
+    return t_end >= t_start;
+}
+
+// The floor y = height, seen only from above; -1 if missed (optics.glsl).
+double intersect_floor(const ViewState& state, const Ray& ray) {
+    const double height = state.floor.height;
+    if (!state.floor.enabled || ray.origin[1] <= height + 1e-4 || ray.direction[1] >= -1e-7)
+        return -1.0;
+    const double t = (height - ray.origin[1]) / ray.direction[1];
+    return t > 0.0025 && kept(state.divider, ray.origin + t * ray.direction) ? t : -1.0;
+}
+
 } // namespace
 
 Ray camera_ray(const ViewState& state, int width, int height, int x, int y) {
@@ -159,7 +208,9 @@ RayHit march(const ViewState& state, const Ray& ray) {
 
     RayHit result;
     double t = 0.0, t_end = 0.0;
-    if (!clip_to_sphere(ray, r.bound_radius, r.max_distance, t, t_end)) return result;
+    if (!clip_to_sphere(ray, r.bound_radius, r.max_distance, t, t_end) ||
+        !clip_to_divider(state.divider, ray, t, t_end))
+        return result;
 
     double t_outside = -1.0; // last sample known to escape
     Orbit hit_orbit;         // the hit sample's orbit, if it escaped (DE hit)
@@ -238,6 +289,33 @@ RayHit march(const ViewState& state, const Ray& ray) {
     // Degenerate gradient: face the camera rather than leave the normal undefined.
     result.normal = dot(normal, normal) > 0.0 ? normal : -1.0 * ray.direction;
     return result;
+}
+
+std::optional<double> centre_focus_distance(const ViewState& state, int height) {
+    if (state.slice_dim != 3 || state.formula != Formula::complex_pair) return std::nullopt;
+    const Frame& f = state.frame;
+    const double tan_half_fov = std::tan(degrees_to_radians(0.5 * state.raymarch.fov));
+    const double eye_distance = f.scale / tan_half_fov;
+    // The centre ray of lens.glsl's projections: from the eye along the view axis, except for
+    // the isometric and oblique ones, which look at frame.origin along another direction.
+    Ray ray{to_vec4(f.origin) + (-eye_distance) * f.axes[2], f.axes[2],
+            2.0 * tan_half_fov / std::max(height, 1)};
+    if (state.lens.projection == Projection::isometric ||
+        state.lens.projection == Projection::oblique) {
+        ray.direction = state.lens.projection == Projection::isometric
+                            ? 0.5 * (f.axes[0] + f.axes[1] + f.axes[2] + f.axes[3])
+                            : normalized(0.5 * f.axes[0] + f.axes[2]);
+        ray.origin = to_vec4(f.origin) + (-eye_distance) * ray.direction;
+    }
+    const RayHit hit = march(state, ray);
+    double t = hit.hit ? hit.t : -1.0;
+    if (const double floor_t = intersect_floor(state, ray);
+        floor_t >= 0.0 && (t < 0.0 || floor_t < t))
+        t = floor_t;
+    if (t < 0.0) return std::nullopt;
+    // The lens focuses on the plane focus_distance along the view axis from the ray's start;
+    // kept within the field's range.
+    return std::min(t * dot(ray.direction, f.axes[2]), 1e3);
 }
 
 double shadow_visibility(const ViewState& state, const Vec4& point, const Vec4& normal) {

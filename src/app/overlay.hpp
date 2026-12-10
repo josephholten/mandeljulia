@@ -49,8 +49,9 @@ struct OverlayInfo {
     std::string mesh_stage;
 };
 
-// What a button asked for (the web build has no keys for these: browsers keep F12).
-enum class OverlayAction { none, open, save, screenshot };
+// What a button asked for (the web build has no keys for these: browsers keep F12); focus
+// is the autofocus of the F key.
+enum class OverlayAction { none, open, save, screenshot, focus };
 
 struct OverlayRequests {
     OverlayAction action = OverlayAction::none;

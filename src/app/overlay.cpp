@@ -102,7 +102,7 @@ bool edit_coloring(Surface& s) {
 }
 
 // Jan's surface colouring and camera pipeline (3D only).
-bool edit_look(ViewState& state) {
+bool edit_look(ViewState& state, OverlayRequests& requests) {
     // Jan's "adaptive orbit distance estimation" and its hit threshold, and his escape threshold.
     bool edited = combo("march", state.raymarch.march, k_march_step_names);
     if (state.raymarch.march == MarchStep::distance) {
@@ -133,6 +133,10 @@ bool edit_look(ViewState& state) {
             state.lens.focus_distance = focus;
             edited = true;
         }
+        ImGui::SameLine();
+        if (ImGui::Button("auto")) requests.action = OverlayAction::focus;
+        if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal))
+            ImGui::SetTooltip("F: focus on what the centre of the view shows");
     }
     // Jan's ghost-ray overlay: rays tilted towards +-axis 3, the direction the slice leaves out.
     edited |= ImGui::Checkbox("ghost rays", &state.ghost_rays.enabled);
@@ -172,7 +176,7 @@ bool edit_look(ViewState& state) {
     return edited;
 }
 
-bool section_edit(ViewState& state) {
+bool section_edit(ViewState& state, OverlayRequests& requests) {
     if (!ImGui::CollapsingHeader("look", ImGuiTreeNodeFlags_DefaultOpen)) return false;
     bool edited = false;
     ImGui::PushItemWidth(-90.0f);
@@ -202,7 +206,7 @@ bool section_edit(ViewState& state) {
         edited = true;
     }
     if (state.slice_dim == 3) {
-        edited |= edit_look(state);
+        edited |= edit_look(state, requests);
     } else {
         // The interior coloured by the period of c's attracting cycle (period.glsl).
         bool period = state.surface.color_mode == ColorMode::period;
@@ -247,6 +251,7 @@ void section_keys() {
                    "right/middle/Shift+drag: pan (3D: the focus point moves with it)\n"
                    "click/tap (2D): pick the point for 'Julia at tap'\n"
                    "L (held, 3D): carry the light in front of the eye\n"
+                   "F (3D): depth of field, focused on what the centre shows\n"
                    "touch: drag as the mouse; two fingers pinch to zoom and pan\n"
                    "` (backtick), Tab, Enter: this panel   Ctrl+S: save   Ctrl+R: reload\n"
                    "Ctrl+O or drop: open a .json, or a PNG for its view   F12: screenshot");
@@ -605,7 +610,7 @@ bool draw_overlay(ViewState& state, const OverlayInfo& info, OverlayRequests& re
             if (ImGui::BeginTabItem("quick")) {
                 if (ImGui::BeginChild("quick")) {
                     edited |= section_view(state, info, requests);
-                    edited |= section_edit(state);
+                    edited |= section_edit(state, requests);
                     if (state.slice_dim == 3 && state.formula == Formula::complex_pair) {
                         edited |= section_cut(state);
                         section_mesh(info, requests);
