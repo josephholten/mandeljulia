@@ -108,13 +108,16 @@ TEST_CASE("destroying a paused task frees every stage's frame") {
 #ifdef __cpp_exceptions
 namespace {
 
-Task<int> throws(Budget& budget) {
+// The throw depends on an argument so that the coroutine also has a co_return: MSVC's C4033
+// ("must return a value") does not see that a throw ends it.
+Task<int> throws(Budget& budget, bool really) {
     co_await budget;
-    throw std::runtime_error("inner");
+    if (really) throw std::runtime_error("inner");
+    co_return 0;
 }
 
 Task<int> awaits_a_throw(Budget& budget) {
-    co_return co_await throws(budget);
+    co_return co_await throws(budget, true);
 }
 
 } // namespace
