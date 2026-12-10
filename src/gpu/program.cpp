@@ -3,17 +3,21 @@
 #include <chrono>
 #include <format>
 
+#ifdef __EMSCRIPTEN__
+#include <emscripten/html5_webgl.h>
+#endif
+
 namespace mj {
 namespace {
 
 constexpr GLenum k_completion_status = 0x91B1; // GL_COMPLETION_STATUS_KHR == _ARB
 
+// Set by enable_parallel_shader_compile. Without it, the first status query after a build
+// waits for the compiler: on the web, the whole page freezes meanwhile.
+bool g_parallel_compile = false;
+
 bool parallel_compile_available() {
-#ifdef __EMSCRIPTEN__
-    return false; // TODO(web): KHR_parallel_shader_compile via emscripten_webgl_enable_extension
-#else
-    return GLAD_GL_KHR_parallel_shader_compile || GLAD_GL_ARB_parallel_shader_compile;
-#endif
+    return g_parallel_compile;
 }
 
 double now_seconds() {
@@ -42,13 +46,24 @@ std::string program_log(GLuint program) {
 } // namespace
 
 void enable_parallel_shader_compile() {
-#ifndef __EMSCRIPTEN__
+#ifdef __EMSCRIPTEN__
+    // WebGL's KHR_parallel_shader_compile has no thread count, only COMPLETION_STATUS_KHR.
+    // Chrome and Edge have it; Safari has it but may still block (WebKit bug 251514);
+    // Firefox has not. Emscripten usually enables it already; this asks.
+    g_parallel_compile = emscripten_webgl_enable_extension(emscripten_webgl_get_current_context(),
+                                                           "KHR_parallel_shader_compile");
+#else
     // 0xFFFFFFFF lets the driver choose the number of compiler threads.
     if (GLAD_GL_KHR_parallel_shader_compile)
         glMaxShaderCompilerThreadsKHR(0xFFFFFFFFu);
     else if (GLAD_GL_ARB_parallel_shader_compile)
         glMaxShaderCompilerThreadsARB(0xFFFFFFFFu);
+    g_parallel_compile = GLAD_GL_KHR_parallel_shader_compile || GLAD_GL_ARB_parallel_shader_compile;
 #endif
+}
+
+bool parallel_shader_compile() {
+    return parallel_compile_available();
 }
 
 Program::~Program() {

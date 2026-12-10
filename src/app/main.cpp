@@ -742,6 +742,9 @@ SDL_AppResult SDL_AppIterate(void* appstate) {
     app.resolution.drew =
         app.accumulator->draw(*app.renderer, app.state, width, height, app.resolution.scale);
     if (app.resolution.drawn != app.state) app.resolution.drawn = app.state;
+    // Variants a toggle away compile in the background, but only once the image is complete:
+    // in a browser a big compile can still hold up the GPU process for a moment.
+    if (app.accumulator->samples() >= Accumulator::k_max_samples) app.renderer->prewarm(app.state);
 
     ImGui_ImplOpenGL3_NewFrame();
     ImGui_ImplSDL3_NewFrame();

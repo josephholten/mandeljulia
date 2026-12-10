@@ -45,6 +45,11 @@ public:
     // Start building the programs `state` needs that are built on first use (draw() does
     // this too, and draws without them until they are ready).
     void prepare(const ViewState& state);
+    // With background compiles only (parallel_shader_compile()): while nothing else builds,
+    // starts building one of the variants a single feature away from what `state` uses, so
+    // that switching a feature in the overlay finds its program ready. The viewer calls it
+    // every frame; finishing such a build does not count as a new build_generation.
+    void prewarm(const ViewState& state);
     // Block until no build is in flight (headless rendering). Returns error().
     std::string wait_for_shaders();
 
@@ -175,7 +180,8 @@ private:
     GlslTarget target_;
     RenderOutput output_;
     Program programs_[k_program_count];
-    bool wanted_[k_program_count] = {}; // built (or building); variants only once used
+    bool wanted_[k_program_count] = {};    // built (or building); variants only once used
+    bool prewarmed_[k_program_count] = {}; // built by prewarm() and not asked for since
     int build_generation_ = 0;
     GLint locations_[k_program_count][uniform_count];
     GLuint empty_vao_ = 0;

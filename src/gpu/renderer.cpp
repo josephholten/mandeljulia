@@ -241,6 +241,7 @@ void Renderer::build_program(int index) {
 }
 
 void Renderer::request(int index) {
+    prewarmed_[index] = false;
     if (wanted_[index]) return;
     wanted_[index] = true;
     build_program(index);
@@ -251,10 +252,25 @@ void Renderer::prepare(const ViewState& state) {
     if (state.slice_dim == 3) request(raymarch_program(state));
 }
 
+void Renderer::prewarm(const ViewState& state) {
+    if (!parallel_shader_compile() || building()) return;
+    if (state.formula == Formula::surface || state.slice_dim != 3) return;
+    const int index = raymarch_program(state);
+    const int variant = index == 1 ? 0 : index - 3;
+    for (const ProgramFeature& feature : k_raymarch_features) {
+        const int other = variant ^ feature.bit;
+        const int other_index = other == 0 ? 1 : 3 + other;
+        if (wanted_[other_index]) continue;
+        wanted_[other_index] = prewarmed_[other_index] = true;
+        build_program(other_index);
+        return; // one at a time, so a program the view needs never waits behind several
+    }
+}
+
 void Renderer::poll() {
     for (int i = 0; i < k_program_count; ++i) {
         if (!programs_[i].poll()) continue;
-        ++build_generation_;
+        if (!prewarmed_[i]) ++build_generation_; // a prewarmed program changes no image yet
         for (int u = 0; u < uniform_count; ++u)
             locations_[i][u] = glGetUniformLocation(programs_[i].id(), k_uniform_names[u]);
     }
