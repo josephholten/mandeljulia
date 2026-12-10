@@ -325,6 +325,43 @@ Re z₀ = 0 is the Mandelbrot set itself. Moving z₀ along the real axis shrink
 c whose orbit stays bounded, until nothing is left at |z₀| = 2. So from the side the solid
 is a mountain with M as its core.
 
+### Colours that mean something
+
+Jan's palettes colour by the angles of z₀ and c. Three colourings instead show the
+mathematics (all off by default; DESIGN.md, "Colourings").
+
+| | |
+|---|---|
+| ![](images/tour/period_mandelbrot.jpg) | ![](images/tour/period_lines.jpg) |
+| [`period_mandelbrot.json`](tour/period_mandelbrot.json): `surface.color_mode: period` in the c-plane. Inside M the colour is the period of the attracting cycle: 1 in the cardioid (blue), 2 in the big bulb (orange), 3 in the top and bottom bulbs (green), then 4, 5, … in the smaller ones, each bulb of the cardioid at internal angle p/q having period q. | [`period_lines.json`](tour/period_lines.json): the same colouring on the distance-estimated view of the slice Im c = 0, with lines at Re c = k/8 (`surface.lines`). |
+
+**Period.** For c in a hyperbolic component of M, z ↦ z² + c has one attracting cycle, and by
+Fatou's theorem it attracts the critical point 0. So mj iterates the critical orbit past a
+burn-in and looks for the smallest p with |z_{n+p} − z_n| < ε whose multiplier λ = (fᵖ)′ =
+∏ 2z_k has |λ| < 1. The rings are the circles |λ| = k/6: the multiplier maps each component
+conformally onto the unit disk (Douady–Hubbard), with λ = 0 at its centre, where 0 itself is
+periodic. Light grey means no attracting cycle was found (c on or near the boundary, or in the
+chaotic part of the real axis), dark grey that the critical orbit escapes, c ∉ M.
+
+The period depends only on c, so in a 3D slice the hyperbolic components become solid blocks,
+crossed by the Julia direction. In the slice Im c = 0 they are slabs between planes of
+constant Re c: period 1 for c ∈ (−3/4, 1/4), 2 down to −5/4, 4 down to −1.368, then 8, 16, …,
+the period-doubling cascade of the real quadratic family, which accumulates at the Feigenbaum
+point −1.4012. Beyond it lies the chaotic region, light grey, crossed by thin windows of
+attracting cycles: period 3 (green) around −1.75, 5 around −1.63, 6 around −1.47. Read along
+Re c, the colours are the periods of the bifurcation diagram.
+
+**Lines.** `surface.lines` draws where the c-coordinates (or z₀'s, or all four) cross
+multiples of a spacing. In the slice Im c = 0, the line Re c = k/8 is the cross-section of the
+solid at that c, the outline of the filled Julia set K_c, so the lines show how the solid is
+stacked out of Julia sets. Two of the lines run exactly along colour changes, at the
+bifurcations c = −3/4 and c = −5/4, where the cycle's multiplier passes through −1.
+
+**Orbit traps** (`surface.color_mode: trap`) colour a point by how close its orbit z₁, z₂, …
+comes to a point, circle, line or cross in the z-plane (`surface.trap`), through the palette's
+colours, or by the iteration of the closest approach. Unlike the period, this depends on z₀
+too, and shows the dynamics inside each K_c.
+
 ### Jan's rendering
 
 Jan's MandelJulia has a renderer with materials, a floor, a cutaway plane, lens effects and
