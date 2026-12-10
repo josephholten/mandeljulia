@@ -166,7 +166,8 @@ mouse events SDL synthesises from touches only reach the overlay). Two buttons i
 left corner toggle the overlay and an on-screen pad whose buttons stand in for the movement
 keys (held), the rotations 1–6 and speed (repeating while held); touches that start on the
 overlay or a button do not move the view. Windows narrower than 700 points start with the
-overlay hidden.
+overlay hidden, and portrait windows get it as a drop-down below those buttons, with larger
+widgets. A tap that moves less than 8 points (and a click) picks a point on a 2D view.
 
 Materials, floor, divider and lens (`material.*`, `floor.*`, `divider.*`, `lens.*`, all off
 by default):
@@ -186,7 +187,13 @@ by default):
 - `divider.*`: his half-space cutaway (`point`, `normal`, `keep_positive`): marches, shadow
   rays, the light sphere and its glow are clipped to the kept side, nudged 0.00025 off the
   plane. As in his deferred lighting, a cut-away light still lights the surface (its shadow
-  test then gives 0.2).
+  test then gives 0.2). mj's section mode (`follow_camera`, off by default): `place_section`
+  (core/state) sets point = eye + depth · d · axes[2] and normal = axes[2], d the eye's
+  distance to frame.origin; the viewer calls it every frame and on loading, mjrender for
+  every image, so a saved state carries the plane it shows. `face`: `orbit` (his) lights
+  the cut face by the orbit gradient there, which inside the set is chaotic; `flat` takes
+  the plane's normal for hits on the march's first sample within 1e-3 of the plane, which
+  also skips the normal's orbit there.
 - `lens.*`: his projections (`perspective`, `orthographic`, `isometric`, `oblique`,
   `curvilinear`, `reverse`, `morph` with `morph` 0–2), radial `distortion` (screen ×
   1 + k\|s\|² · 0.18), `depth_of_field` (`focus_distance`, `aperture`, `samples`) and
@@ -505,7 +512,20 @@ No second window and no floating panels. The render fills the window.
 
 **State files are the main interface.** A state file is the JSON `ViewState`, edited in your editor and hot-reloaded. Each file is a preset. Partial files layer on top of a full one (e.g. `materials/glass.json` over `views/rabbit.json`), so Jan's separate bookmarks, render profiles, material profiles and export presets collapse into this one mechanism. A file that fails to parse or validate keeps the last good state and shows the error in the overlay.
 
-**The overlay is a fixed strip along one edge**, toggled with a key and drawn with ImGui. It shows:
+**The overlay is one panel at a window edge**, toggled with a key (the backtick, Quake-style,
+also while typing in it; Tab and Enter) and drawn with ImGui: a strip along the right edge of
+landscape windows, a drop-down from the top of portrait ones, resizable at its free edge.
+On a landscape screen a top drop-down would cover the middle of the picture, where the view
+centre is; on a phone a 300-point strip would cover all of it, while a drop-down leaves the
+lower part and the touch pad free. Its tabs are *quick* (the common controls), *fields*,
+*console* and *help*. *fields* is generated from the field descriptions
+(core/state_fields.hpp) by an ImGui visitor (app/field_editor.cpp), like the JSON reader
+and writer, so every field has a widget and a new field needs no UI work: a slider over the
+bounds (logarithmic where they span decades), a drag where they are open or huge, combos for
+enumerations and small integer ranges, checkboxes, colour and 4-vector drags, trees for
+objects; the defaults are paired with the fields by walking both in description order. The
+console (app/console.cpp) takes `mjrender --set` settings through `apply_setting` and
+shows what mj logs through SDL. It shows:
 
 - the state file name, its reload status and any errors;
 - the current state, by default only values that differ from the defaults (formula, slice frame, zoom, iterations, palette, flags);
@@ -520,7 +540,7 @@ Simple edits happen in the overlay: iterations, exposure, palette, and flag togg
 - picking with the mouse: c from the M view, the light position;
 - A/B toggling a flag with one key, `jan` vs. the alternative, for comparing heuristics.
 
-**Web:** there are no files to edit there, so the overlay is the whole UI and the URL hash holds the state. The overlay's edit features must therefore cover the basics, but nothing more.
+**Web:** there are no files to edit there, so the overlay is the whole UI and the URL hash holds the state. The *quick* tab covers the basics; *fields* and the console reach everything else.
 
 ## Hot reload
 
@@ -543,11 +563,26 @@ and the shaders are the built-in `es300` copies. `states/`, `paths/` and `docs/t
 preloaded into MEMFS (`mj.data`, 15 kB); `?state=` / `?path=` pick one, `#{json}` is a
 state link holding only the fields that differ from the defaults. Ctrl+S writes the link
 into the URL, copies it and downloads the file; F12 downloads the PNG; both also have
-overlay buttons, since browsers keep F12 for themselves. Without threads, the reference
-orbit for deep zoom is computed inside `request()` (milliseconds without MPFR, so down to
-~1e-23). On the 780M through Chrome/ANGLE, Jan's 3D view runs at the native frame time
+overlay buttons, since browsers keep F12 for themselves. Without threads, reference orbits
+in double and double-double are computed inside `request()` (milliseconds), and MPFR orbits
+in a Web Worker (see "Deep zoom", Web). On the 780M through Chrome/ANGLE, Jan's 3D view runs at the native frame time
 (16.7 ms vsync-bound) and renders identically. Not yet: parallel shader compile on the web,
 WebGL context loss, touch input, a file picker.
+
+**Threads on the web: measured, not used.** Besides the MPFR worker, nothing on the web
+runs in parallel. A reference orbit is sequential (only the primary and critical orbits of
+a plane with Z₀ ≠ 0 are independent, at most 2× on a few milliseconds). Of mjmesh's CPU
+stages only `check_mesh` is threaded natively (`parallel_chunks`), and it is under half of
+the CPU time: single-threaded wasm in Chrome takes 63 ms at 128³, 304 ms at 256³ and
+802 ms at 384³ for closing, filling, components, marching cubes, check and STL together,
+and a pthreads build with 16 threads brought 256³ to 241 ms and 384³ to 775 ms. Such a
+build needs SharedArrayBuffer, i.e. COOP/COEP headers: GitHub Pages cannot send them (the
+coi-serviceworker shim reloads the page once; Cloudflare Pages or Netlify can, with a
+`_headers` file), and it does not start without them, so it would mean a second build. A
+pool of postMessage workers would need the mesh code in a module of its own and copies of
+the mesh for each worker. Neither pays for 1.3× on a one-off export; `parallel_chunks` runs
+a single chunk inline, so the web build (one thread) never starts a `std::thread`, and a
+pthreads build would use it unchanged.
 
 Known issues, and what they force on the design (most also help native):
 
@@ -559,7 +594,7 @@ Known issues, and what they force on the design (most also help native):
 | No fp64 in WebGL2/WebGPU | Deep zoom via perturbation + floatexp (better than fp64 anyway; consumer fp64 runs at 1/16–1/32 rate). Native may still offer fp64 as an option |
 | No compute shaders in WebGL2 | Native uses compute where it measurably helps (histogram colouring, BLA builds, stats); web uses fragment fallbacks or lacks the feature |
 | GPU timer queries usually disabled in browsers | Benchmarks are native-only |
-| Threads need SharedArrayBuffer → COOP/COEP headers (GitHub Pages can't set them; coi-serviceworker workaround) | CPU work (MPFR orbits) runs behind a job API: `std::thread` native, a worker or chunked on web. MPFR/GMP in wasm works, but slower and +~1 MB |
+| Threads need SharedArrayBuffer → COOP/COEP headers (GitHub Pages can't set them; coi-serviceworker workaround) | CPU work (MPFR orbits) runs behind a job API: `std::thread` native, a Web Worker with its own module on the web (postMessage, no shared memory). GMP/MPFR in wasm: +0.5 MB, fetched only for deep views |
 | No filesystem | Save = download, load = drag & drop / file picker; shaders embedded; hot reload via dev-server polling |
 | wasm32 memory (≤ 4 GB) | Stream tiles row-wise into the PNG encoder instead of assembling in RAM (also helps native giant exports) |
 | Browser owns F1/F5/F11/F12, Ctrl+W, …; pointer lock and fullscreen need a user gesture | Remappable keybindings; web defaults avoid browser keys |
@@ -626,6 +661,30 @@ Built: perturbation for the 2D slice, on any plane in C², down to a scale of ab
   A running job whose result would not fit at all is cancelled and left to wind down. The
   overlay's status section has two fixed lines: mode, reference length and time, then the
   arithmetic, progress or a warning. Offscreen rendering computes references synchronously.
+- **Web.** `cmake/WebMpfr.cmake` compiles GMP 6.3.0 and MPFR 4.2.2 with Emscripten
+  (generic C, `--disable-assembly`) into a prefix whose name carries the versions and a
+  hash of the flags, so CI can cache it. GMP's configure gives a 32-bit `long` host 32-bit
+  limbs; `limb=longlong` gets 64-bit ones, which wasm32 does natively (i64; only 64×64→128
+  multiplies are split): references are 2.4-2.6× faster than with 32-bit limbs. Under
+  node, MPFR's test suite passes (191 of 198; the rest test aborts or are skipped) and
+  GMP's does as well as with 32-bit limbs (174 of 178; the rest fail the same way). Both
+  configure scripts need the double format given (IEEE little endian): they cannot detect
+  it in a wasm object, and GMP's fallback breaks with 64-bit limbs on a 32-bit `long`.
+  They are linked only into `mj_reference.wasm` (`app/reference_worker.cpp`, 0.5 MB) with
+  `perturbation.cpp` and `decimal.cpp`; the page's module is compiled with
+  `MJ_MPFR_WORKER`, which makes `have_mpfr()` true without MPFR in it. `ReferenceJob`
+  posts MPFR jobs (the origin as decimal strings) to the worker and polls for the result
+  in `take()`; the orbit comes back as a transferred `Float64Array`. A worker cannot be
+  interrupted inside a computation, so cancelling terminates it, and the next job starts a
+  new one (the browser has the module cached: 30-50 ms). `anticipate()` creates the worker
+  once a view is within 2¹⁶ of needing MPFR, so a zoom never waits for the download; if it
+  fails to load, `mpfr_unavailable()` turns the build into one without MPFR. Reference
+  times in Chrome's worker against native GMP (with its assembly), 6000 iterations at the
+  bench spiral: 1e-50 0.6 / 0.24 ms, 1e-100 1.2 / 0.6 ms, 1e-300 5.7 / 1.4 ms; the first
+  job after loading runs on V8's baseline compiler and takes up to 2× longer. F12 needs a
+  reference that is exact for the view and computes one in the page otherwise, which there
+  means double-double: deeper than 1e-23 a screenshot taken before the worker's reference
+  arrived is blocky.
 - **GPU timeouts.** A deep view with tens of thousands of iterations takes ~1 s per 1080p
   frame. Drivers reset the GPU when one submission runs over ~2 s (amdgpu), so the renderer
   splits expensive 2D frames into bands of rows, each flushed on its own, at most 4e9
@@ -645,7 +704,11 @@ Built: perturbation for the 2D slice, on any plane in C², down to a scale of ab
   918 ms (5141 it/px, 30000 limit); reference orbits take 1–10 ms there.
 - **Licence.** MPFR and GMP are LGPL-3.0-or-later (GMP also GPL-2.0). Linux and macOS
   builds link the system's copies dynamically. The Windows build links vcpkg's statically,
-  which the LGPL allows as long as users can relink, as for FFmpeg (see below). Their notices
+  which the LGPL allows as long as users can relink, as for FFmpeg (see below). The web
+  build links them statically too, but only into `mj_reference.wasm`, a separate file that
+  talks to the viewer through messages: it can be rebuilt against a modified GMP/MPFR from
+  the published source or swapped in a copy of the site, which is closer to dynamic linking
+  than the Windows build is. Their notices
   and the LGPL/GPL texts are in `third_party/licenses/`, compiled into the overlay's licence
   page and installed as `licenses/` in the package.
 
@@ -804,7 +867,17 @@ Open points:
   Cantor dust that the raymarcher never shows, but DE ≤ ε turns it into solid fins and
   "ears" (real c > 1/4 in Jan's view). `--thicken 0` or a tighter `--box` avoids it. A
   better policy, e.g. thickening only where the dust is near the bounded set, is undecided.
-- Mesh settings are CLI-only so far; `mesh.*` state fields would let a state file carry them.
+- **In the viewer** (`app/mesh_export`): the overlay runs the same `mesh_slice` in the
+  viewer's GL context, natively and on WebGL 2, one frame after the request so the overlay
+  can say "meshing" first; it blocks the frame loop (0.15 s at 256³ natively in release,
+  0.5 s in Chrome, where marching cubes is single-threaded and the read-back synchronous:
+  WebGL 2 cannot map buffers, so RGBA is read into memory and the red channel kept).
+  Without `EXT_color_buffer_float` the second pass is skipped and every vertex sits halfway
+  between voxel centres (a terraced but still closed surface). The web build has no
+  exceptions, so the resolution stops at 1024³ there (470 MB of the 2 GB heap for
+  jan_default); natively, running out of memory is reported. Slicing the CPU stages
+  across frames would keep the viewer moving at high resolutions; not done.
+- Mesh settings are not state fields; `mesh.*` fields would let a state file carry them.
 - The orbit code is a copy of the one in `raymarch3d.frag`; share it as `shaders/orbit.glsl`.
 - fp32 field, so zoom depth is limited as in the renderer; 32-bit indices; no decimation
   (MeshLab or Blender).

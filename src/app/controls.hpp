@@ -38,4 +38,26 @@ bool handle_navigation_key(ViewState& state, const Frame& home, Controls& contro
 // 3D mouse drag: orbit about the focus point by the given angles (radians; right, down).
 void orbit(Frame& frame, double right, double down);
 
+// The overlay's view switches (no keys of their own).
+
+// 2D or 3D slice through frame.origin: 2D shows the plane of axes 0 and 1 there, 3D looks at
+// it along axis 2, showing the same region. A 2D scale too deep for the 3D view's floats is
+// raised to k_min_3d_scale.
+inline constexpr double k_min_3d_scale = 1e-3;
+void set_slice(ViewState& state, int slice_dim);
+
+// What a 2D view shows: the c plane (z0 fixed), the z0 plane (c fixed) or another plane.
+enum class Plane { mandelbrot, julia, other };
+Plane classic_plane(const Frame& frame);
+
+// The filled Julia set of the c of `point` (its last two coordinates): the z0 plane centred
+// on z0 = 0, with axes 2 and 3 along c, so W/S and E/Q morph it.
+void show_julia(ViewState& state, const Point4& point, double scale = 1.5);
+// The Mandelbrot set (c plane, z0 = 0) centred on the c of `point`.
+void show_mandelbrot(ViewState& state, const Point4& point, double scale = 1.25);
+
+// Position of frame.origin along axis `axis` (what W/S and E/Q change for axes 2 and 3).
+double axis_offset(const Frame& frame, int axis);
+void set_axis_offset(Frame& frame, int axis, double offset);
+
 } // namespace mj

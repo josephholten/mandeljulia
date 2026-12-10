@@ -44,6 +44,8 @@ target_link_libraries(mj_core PRIVATE mj_warnings yyjson::yyjson mj_stb)
 if(TARGET mj_mpfr)
     target_link_libraries(mj_core PRIVATE mj_mpfr)
     target_compile_definitions(mj_core PRIVATE MJ_HAVE_MPFR)
+elseif(TARGET mj_mpfr_web)
+    target_compile_definitions(mj_core PRIVATE MJ_MPFR_WORKER) # MPFR in mj_reference, below
 endif()
 
 # --- gpu: GL 4.6 core / GLES 3.0, shader assembly and programs -----------------------------------
@@ -74,6 +76,20 @@ if(MJ_SOURCE_SHADERS)
     target_compile_definitions(mj_gpu PRIVATE MJ_SOURCE_SHADER_DIR="${PROJECT_SOURCE_DIR}/shaders")
 endif()
 
+# --- mesh: 3D slice -> STL/PLY (mjmesh, and the viewer's export) --------------------------------
+# mj_mesh is CPU-only (voxels, marching cubes, files); mj_mesh_gpu adds the GPU field and the
+# pipeline. The web build is single-threaded (no pthreads).
+if(MJ_BUILD_TOOLS OR MJ_BUILD_APP)
+    add_library(mj_mesh STATIC src/mesh/marching_cubes.cpp src/mesh/mesh_io.cpp src/mesh/voxels.cpp)
+    target_link_libraries(mj_mesh PUBLIC mj_core PRIVATE mj_warnings)
+    if(NOT EMSCRIPTEN)
+        find_package(Threads REQUIRED)
+        target_link_libraries(mj_mesh PUBLIC Threads::Threads)
+    endif()
+    add_library(mj_mesh_gpu STATIC src/mesh/slice_mesh.cpp src/mesh/voxel_field.cpp)
+    target_link_libraries(mj_mesh_gpu PUBLIC mj_mesh mj_gpu PRIVATE mj_warnings)
+endif()
+
 # --- headless: mjrender and render tests -------------------------------------------------------
 if(MJ_BUILD_TOOLS)
     add_library(mj_headless STATIC src/gpu/headless.cpp)
@@ -93,13 +109,6 @@ if(MJ_BUILD_TOOLS)
     install(TARGETS mjrender RUNTIME DESTINATION . COMPONENT app)
     add_executable(mjbench src/tools/mjbench.cpp)
     target_link_libraries(mjbench PRIVATE mj_headless mj_warnings)
-    # mjmesh: 3D slice -> STL/PLY. mj_mesh is CPU-only (voxels, marching cubes, files);
-    # mj_mesh_gpu adds the GPU field and the pipeline.
-    find_package(Threads REQUIRED)
-    add_library(mj_mesh STATIC src/mesh/marching_cubes.cpp src/mesh/mesh_io.cpp src/mesh/voxels.cpp)
-    target_link_libraries(mj_mesh PUBLIC mj_core Threads::Threads PRIVATE mj_warnings)
-    add_library(mj_mesh_gpu STATIC src/mesh/slice_mesh.cpp src/mesh/voxel_field.cpp)
-    target_link_libraries(mj_mesh_gpu PUBLIC mj_mesh mj_gpu PRIVATE mj_warnings)
     add_executable(mjmesh src/tools/mjmesh.cpp)
     target_link_libraries(mjmesh PRIVATE mj_mesh_gpu mj_headless mj_warnings)
     install(TARGETS mjmesh RUNTIME DESTINATION . COMPONENT app)
@@ -108,14 +117,18 @@ endif()
 # --- app: SDL3 + Dear ImGui viewer --------------------------------------------------------------
 if(MJ_BUILD_APP)
     add_executable(mj
+        src/app/console.cpp
         src/app/controls.cpp
+        src/app/field_editor.cpp
         src/app/file_watch.cpp
         src/app/function_overlay.cpp
         src/app/main.cpp
+        src/app/mesh_export.cpp
         src/app/overlay.cpp
         src/app/reference_job.cpp
+        src/app/widgets.cpp
     )
-    target_link_libraries(mj PRIVATE mj_gpu mj_imgui SDL3::SDL3 mj_warnings)
+    target_link_libraries(mj PRIVATE mj_gpu mj_mesh_gpu mj_imgui SDL3::SDL3 mj_warnings)
 
     file(GLOB licenses CONFIGURE_DEPENDS ${PROJECT_SOURCE_DIR}/third_party/licenses/*.txt)
     mj_embed(mj FUNCTION embedded_licenses FILES ${licenses})
@@ -136,6 +149,30 @@ if(MJ_BUILD_APP)
             "SHELL:--preload-file ${PROJECT_SOURCE_DIR}/states@/states"
             "SHELL:--preload-file ${PROJECT_SOURCE_DIR}/paths@/paths"
             "SHELL:--preload-file ${PROJECT_SOURCE_DIR}/docs/tour@/docs/tour")
+
+        # mj_reference.js and .wasm: MPFR reference orbits in a Web Worker, which the page
+        # fetches only for views deeper than double-double reaches (app/reference_worker.cpp).
+        if(TARGET mj_mpfr_web)
+            add_executable(mj_reference
+                src/app/reference_worker.cpp
+                src/core/decimal.cpp
+                src/core/perturbation.cpp
+                src/core/so4.cpp
+            )
+            target_include_directories(mj_reference PRIVATE src)
+            target_compile_definitions(mj_reference PRIVATE MJ_HAVE_MPFR)
+            target_link_libraries(mj_reference PRIVATE mj_mpfr_web mj_warnings)
+            set(worker_loop ${PROJECT_SOURCE_DIR}/web/reference_worker.js)
+            set_property(TARGET mj_reference APPEND PROPERTY LINK_DEPENDS ${worker_loop})
+            # MPFR and GMP keep temporaries on the stack (alloca); Emscripten's default 64 kB
+            # is too little for some of MPFR's own tests.
+            target_link_options(mj_reference PRIVATE
+                -sENVIRONMENT=worker -sALLOW_MEMORY_GROWTH=1 -sSTACK_SIZE=1MB
+                -sEXPORTED_FUNCTIONS=_mj_reference_compute,_mj_reference_orbit
+                -sEXPORTED_RUNTIME_METHODS=ccall,HEAPF64
+                "SHELL:--pre-js ${worker_loop}")
+            add_dependencies(mj mj_reference)
+        endif()
     endif()
 
     # mj is self-contained (shaders and licences built in); the package adds example states.

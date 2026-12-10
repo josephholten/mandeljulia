@@ -57,7 +57,8 @@ cross-compiled on Linux) and `macos`.
 
 ### Keys
 
-They follow Jan's application where it makes sense. Tab shows the full list on screen.
+They follow Jan's application where it makes sense. The overlay's *help* tab shows the
+full list on screen.
 
 | Key | Action |
 | --- | --- |
@@ -70,7 +71,8 @@ They follow Jan's application where it makes sense. Tab shows the full list on s
 | mouse drag / wheel | 2D: pan / zoom about the cursor; 3D: orbit / dolly about the focus point |
 | right, middle or Shift+drag | pan (3D: moves the focus point in its plane) |
 | L (held, 3D) | carry the light 1.5 in front of the eye (Jan's right-button light) |
-| Tab or Enter, or the *menu* button | overlay |
+| \` (backtick), Tab or Enter, or the *menu* button | overlay (the backtick also while typing in it) |
+| click or tap (2D) | pick the point for the overlay's *Julia at tap* |
 | touch: one finger / two fingers | as the left mouse button / pinch to zoom and pan |
 | the *controls* button | on-screen buttons for moving, the six rotations and speed (phones) |
 | F11 | fullscreen |
@@ -82,6 +84,32 @@ They follow Jan's application where it makes sense. Tab shows the full list on s
 
 Dropping a `.json` onto the window opens it; dropping a PNG from F12 or `mjrender` restores
 the view it shows. Errors and warnings appear in the overlay and on stderr.
+
+### Overlay
+
+One panel: along the right edge of a landscape window (drag its left edge to widen it), a
+drop-down from the top on a portrait one such as a phone (drag its bottom edge). Above its
+tabs are the state file, errors, and save and screenshot buttons (on the web: copy a link,
+download the state, download a PNG).
+
+- *quick*: 2D/3D; in 2D, the Julia set of the c at the view's centre or at the last click or
+  tap, and back to the Mandelbrot set; the offsets out of the slice (what W/S and E/Q
+  change); buttons for the rotations 1–6, the views F1–F4 and R; the common look settings;
+  the cut (divider and section mode, below); *export mesh* (3D, below); status.
+- *fields*: every field of the state, generated from its description, with a filter. Fields
+  that differ from the defaults are highlighted; a right click resets one or copies it as a
+  console command.
+- *console*: `set KEY VALUE` or `set KEY=VALUE` (the syntax of `mjrender --set`), `get [KEY]`,
+  `reset KEY`, `save`, `png`, `mesh [N] [stl|ply]`, `help`; Tab completes keys, Up/Down walk
+  the history. Below the commands is the log of errors, warnings and messages; the tab
+  counts new problems.
+- *help*: the keys, the fields that differ from the defaults, credits and licences.
+
+**Section mode** (3D): flying into the solid turns the screen one colour, since every ray
+starts inside the set. The overlay's *section* checkbox (`divider.follow_camera`) attaches
+Jan's divider to the camera at `divider.depth` times the distance to the point looked at
+(1: through it), so the screen shows a cross-section; `divider.face = flat` lights the cut
+face as a plane, and *period colours* colours it by the period of the attracting cycle.
 
 ### Deep zoom
 
@@ -103,9 +131,11 @@ The view's origin is stored as exact decimal strings, as many digits as the dept
 state files, PNG metadata and paths keep deep views exactly. `"precision"` in a state file
 is `"auto"` (the default), `"float"` (never perturbation) or `"perturbation"` (always, in 2D).
 
-Depth limits: with MPFR, a scale of about 1e-300 (the scale is a double). Without MPFR,
-reference orbits are computed in double-double, which is enough down to about 1e-23; deeper
-views still render, but blocky and wrong, and the overlay, `mjrender` and `mjbench` say so.
+Depth limits: with MPFR (and in the web build), a scale of about 1e-300 (the scale is a
+double). Without MPFR, reference orbits are computed in double-double, which is enough down
+to about 1e-23. Deeper views still render, but the reference point is rounded to about 32
+digits: first the picture shows a nearby place instead of the one in the coordinates, and
+from around 1e-32 on an unrelated one. The overlay, `mjrender` and `mjbench` say so.
 CMake uses MPFR when it finds it (`-DMJ_MPFR=AUTO`, the default; `ON` requires it, `OFF`
 leaves it out). The released Windows exe has it; the `windows` preset builds it with vcpkg
 when asked to (`-DVCPKG_MANIFEST_FEATURES=deepzoom`); on macOS, `brew install mpfr`.
@@ -154,6 +184,11 @@ and marching cubes writes binary STL or PLY (with colours), in millimetres:
 
 Every run reports whether the mesh is watertight, manifold and oriented, and its volume.
 
+The viewer does the same from the overlay (*quick*, *export mesh*, or the console's `mesh`),
+with mjmesh's defaults and a choice of resolution, thickening, cavity filling and format. The
+file goes next to the state file, or on the web is downloaded (192³ by default there, up to
+1024³; jan_default takes 0.5 s at 256³ in Chrome on a laptop's integrated GPU).
+
 ### Benchmarks
 
 `mjbench` times scenes on the GPU (median of 10 frames, `GL_TIME_ELAPSED`) and reports the
@@ -182,6 +217,7 @@ and his materials, floor, cutaway, lens, ghost mode and ghost-ray overlay:
 ```sh
 ./build/release/mjrender --set material.mode=metallic --set floor.enabled=true --set floor.mode=mirror states/jan_look.json
 ./build/release/mjrender --set divider.enabled=true --set 'divider.normal=[0,1,0,0]' states/jan_look.json
+./build/release/mjrender --set divider.enabled=true --set divider.follow_camera=true --set divider.face=flat --set frame.scale=0.25 states/jan_distance.json
 ./build/release/mjrender --set lens.depth_of_field=true --set lens.focus_distance=2 --set lens.chromatic_aberration=0.004 states/jan_look.json
 ./build/release/mjrender --set lens.projection=curvilinear --set surface.color_mode=ghost states/jan_default.json
 ./build/release/mjrender --set ghost_rays.enabled=true --set ghost_rays.count=4 states/jan_look.json
@@ -223,7 +259,7 @@ committing them.
 ### Web
 
 The same viewer runs in the browser on WebGL 2, built with Emscripten (`pacman -S
-emscripten`):
+emscripten`; building GMP and MPFR for it also needs `m4`, `make` and a native C compiler):
 
 ```sh
 emcmake cmake --preset web && cmake --build --preset web
@@ -233,10 +269,19 @@ python -m http.server -d build/web 8000   # then open http://localhost:8000/mj.h
 `?state=NAME` and `?path=NAME` open `states/NAME.json` and `paths/NAME.path.json`, which are
 packed into `mj.data`. Ctrl+S (or the overlay's button) puts the view into the URL as a
 link, copies it, and downloads the state file; F12 or the button downloads a PNG. Dropping a
-state, path or PNG onto the page opens it. On phones the overlay starts hidden; touch
-gestures and the *controls* pad stand in for mouse and keys. Deep zoom goes down to about 1e-23 there (no
-MPFR, and the reference orbit is computed between frames). Every push to `main` deploys the
-build to GitHub Pages (`.github/workflows/pages.yml`).
+state, path or PNG onto the page opens it. *Export mesh* downloads an STL or PLY of the 3D
+slice. Every field is reachable there through the overlay's *fields* and *console* tabs. On
+phones the overlay starts hidden and drops down from the top; touch gestures, the *controls*
+pad and the overlay's buttons stand in for mouse and keys.
+
+Deep zoom goes as deep as natively, to about 1e-300. Beyond 1e-23 the reference orbit
+comes from GMP and MPFR compiled to WebAssembly, in a separate module (`mj_reference.js` and
+`.wasm`, 0.5 MB) that runs in a Web Worker, so the page stays responsive while it computes.
+The page fetches it only once a view is deeper than about 1e-18, so the first load is
+unchanged. The first build compiles GMP and MPFR from source (pinned versions, a few
+minutes; `cmake/WebMpfr.cmake`), later builds reuse them. If the worker cannot be loaded,
+deep zoom stops at 1e-23 as before. Every push to `main` deploys the build to GitHub Pages
+(`.github/workflows/pages.yml`), which caches GMP and MPFR between runs.
 
 ### Releases
 

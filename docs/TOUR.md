@@ -33,8 +33,9 @@ is a gallery of views worth knowing, with the mathematics behind each.
   view the file holds, and Ctrl+R reloads it. The file is watched, so editing it in an
   editor next to the window updates the picture on every save. Precise things, like typing
   in a coordinate, rotating exactly 90° or setting a flag, are easier in the file than
-  through sliders. Tab shows the overlay: the fields that differ from the defaults, a few
-  sliders, the frame time and every key.
+  through sliders. The backtick (or Tab) shows the overlay: switches for 2D/3D and
+  Mandelbrot/Julia, the common sliders, every field of the state under *fields*, a console
+  for `set raymarch.step 0.01`-style commands and the log, the frame time and every key.
 - **Screenshots remember their view.** F12 writes a PNG next to the state file, 2×2
   supersampled, with the state embedded in it. Dropping that PNG, or any state file, onto
   the window opens its view.

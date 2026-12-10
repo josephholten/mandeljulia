@@ -19,7 +19,8 @@ double seconds_since(Clock::time_point start) {
 }
 
 Vec4 world_point(const Frame& frame, const Vec3& p) {
-    return to_vec4(frame.origin) + p[0] * frame.axes[0] + p[1] * frame.axes[1] + p[2] * frame.axes[2];
+    return to_vec4(frame.origin) + p[0] * frame.axes[0] + p[1] * frame.axes[1] +
+           p[2] * frame.axes[2];
 }
 
 // Eight bytes, each 0 or 255, to eight bits (byte i -> bit i): the multiplication gathers the
@@ -173,18 +174,35 @@ Result<Mesh> mesh_slice(const ViewState& state, const SliceMeshOptions& options,
             boundary_voxels(solid, k, out);
             for (const std::uint8_t b : out) needed_voxels += b;
         };
-    auto surfaced = field.evaluate(
-        grid,
-        [&](int, std::span<const float> values) {
-            const auto t0 = Clock::now();
-            // Bounded voxels get half a voxel inside the set boundary.
-            for (std::size_t i = 0; i < values.size(); ++i)
-                shifted[i] = values[i] < 0.0f ? bounded : values[i] - epsilon;
+    if (field.float_targets()) {
+        auto surfaced = field.evaluate(
+            grid,
+            [&](int, std::span<const float> values) {
+                const auto t0 = Clock::now();
+                // Bounded voxels get half a voxel inside the set boundary.
+                for (std::size_t i = 0; i < values.size(); ++i)
+                    shifted[i] = values[i] < 0.0f ? bounded : values[i] - epsilon;
+                marching.add_slab(shifted);
+                marching_seconds += seconds_since(t0);
+            },
+            needed);
+        if (!surfaced) return std::unexpected(surfaced.error());
+    } else {
+        // No float targets (WebGL 2 without EXT_color_buffer_float): from the bits alone,
+        // every vertex halfway between voxel centres, a terraced surface.
+        say("surface (no float targets: terraced)");
+        const float half = static_cast<float>(0.5 * h);
+        const auto t0 = Clock::now();
+        for (int k = 0; k < nz; ++k) {
+            for (int j = 0; j < ny; ++j)
+                for (int i = 0; i < nx; ++i)
+                    shifted[static_cast<std::size_t>(j) * nx + i] =
+                        solid.get(i, j, k) ? -half : half;
             marching.add_slab(shifted);
-            marching_seconds += seconds_since(t0);
-        },
-        needed);
-    if (!surfaced) return std::unexpected(surfaced.error());
+        }
+        marching_seconds = seconds_since(t0);
+        needed_voxels = 0; // no field evaluated
+    }
     auto mesh = marching.finish();
     if (!mesh) return std::unexpected(mesh.error());
     stats.surface_seconds = seconds_since(start);

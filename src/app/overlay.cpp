@@ -1,21 +1,31 @@
 #include "app/overlay.hpp"
 
+#include "app/console.hpp"
+#include "app/controls.hpp"
+#include "app/field_editor.hpp"
 #include "app/function_overlay.hpp"
+#include "app/widgets.hpp"
 #include "core/embedded.hpp"
+#include "core/formulas.hpp"
 #include "core/state_fields.hpp"
 
 #include <imgui.h>
 #include <imgui_internal.h> // ui_contains: the windows of the last frame
 
 #include <algorithm>
+#include <cmath>
 #include <format>
 #include <vector>
 
 namespace mj {
 namespace {
 
-constexpr float k_width = 340.0f;
-constexpr ImVec2 k_view_buttons_size(240.0f, 60.0f); // with their margin, about
+// The panel: a strip along the right edge of windows at least this wide and wider than
+// tall, else a drop-down from the top (phones). Its free edge resizes it.
+constexpr float k_side_min_window = 700.0f;
+constexpr float k_side_width = 400.0f, k_side_min_width = 300.0f;
+constexpr float k_drop_fraction = 0.6f, k_drop_min_height = 160.0f; // of the window's height
+constexpr ImVec2 k_view_buttons_size(240.0f, 60.0f);                // with their margin, about
 
 const ImVec4 k_red{1.0f, 0.45f, 0.4f, 1.0f};
 const ImVec4 k_yellow{1.0f, 0.85f, 0.35f, 1.0f};
@@ -63,29 +73,6 @@ void section_state(const ViewState& state) {
         any = true;
     }
     if (!any) colored(k_dim, "all defaults");
-}
-
-template <class E, size_t N>
-bool combo(const char* label, E& value, const std::string_view (&names)[N]) {
-    int index = static_cast<int>(value);
-    bool changed = false;
-    if (ImGui::BeginCombo(label, std::string(names[index]).c_str())) {
-        for (size_t i = 0; i < N; ++i)
-            if (ImGui::Selectable(std::string(names[i]).c_str(), int(i) == index)) {
-                value = static_cast<E>(i);
-                changed = true;
-            }
-        ImGui::EndCombo();
-    }
-    return changed;
-}
-
-bool slider(const char* label, double& value, float min, float max, const char* format,
-            ImGuiSliderFlags flags = 0) {
-    float v = static_cast<float>(value);
-    if (!ImGui::SliderFloat(label, &v, min, max, format, flags)) return false;
-    value = v;
-    return true;
 }
 
 // Orbit traps, interior periods and grid lines (coloring.glsl): the settings that matter.
@@ -186,7 +173,7 @@ bool edit_look(ViewState& state) {
 }
 
 bool section_edit(ViewState& state) {
-    ImGui::SeparatorText("edit");
+    if (!ImGui::CollapsingHeader("look", ImGuiTreeNodeFlags_DefaultOpen)) return false;
     bool edited = false;
     ImGui::PushItemWidth(-90.0f);
     // The complex function view has its own fields (app/function_overlay.cpp).
@@ -229,7 +216,7 @@ bool section_edit(ViewState& state) {
 }
 
 void section_status(const OverlayInfo& info) {
-    ImGui::SeparatorText("status");
+    if (!ImGui::CollapsingHeader("status", ImGuiTreeNodeFlags_DefaultOpen)) return;
     text(info.cursor_valid ? "cursor " + vec4_string(info.cursor) : "cursor -");
     text(std::format("frame  {:.2f} ms   speed {:.3g}", info.frame_ms, info.move_speed));
     text(std::format("resolution {:.0f}%   samples {}", 100.0 * info.resolution, info.samples));
@@ -254,10 +241,11 @@ void section_keys() {
                    "path open: R: restart  ,/.: step 1 s (Shift: 1 frame)  Esc: leave\n"
                    "drag/wheel: 2D pan/zoom, 3D orbit/dolly   F11: fullscreen\n"
                    "right/middle/Shift+drag: pan (3D: the focus point moves with it)\n"
+                   "click/tap (2D): pick the point for 'Julia at tap'\n"
                    "L (held, 3D): carry the light in front of the eye\n"
                    "touch: drag as the mouse; two fingers pinch to zoom and pan\n"
-                   "Tab/Enter: overlay   Ctrl+S: save   Ctrl+R: reload   F12: screenshot\n"
-                   "drop a .json: open it   drop a PNG from F12/mjrender: its view");
+                   "` (backtick), Tab, Enter: this panel   Ctrl+S: save   Ctrl+R: reload\n"
+                   "F12: screenshot   drop a .json: open it   drop a PNG: its view");
 }
 
 void section_licenses() {
@@ -275,43 +263,6 @@ void section_licenses() {
     }
 }
 
-} // namespace
-
-void section_buttons(OverlayAction& action) {
-    if (ImGui::Button("copy link, download state")) action = OverlayAction::save;
-    ImGui::SameLine();
-    if (ImGui::Button("download PNG")) action = OverlayAction::screenshot;
-}
-
-bool draw_overlay(ViewState& state, const OverlayInfo& info, OverlayAction* action) {
-    const ImGuiViewport* viewport = ImGui::GetMainViewport();
-    const float width = std::min(k_width, viewport->WorkSize.x); // phones
-    // Below the view buttons (draw_view_buttons) where it would reach them.
-    const float top =
-        viewport->WorkSize.x - width < k_view_buttons_size.x ? k_view_buttons_size.y : 0.0f;
-    ImGui::SetNextWindowPos(
-        ImVec2(viewport->WorkPos.x + viewport->WorkSize.x - width, viewport->WorkPos.y + top));
-    ImGui::SetNextWindowSize(ImVec2(width, viewport->WorkSize.y - top));
-    ImGui::SetNextWindowBgAlpha(0.8f);
-    constexpr ImGuiWindowFlags flags = ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove |
-                                       ImGuiWindowFlags_NoSavedSettings |
-                                       ImGuiWindowFlags_NoFocusOnAppearing;
-    bool edited = false;
-    if (ImGui::Begin("overlay", nullptr, flags)) {
-        section_file(info);
-        if (action) section_buttons(*action);
-        edited = section_edit(state);
-        section_status(info);
-        section_keys();
-        section_state(state);
-        section_licenses();
-    }
-    ImGui::End();
-    return edited;
-}
-
-namespace {
-
 // A key press as the viewer's key handler sees it.
 SDL_KeyboardEvent key_event(SDL_Keycode key, SDL_Keymod mod = SDL_KMOD_NONE) {
     SDL_KeyboardEvent event{};
@@ -321,6 +272,369 @@ SDL_KeyboardEvent key_event(SDL_Keycode key, SDL_Keymod mod = SDL_KMOD_NONE) {
     event.down = true;
     return event;
 }
+
+// What the panel remembers between frames.
+struct Panel {
+    float side_width = k_side_width;
+    float drop_height = 0.0f;        // 0: k_drop_fraction of the window
+    std::optional<Frame> mandelbrot; // the view "Julia" left, for "Mandelbrot" to return to
+    std::string filter;              // of the fields tab
+    MeshExportOptions mesh;
+};
+
+Panel& panel() {
+    static Panel instance;
+    return instance;
+}
+
+std::string complex_string(const Decimal& re, const Decimal& im) {
+    const double x = re.to_double(), y = im.to_double();
+    return std::format("{:.6g} {} {:.6g}i", x, y < 0.0 ? '-' : '+', std::abs(y));
+}
+
+// 2D/3D, Mandelbrot/Julia (2D), the offsets out of the slice, rotations and views.
+bool section_view(ViewState& state, const OverlayInfo& info, OverlayRequests& requests) {
+    if (!ImGui::CollapsingHeader("view", ImGuiTreeNodeFlags_DefaultOpen)) return false;
+    bool edited = false;
+    for (const int dim : {2, 3}) {
+        if (dim == 3) ImGui::SameLine();
+        if (ImGui::RadioButton(dim == 2 ? "2D" : "3D", state.slice_dim == dim) &&
+            state.slice_dim != dim) {
+            set_slice(state, dim);
+            edited = true;
+        }
+    }
+    Frame& frame = state.frame;
+    if (state.slice_dim == 2 && state.formula == Formula::complex_pair) {
+        // Julia of the c at the view centre or the last click/tap, and back.
+        const Plane plane = classic_plane(frame);
+        ImGui::SameLine(0.0f, 20.0f);
+        ImGui::TextUnformatted(plane == Plane::mandelbrot ? "Mandelbrot (c plane)"
+                               : plane == Plane::julia    ? "Julia (z0 plane)"
+                                                          : "tilted plane");
+        const auto to_julia = [&](const Point4& point) {
+            if (plane == Plane::mandelbrot) panel().mandelbrot = frame;
+            show_julia(state, point);
+            edited = true;
+        };
+        if (ImGui::Button("Julia at centre")) to_julia(frame.origin);
+        ImGui::SameLine();
+        ImGui::BeginDisabled(!info.picked);
+        if (ImGui::Button("Julia at tap") && info.picked) to_julia(*info.picked);
+        ImGui::EndDisabled();
+        if (plane == Plane::julia) {
+            ImGui::SameLine();
+            if (ImGui::Button("Mandelbrot")) {
+                const Frame& back = panel().mandelbrot.value_or(Frame{});
+                // Back to where Julia was entered, if it was entered at this c.
+                if (panel().mandelbrot && classic_plane(back) == Plane::mandelbrot &&
+                    std::abs(difference(back.origin, frame.origin)[2]) < 1.0 &&
+                    to_vec4(frame.origin)[0] == 0.0)
+                    frame = back;
+                else
+                    show_mandelbrot(state, frame.origin);
+                edited = true;
+            }
+            colored(k_dim, "c = " + complex_string(frame.origin[2], frame.origin[3]));
+        }
+        colored(k_dim, info.picked
+                           ? "tap: c = " + complex_string((*info.picked)[2], (*info.picked)[3])
+                           : "tap: click or tap the view to pick a point");
+    }
+
+    // The position along the axes the slice leaves out (W/S in 2D, E/Q).
+    for (int axis = state.slice_dim; axis < 4; ++axis) {
+        double offset = axis_offset(frame, axis);
+        const double min = -2.5, max = 2.5;
+        const std::string label =
+            std::format("{} offset ({})", axis == 3 ? "4D" : "3D", axis == 3 ? "E/Q" : "W/S");
+        ImGui::PushItemWidth(-ImGui::CalcTextSize("4D offset (E/Q)").x - 8.0f);
+        if (ImGui::SliderScalar(label.c_str(), ImGuiDataType_Double, &offset, &min, &max, "%.5f")) {
+            set_axis_offset(frame, axis, offset);
+            edited = true;
+        }
+        ImGui::PopItemWidth();
+    }
+
+    // The keys 1-6 (Shift: back), F1-F4 and R; the rotations repeat while held.
+    constexpr const char* planes[] = {"xy", "xz", "xw", "yz", "yw", "zw"};
+    const float width = (ImGui::GetContentRegionAvail().x - 5.0f * 4.0f) / 6.0f;
+    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(4.0f, 4.0f));
+    ImGui::PushItemFlag(ImGuiItemFlags_ButtonRepeat, true);
+    for (int i = 0; i < 6; ++i) {
+        if (i % 3) ImGui::SameLine();
+        ImGui::PushID(i);
+        for (const bool back : {true, false}) {
+            if (!back) ImGui::SameLine();
+            const std::string label = std::format("{}{}", planes[i], back ? "-" : "+");
+            if (ImGui::Button(label.c_str(), ImVec2(width, 0.0f)))
+                requests.keys.push_back(
+                    key_event(SDLK_1 + i, back ? SDL_KMOD_LSHIFT : SDL_KMOD_NONE));
+            if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal))
+                ImGui::SetTooltip("key %d%s: rotate in plane %s", i + 1, back ? " with Shift" : "",
+                                  planes[i]);
+        }
+        ImGui::PopID();
+    }
+    ImGui::PopItemFlag();
+    constexpr const char* faces[] = {"+x", "+y", "+z", "+w"};
+    for (int axis = 0; axis < 4; ++axis) {
+        if (axis) ImGui::SameLine();
+        if (ImGui::Button(std::format("face {}", faces[axis]).c_str()))
+            requests.keys.push_back(key_event(SDLK_F1 + axis));
+        if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal))
+            ImGui::SetTooltip("F%d: look along world axis %s", axis + 1, faces[axis] + 1);
+    }
+    ImGui::SameLine();
+    if (ImGui::Button("reset")) requests.keys.push_back(key_event(SDLK_R));
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal))
+        ImGui::SetTooltip("R: back to the view in the state file");
+    ImGui::PopStyleVar();
+    return edited;
+}
+
+// Jan's divider, and section mode: the divider attached to the camera (3D).
+bool section_cut(ViewState& state) {
+    if (!ImGui::CollapsingHeader("cut", ImGuiTreeNodeFlags_DefaultOpen)) return false;
+    Divider& d = state.divider;
+    bool edited = false;
+    if (ImGui::Checkbox("section", &d.follow_camera)) {
+        // What reads well: a cut face lit as a plane.
+        if (d.follow_camera) {
+            d.enabled = true;
+            d.face = CutFace::flat;
+        }
+        edited = true;
+    }
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal))
+        ImGui::SetTooltip("a cut that moves with the camera: inside the set it shows a\n"
+                          "cross-section instead of one colour");
+    ImGui::SameLine();
+    edited |= ImGui::Checkbox("divider", &d.enabled);
+    ImGui::SameLine();
+    bool period = state.surface.color_mode == ColorMode::period;
+    if (ImGui::Checkbox("period colours", &period)) {
+        state.surface.color_mode = period ? ColorMode::period : ColorMode::palette;
+        edited = true;
+    }
+    if (!d.enabled) {
+        // Every ray hits where it starts, at the eye: a screen of one colour. The distance
+        // march hits within raymarch.step of the set too.
+        const Raymarch& r = state.raymarch;
+        const Orbit orbit = orbit_with_derivatives(camera_ray(state, 1, 1, 0, 0).origin,
+                                                   state.max_iterations, r.bailout * r.bailout);
+        const bool inside = orbit.escape < 0 || (r.march == MarchStep::distance &&
+                                                 orbit.distance() <= std::max(r.step, 1e-5));
+        if (state.formula == Formula::complex_pair && inside)
+            colored(k_yellow, "the eye is inside the set: turn on section");
+        return edited;
+    }
+    ImGui::PushItemWidth(-90.0f);
+    if (d.follow_camera) {
+        edited |= slider("depth", d.depth, 0.01f, 10.0f, "%.3f", ImGuiSliderFlags_Logarithmic);
+        if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal))
+            ImGui::SetTooltip("times the distance to the point looked at: 1 cuts through it");
+    } else {
+        edited |= ImGui::DragScalarN("point", ImGuiDataType_Double, d.point.data(), 4, 0.005f,
+                                     nullptr, nullptr, "%.3f");
+        edited |= ImGui::DragScalarN("normal", ImGuiDataType_Double, d.normal.data(), 4, 0.005f,
+                                     nullptr, nullptr, "%.3f");
+        if (ImGui::Button("at the point looked at, facing the view")) {
+            d.point = to_vec4(state.frame.origin);
+            d.normal = state.frame.axes[2];
+            d.keep_positive = true;
+            edited = true;
+        }
+        ImGui::SameLine();
+        if (ImGui::Button("flip")) {
+            d.keep_positive = !d.keep_positive;
+            edited = true;
+        }
+    }
+    edited |= combo("cut face", d.face, k_cut_face_names);
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal))
+        ImGui::SetTooltip("orbit: Jan's, the orbit's gradient (chaotic inside the set)\n"
+                          "flat: lit as the plane it is");
+    ImGui::PopItemWidth();
+    return edited;
+}
+
+// The 3D slice as a printable mesh, with mjmesh's defaults (app/mesh_export.hpp).
+void section_mesh(const OverlayInfo& info, OverlayRequests& requests) {
+    if (!ImGui::CollapsingHeader("export mesh")) return;
+    MeshExportOptions& o = panel().mesh;
+    ImGui::PushItemWidth(-110.0f);
+    ImGui::SliderInt("resolution", &o.mesh.resolution, 32, k_max_mesh_resolution, "%d^3",
+                     ImGuiSliderFlags_Logarithmic | ImGuiSliderFlags_AlwaysClamp);
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal))
+        ImGui::SetTooltip("voxels along the side of the box (half-size raymarch.bound_radius)");
+    float thicken = static_cast<float>(o.mesh.thicken.value);
+    if (ImGui::SliderFloat("thicken (vox)", &thicken, 0.0f, 4.0f, "%.2f")) {
+        o.mesh.thicken = {thicken, Length::Unit::voxels};
+    }
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal))
+        ImGui::SetTooltip("solid where the distance estimate is below this many voxels:\n"
+                          "filaments that would not survive printing get fatter");
+    ImGui::PopItemWidth();
+    ImGui::Checkbox("fill cavities", &o.mesh.fill_cavities);
+    ImGui::SameLine();
+    constexpr std::string_view formats[] = {"STL", "PLY (colours)"};
+    ImGui::SetNextItemWidth(130.0f);
+    combo("##format", o.format, formats);
+    ImGui::BeginDisabled(info.mesh_busy);
+    if (ImGui::Button(o.format == MeshFormat::stl ? "export STL" : "export PLY"))
+        requests.export_mesh = o;
+    ImGui::EndDisabled();
+    if (!info.mesh_status.empty())
+        colored(info.mesh_failed ? k_red : info.mesh_busy ? k_yellow : k_dim, info.mesh_status);
+}
+
+// Native: the keys' actions; web: a link with the state, and downloads.
+void section_buttons(OverlayAction& action) {
+#ifdef __EMSCRIPTEN__
+    if (ImGui::Button("copy link, download state")) action = OverlayAction::save;
+    ImGui::SameLine();
+    if (ImGui::Button("download PNG")) action = OverlayAction::screenshot;
+#else
+    if (ImGui::Button("save (Ctrl+S)")) action = OverlayAction::save;
+    ImGui::SameLine();
+    if (ImGui::Button("screenshot (F12)")) action = OverlayAction::screenshot;
+#endif
+}
+
+// The window point of a world point on a 2D view, if it lies in the slice.
+std::optional<ImVec2> screen_point(const Frame& frame, const Point4& point) {
+    const Vec4 d = difference(point, frame.origin);
+    const double u = dot(d, frame.axes[0]) / frame.scale, v = dot(d, frame.axes[1]) / frame.scale;
+    const double off = std::hypot(dot(d, frame.axes[2]), dot(d, frame.axes[3])) / frame.scale;
+    if (off > 1e-3 || std::abs(u) > 1e4 || std::abs(v) > 1e4) return std::nullopt;
+    const ImGuiViewport* viewport = ImGui::GetMainViewport();
+    const float h = viewport->Size.y;
+    return ImVec2(viewport->Pos.x + 0.5f * (static_cast<float>(u) * h + viewport->Size.x),
+                  viewport->Pos.y + 0.5f * (h - static_cast<float>(v) * h));
+}
+
+// A cross at the picked point, behind the panel.
+void draw_picked(const ViewState& state, const OverlayInfo& info) {
+    if (state.slice_dim != 2 || !info.picked) return;
+    const auto p = screen_point(state.frame, *info.picked);
+    if (!p) return;
+    ImDrawList* draw = ImGui::GetBackgroundDrawList();
+    for (const auto& [color, width] :
+         {std::pair{IM_COL32(0, 0, 0, 160), 3.0f}, std::pair{IM_COL32(255, 255, 255, 230), 1.5f}}) {
+        draw->AddLine(ImVec2(p->x - 9.0f, p->y), ImVec2(p->x - 3.0f, p->y), color, width);
+        draw->AddLine(ImVec2(p->x + 3.0f, p->y), ImVec2(p->x + 9.0f, p->y), color, width);
+        draw->AddLine(ImVec2(p->x, p->y - 9.0f), ImVec2(p->x, p->y - 3.0f), color, width);
+        draw->AddLine(ImVec2(p->x, p->y + 3.0f), ImVec2(p->x, p->y + 9.0f), color, width);
+    }
+}
+
+// Places the panel for this frame; returns whether it is the side strip.
+bool place_panel() {
+    const ImGuiViewport* viewport = ImGui::GetMainViewport();
+    const ImVec2 pos = viewport->WorkPos, size = viewport->WorkSize;
+    Panel& p = panel();
+    if (size.x >= k_side_min_window && size.x >= size.y) {
+        const float max_width = std::max(k_side_min_width, 0.7f * size.x);
+        const float width = std::clamp(p.side_width, k_side_min_width, max_width);
+        // Below the view buttons (draw_view_buttons) where it would reach them.
+        const float top = size.x - width < k_view_buttons_size.x ? k_view_buttons_size.y : 0.0f;
+        ImGui::SetNextWindowPos(ImVec2(pos.x + size.x - width, pos.y + top));
+        ImGui::SetNextWindowSize(ImVec2(width, size.y - top));
+        ImGui::SetNextWindowSizeConstraints(ImVec2(k_side_min_width, size.y - top),
+                                            ImVec2(max_width, size.y - top));
+        return true;
+    }
+    const float top = k_view_buttons_size.y, room = size.y - top;
+    const float min_height = std::min(k_drop_min_height, room);
+    const float height =
+        std::clamp(p.drop_height > 0.0f ? p.drop_height : k_drop_fraction * room, min_height, room);
+    ImGui::SetNextWindowPos(ImVec2(pos.x, pos.y + top));
+    ImGui::SetNextWindowSize(ImVec2(size.x, height));
+    ImGui::SetNextWindowSizeConstraints(ImVec2(size.x, min_height), ImVec2(size.x, room));
+    return false;
+}
+
+} // namespace
+
+bool draw_overlay(ViewState& state, const OverlayInfo& info, OverlayRequests& requests) {
+    draw_picked(state, info);
+    const bool side = place_panel();
+    ImGui::SetNextWindowBgAlpha(0.85f);
+    // Resizable at its free edge (the constraints fix the other size); no title, no moving.
+    constexpr ImGuiWindowFlags flags =
+        ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoCollapse |
+        ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoFocusOnAppearing |
+        ImGuiWindowFlags_NoScrollbar;
+    // Touch screens: larger targets.
+    if (!side) {
+        ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(8.0f, 6.0f));
+        ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(8.0f, 7.0f));
+    }
+    bool edited = false;
+    if (ImGui::Begin("overlay", nullptr, flags)) {
+        (side ? panel().side_width : panel().drop_height) =
+            side ? ImGui::GetWindowWidth() : ImGui::GetWindowHeight();
+        section_file(info);
+        section_buttons(requests.action);
+        if (ImGui::BeginTabBar("tabs", ImGuiTabBarFlags_FittingPolicyScroll)) {
+            if (ImGui::BeginTabItem("quick")) {
+                if (ImGui::BeginChild("quick")) {
+                    edited |= section_view(state, info, requests);
+                    edited |= section_edit(state);
+                    if (state.slice_dim == 3 && state.formula == Formula::complex_pair) {
+                        edited |= section_cut(state);
+                        section_mesh(info, requests);
+                    }
+                    section_status(info);
+                }
+                ImGui::EndChild();
+                ImGui::EndTabItem();
+            }
+            if (ImGui::BeginTabItem("fields")) {
+                ImGui::SetNextItemWidth(-FLT_MIN);
+                input_text("##filter", panel().filter);
+                if (panel().filter.empty() && !ImGui::IsItemActive()) {
+                    // A hint in the empty box.
+                    const ImVec2 at = ImGui::GetItemRectMin();
+                    ImGui::GetWindowDrawList()->AddText(
+                        ImVec2(at.x + ImGui::GetStyle().FramePadding.x,
+                               at.y + ImGui::GetStyle().FramePadding.y),
+                        ImGui::GetColorU32(ImGuiCol_TextDisabled), "filter, e.g. light, step");
+                }
+                if (ImGui::BeginChild("fields")) edited |= edit_all_fields(state, panel().filter);
+                ImGui::EndChild();
+                ImGui::EndTabItem();
+            }
+            // Problems logged while the console was not shown are counted on its tab.
+            const int problems = unseen_console_problems();
+            const std::string console =
+                problems ? std::format("console ({})###console", problems) : "console###console";
+            if (problems) ImGui::PushStyleColor(ImGuiCol_Text, k_yellow);
+            const bool console_open = ImGui::BeginTabItem(console.c_str());
+            if (problems) ImGui::PopStyleColor();
+            if (console_open) {
+                edited |= draw_console(state, requests, panel().mesh);
+                ImGui::EndTabItem();
+            }
+            if (ImGui::BeginTabItem("help")) {
+                if (ImGui::BeginChild("help")) {
+                    section_keys();
+                    section_state(state);
+                    section_licenses();
+                }
+                ImGui::EndChild();
+                ImGui::EndTabItem();
+            }
+            ImGui::EndTabBar();
+        }
+    }
+    ImGui::End();
+    if (!side) ImGui::PopStyleVar(2);
+    return edited;
+}
+
+namespace {
 
 constexpr ImVec2 k_pad_button(36.0f, 36.0f); // 8 in a row fit a 360-point phone
 

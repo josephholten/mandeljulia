@@ -14,8 +14,13 @@ namespace mj {
 namespace {
 
 // Pixels per draw: big enough to fill the GPU, small enough to stay far from driver
-// watchdogs at high iteration counts.
+// watchdogs at high iteration counts. The browser reads back RGBA into memory, four times
+// the pixels' size: fewer there.
+#ifdef __EMSCRIPTEN__
+constexpr long long k_pixels_per_draw = 1ll << 20;
+#else
 constexpr long long k_pixels_per_draw = 4ll << 20;
+#endif
 
 float to_float(double x) {
     return static_cast<float>(std::clamp(x, -double(std::numeric_limits<float>::max()),
@@ -58,6 +63,22 @@ Result<std::unique_ptr<VoxelField>> VoxelField::create(const ShaderFiles& files,
     if (auto ok = build(field->solid_, files, target, solid); !ok)
         return std::unexpected(ok.error());
     glGenVertexArrays(1, &field->vao_);
+    // GLES and WebGL 2 render to R32F only with EXT_color_buffer_float.
+    GLuint texture = 0, framebuffer = 0;
+    GLint previous = 0;
+    glGetIntegerv(GL_FRAMEBUFFER_BINDING, &previous);
+    glGenTextures(1, &texture);
+    glBindTexture(GL_TEXTURE_2D, texture);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_R32F, 1, 1, 0, GL_RED, GL_FLOAT, nullptr);
+    glGenFramebuffers(1, &framebuffer);
+    glBindFramebuffer(GL_FRAMEBUFFER, framebuffer);
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, texture, 0);
+    field->float_targets_ = glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE;
+    glBindFramebuffer(GL_FRAMEBUFFER, static_cast<GLuint>(previous));
+    glDeleteFramebuffers(1, &framebuffer);
+    glDeleteTextures(1, &texture);
+    while (glGetError() != GL_NO_ERROR) {
+    }
     return field;
 }
 
@@ -183,22 +204,40 @@ Result<void> VoxelField::run(const Program& program, const FieldGrid& grid, bool
     const std::size_t stride = static_cast<std::size_t>(width) * pixel_size;
 
     // Tile t of a batch holds slab first + t at pixel (tx * nx, ty * ny), rows bottom to top.
-    auto read_back = [&](int batch) -> Result<void> {
-        glBindBuffer(GL_PIXEL_PACK_BUFFER, pack[batch % 2]);
-        const auto* data = static_cast<const std::uint8_t*>(
-            glMapBufferRange(GL_PIXEL_PACK_BUFFER, 0, static_cast<GLsizeiptr>(pixels * pixel_size),
-                             GL_MAP_READ_BIT));
-        if (!data) return std::unexpected(Error{"cannot map the read-back buffer"});
+    auto deliver_tiles = [&](int batch, const std::uint8_t* data) {
         for (int t = 0; t < tiles && batch * tiles + t < nz; ++t) {
             const int tx = t % tiles_x, ty = t / tiles_x;
             deliver(batch * tiles + t,
                     data + static_cast<std::size_t>(ty * ny) * stride + tx * nx * pixel_size,
                     stride);
         }
+    };
+#ifdef __EMSCRIPTEN__
+    // WebGL 2 cannot map buffers for reading, and only RGBA is sure to be readable: RGBA into
+    // memory, synchronously, then the red channel.
+    std::vector<std::uint8_t> rgba(4 * pixels * pixel_size), red(pixels * pixel_size);
+    auto read_back = [&](int batch) -> Result<void> {
+        glReadPixels(0, 0, width, height, GL_RGBA, bytes ? GL_UNSIGNED_BYTE : GL_FLOAT,
+                     rgba.data());
+        if (auto ok = gl_check("reading back the voxel field"); !ok) return ok;
+        for (std::size_t i = 0; i < pixels; ++i)
+            std::memcpy(&red[i * pixel_size], &rgba[4 * i * pixel_size], pixel_size);
+        deliver_tiles(batch, red.data());
+        return {};
+    };
+#else
+    auto read_back = [&](int batch) -> Result<void> {
+        glBindBuffer(GL_PIXEL_PACK_BUFFER, pack[batch % 2]);
+        const auto* data = static_cast<const std::uint8_t*>(
+            glMapBufferRange(GL_PIXEL_PACK_BUFFER, 0, static_cast<GLsizeiptr>(pixels * pixel_size),
+                             GL_MAP_READ_BIT));
+        if (!data) return std::unexpected(Error{"cannot map the read-back buffer"});
+        deliver_tiles(batch, data);
         glUnmapBuffer(GL_PIXEL_PACK_BUFFER);
         glBindBuffer(GL_PIXEL_PACK_BUFFER, 0);
         return gl_check("reading back the voxel field");
     };
+#endif
 
     for (int batch = 0; batch < batches; ++batch) {
         if (needed) {
@@ -223,6 +262,10 @@ Result<void> VoxelField::run(const Program& program, const FieldGrid& grid, bool
         }
         glUniform1i(first_slab, batch * tiles);
         glDrawArrays(GL_TRIANGLES, 0, 3);
+#ifdef __EMSCRIPTEN__
+        if (auto ok = read_back(batch); !ok) return ok;
+        continue;
+#endif
         glBindBuffer(GL_PIXEL_PACK_BUFFER, pack[batch % 2]);
         glReadPixels(0, 0, width, height, GL_RED, bytes ? GL_UNSIGNED_BYTE : GL_FLOAT, nullptr);
         glBindBuffer(GL_PIXEL_PACK_BUFFER, 0);
@@ -231,7 +274,11 @@ Result<void> VoxelField::run(const Program& program, const FieldGrid& grid, bool
         if (batch > 0)
             if (auto ok = read_back(batch - 1); !ok) return ok;
     }
+#ifdef __EMSCRIPTEN__
+    return {};
+#else
     return read_back(batches - 1);
+#endif
 }
 
 } // namespace mj
