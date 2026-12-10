@@ -44,6 +44,8 @@ target_link_libraries(mj_core PRIVATE mj_warnings yyjson::yyjson mj_stb)
 if(TARGET mj_mpfr)
     target_link_libraries(mj_core PRIVATE mj_mpfr)
     target_compile_definitions(mj_core PRIVATE MJ_HAVE_MPFR)
+elseif(TARGET mj_mpfr_web)
+    target_compile_definitions(mj_core PRIVATE MJ_MPFR_WORKER) # MPFR in mj_reference, below
 endif()
 
 # --- gpu: GL 4.6 core / GLES 3.0, shader assembly and programs -----------------------------------
@@ -136,6 +138,30 @@ if(MJ_BUILD_APP)
             "SHELL:--preload-file ${PROJECT_SOURCE_DIR}/states@/states"
             "SHELL:--preload-file ${PROJECT_SOURCE_DIR}/paths@/paths"
             "SHELL:--preload-file ${PROJECT_SOURCE_DIR}/docs/tour@/docs/tour")
+
+        # mj_reference.js and .wasm: MPFR reference orbits in a Web Worker, which the page
+        # fetches only for views deeper than double-double reaches (app/reference_worker.cpp).
+        if(TARGET mj_mpfr_web)
+            add_executable(mj_reference
+                src/app/reference_worker.cpp
+                src/core/decimal.cpp
+                src/core/perturbation.cpp
+                src/core/so4.cpp
+            )
+            target_include_directories(mj_reference PRIVATE src)
+            target_compile_definitions(mj_reference PRIVATE MJ_HAVE_MPFR)
+            target_link_libraries(mj_reference PRIVATE mj_mpfr_web mj_warnings)
+            set(worker_loop ${PROJECT_SOURCE_DIR}/web/reference_worker.js)
+            set_property(TARGET mj_reference APPEND PROPERTY LINK_DEPENDS ${worker_loop})
+            # MPFR and GMP keep temporaries on the stack (alloca); Emscripten's default 64 kB
+            # is too little for some of MPFR's own tests.
+            target_link_options(mj_reference PRIVATE
+                -sENVIRONMENT=worker -sALLOW_MEMORY_GROWTH=1 -sSTACK_SIZE=1MB
+                -sEXPORTED_FUNCTIONS=_mj_reference_compute,_mj_reference_orbit
+                -sEXPORTED_RUNTIME_METHODS=ccall,HEAPF64
+                "SHELL:--pre-js ${worker_loop}")
+            add_dependencies(mj mj_reference)
+        endif()
     endif()
 
     # mj is self-contained (shaders and licences built in); the package adds example states.

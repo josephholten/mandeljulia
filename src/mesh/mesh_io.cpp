@@ -63,7 +63,9 @@ Result<std::string> read_file(const std::filesystem::path& path) {
 }
 
 // Runs body(begin, end, thread) over [0, n) in contiguous chunks, one per hardware thread.
+// One thread runs here: the web build (no pthreads) cannot start any.
 template <class Body> void parallel_chunks(std::size_t n, unsigned threads, Body body) {
+    if (threads == 1) return body(0, n, 0u);
     std::vector<std::thread> pool;
     for (unsigned t = 0; t < threads; ++t)
         pool.emplace_back(body, n * t / threads, n * (t + 1) / threads, t);

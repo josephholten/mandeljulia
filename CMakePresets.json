@@ -78,12 +78,12 @@
     {
       "name": "web",
       "displayName": "Web (Emscripten, WebGL2), Release",
-      "description": "Run through emcmake, which supplies the toolchain: emcmake cmake --preset web. Only the viewer.",
+      "description": "Run through emcmake, which supplies the toolchain: emcmake cmake --preset web. Only the viewer, and GMP/MPFR built from source for its reference worker (needs make, m4 and a native C compiler).",
       "inherits": "release",
       "cacheVariables": {
         "MJ_BUILD_TOOLS": "OFF",
         "MJ_BUILD_TESTS": "OFF",
-        "MJ_MPFR": "OFF",
+        "MJ_MPFR": "ON",
         "MJ_SOURCE_SHADERS": "OFF"
       }
     }

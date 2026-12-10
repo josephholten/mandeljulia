@@ -27,3 +27,10 @@ can be rebuilt and relinked against a modified GMP.
 
 The Windows build takes GMP from vcpkg, at the baseline pinned in mj's vcpkg.json; that
 version's source code can be downloaded from https://gmplib.org/.
+
+The web build links GMP 6.3.0 statically into mj_reference.wasm, a module of its own that the
+page loads into a Web Worker for deep zoom; mj.wasm, the viewer itself, does not contain it.
+cmake/WebMpfr.cmake in mj's source downloads that version's unmodified source (pinned by its
+SHA-256) and compiles it with Emscripten. To use a modified GMP, set MJ_WEB_MPFR_PREFIX
+to a directory holding it and rebuild mj_reference.wasm, or replace that file in a copy of
+the site: the viewer talks to it only through messages.
