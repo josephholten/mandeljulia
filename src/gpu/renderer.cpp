@@ -1,5 +1,7 @@
 #include "gpu/renderer.hpp"
 
+#include "gpu/function_renderer.hpp"
+
 #include <algorithm>
 #include <chrono>
 #include <cmath>
@@ -166,6 +168,7 @@ Renderer::Renderer(ShaderFiles shader_files, GlslTarget target, RenderOutput out
     for (int i = 0; i < k_program_count; ++i) wanted_[i] = k_programs[i].define == nullptr;
     enable_parallel_shader_compile();
     glGenVertexArrays(1, &empty_vao_); // core profile: drawing needs a bound VAO
+    function_ = std::make_unique<FunctionRenderer>(shader_source_, target_, output_, shader_files_);
     reload_shaders();
 }
 
@@ -213,6 +216,7 @@ void Renderer::reload_shaders() {
     assemble_error_.clear();
     for (int i = 0; i < k_program_count; ++i)
         if (wanted_[i]) build_program(i);
+    function_->reload();
 }
 
 void Renderer::build_program(int index) {
@@ -240,6 +244,7 @@ void Renderer::request(int index) {
 }
 
 void Renderer::prepare(const ViewState& state) {
+    if (state.formula == Formula::surface) return function_->prepare(state);
     if (state.slice_dim == 3) request(raymarch_program(state));
 }
 
@@ -250,6 +255,7 @@ void Renderer::poll() {
         for (int u = 0; u < uniform_count; ++u)
             locations_[i][u] = glGetUniformLocation(programs_[i].id(), k_uniform_names[u]);
     }
+    if (function_->poll()) ++build_generation_;
 }
 
 std::string Renderer::wait_for_shaders() {
@@ -261,14 +267,14 @@ std::string Renderer::wait_for_shaders() {
 }
 
 bool Renderer::building() const {
-    return std::ranges::any_of(programs_, &Program::building);
+    return std::ranges::any_of(programs_, &Program::building) || function_->building();
 }
 
 double Renderer::last_build_seconds() const {
     double seconds = 0.0;
     for (const Program& program : programs_)
         seconds = std::max(seconds, program.last_build_seconds());
-    return seconds;
+    return std::max(seconds, function_->last_build_seconds());
 }
 
 std::string Renderer::error() const {
@@ -276,6 +282,8 @@ std::string Renderer::error() const {
     std::string errors;
     for (const Program& program : programs_)
         if (!program.error().empty()) errors += (errors.empty() ? "" : "\n") + program.error();
+    if (std::string function = function_->error(); !function.empty())
+        errors += (errors.empty() ? "" : "\n") + function;
     return errors;
 }
 
@@ -298,6 +306,11 @@ void Renderer::draw(const ViewState& state, int width, int height, DrawOptions o
     if (options.clear) {
         glClearColor(0.0f, 0.0f, 0.0f, 1.0f);
         glClear(GL_COLOR_BUFFER_BIT);
+    }
+    if (state.formula == Formula::surface) {
+        last_mode_ = DrawMode::float32;
+        function_->draw(state, width, height, options);
+        return;
     }
     const bool deep = use_perturbation(state);
     const bool with_reference = deep && reference_ && orbit_uploaded_ &&

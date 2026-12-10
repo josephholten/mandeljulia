@@ -4,6 +4,7 @@
 // on top of a full state (apply_json only touches the keys it contains).
 
 #include "core/decimal.hpp"
+#include "core/function_view.hpp"
 #include "core/so4.hpp"
 
 #include <expected>
@@ -24,6 +25,7 @@ inline constexpr int k_state_schema = 1;
 
 enum class Formula {
     complex_pair, // z <- z^2 + c on (z0, c) in C^2 = R^4: (x, y, z, w) = (Re z0, Im z0, Re c, Im c)
+    surface,      // a complex function u -> (z(u), w(u)) in C^2, see core/function_view.hpp
 };
 
 // An affine frame in R^4. The slice is spanned by the first `slice_dim` axes through `origin`.
@@ -325,6 +327,7 @@ enum class Precision {
 
 struct ViewState {
     Formula formula = Formula::complex_pair;
+    ComplexFunction function; // formula surface
     int slice_dim = 2;
     Precision precision = Precision::automatic;
     Frame frame;

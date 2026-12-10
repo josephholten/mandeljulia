@@ -31,6 +31,7 @@ endif()
 # --- core: pure C++, no GL, no SDL --------------------------------------------------------------
 add_library(mj_core STATIC
     src/core/decimal.cpp
+    src/core/expression.cpp
     src/core/formulas.cpp
     src/core/image.cpp
     src/core/path.cpp
@@ -59,6 +60,7 @@ endif()
 
 add_library(mj_gpu STATIC
     src/gpu/accumulator.cpp
+    src/gpu/function_renderer.cpp
     src/gpu/offscreen.cpp
     src/gpu/program.cpp
     src/gpu/renderer.cpp
@@ -107,6 +109,7 @@ if(MJ_BUILD_APP)
     add_executable(mj
         src/app/controls.cpp
         src/app/file_watch.cpp
+        src/app/function_overlay.cpp
         src/app/main.cpp
         src/app/overlay.cpp
         src/app/reference_job.cpp

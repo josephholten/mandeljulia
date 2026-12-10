@@ -1,15 +1,18 @@
 #include "gpu/offscreen.hpp"
 
+#include "gpu/function_renderer.hpp"
+
 #include <algorithm>
 #include <format>
 
 namespace mj {
 namespace {
 
-// A framebuffer with one colour texture, bound while alive.
+// A framebuffer with one colour texture, and a depth buffer if asked for, bound while alive.
 class Target {
 public:
-    Target(int width, int height, GLenum internal_format, GLenum format, GLenum type) {
+    Target(int width, int height, GLenum internal_format, GLenum format, GLenum type,
+           bool with_depth = false) {
         glGenTextures(1, &texture_);
         glBindTexture(GL_TEXTURE_2D, texture_);
         glTexImage2D(GL_TEXTURE_2D, 0, static_cast<GLint>(internal_format), width, height, 0,
@@ -17,6 +20,12 @@ public:
         glGenFramebuffers(1, &framebuffer_);
         glBindFramebuffer(GL_FRAMEBUFFER, framebuffer_);
         glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, texture_, 0);
+        if (with_depth) {
+            glGenRenderbuffers(1, &depth_);
+            glBindRenderbuffer(GL_RENDERBUFFER, depth_);
+            glRenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH_COMPONENT24, width, height);
+            glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, depth_);
+        }
         complete_ = glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE;
     }
     Target(const Target&) = delete;
@@ -25,11 +34,12 @@ public:
         glBindFramebuffer(GL_FRAMEBUFFER, 0);
         glDeleteFramebuffers(1, &framebuffer_);
         glDeleteTextures(1, &texture_);
+        if (depth_) glDeleteRenderbuffers(1, &depth_);
     }
     bool complete() const { return complete_; }
 
 private:
-    GLuint texture_ = 0, framebuffer_ = 0;
+    GLuint texture_ = 0, framebuffer_ = 0, depth_ = 0;
     bool complete_ = false;
 };
 
@@ -77,7 +87,7 @@ Result<Image> render_image(Renderer& renderer, const ViewState& state, int width
                            int supersample) {
     const int w = width * supersample, h = height * supersample;
     if (auto ok = check_size(w, h); !ok) return std::unexpected(ok.error());
-    Target target(w, h, GL_RGBA8, GL_RGBA, GL_UNSIGNED_BYTE);
+    Target target(w, h, GL_RGBA8, GL_RGBA, GL_UNSIGNED_BYTE, needs_depth(state));
     if (!target.complete()) return std::unexpected(Error{"offscreen framebuffer incomplete"});
     if (auto ok = draw(renderer, state, w, h); !ok) return std::unexpected(ok.error());
 
@@ -91,7 +101,7 @@ Result<Image> render_image(Renderer& renderer, const ViewState& state, int width
 Result<std::vector<double>> time_frames(Renderer& renderer, const ViewState& state, int width,
                                         int height, int frames, int warmup) {
     if (auto ok = check_size(width, height); !ok) return std::unexpected(ok.error());
-    Target target(width, height, GL_RGBA8, GL_RGBA, GL_UNSIGNED_BYTE);
+    Target target(width, height, GL_RGBA8, GL_RGBA, GL_UNSIGNED_BYTE, needs_depth(state));
     if (!target.complete()) return std::unexpected(Error{"offscreen framebuffer incomplete"});
     prepare_reference(renderer, state);
     for (int i = 0; i < warmup; ++i)
@@ -123,7 +133,7 @@ Result<std::vector<double>> time_frames(Renderer& renderer, const ViewState& sta
 Result<std::vector<float>> render_values(Renderer& renderer, const ViewState& state, int width,
                                          int height) {
     if (auto ok = check_size(width, height); !ok) return std::unexpected(ok.error());
-    Target target(width, height, GL_RGBA32F, GL_RGBA, GL_FLOAT);
+    Target target(width, height, GL_RGBA32F, GL_RGBA, GL_FLOAT, needs_depth(state));
     if (!target.complete()) return std::unexpected(Error{"RGBA32F framebuffer incomplete"});
     if (auto ok = draw(renderer, state, width, height); !ok) return std::unexpected(ok.error());
 

@@ -128,6 +128,14 @@ constexpr auto programs() {
 // core/perturbation.hpp), and 3 with the second or one of its variants.
 inline constexpr auto k_programs = detail::programs();
 
+// The complex function view's programs (gpu/function_renderer.*): the 2D phase portrait and
+// the 3D mesh. Both stages are built with the defines MJ_Z(u) and MJ_W(u), the user's
+// expressions translated to GLSL (core/expression.hpp).
+inline constexpr ProgramSpec k_function_programs[] = {
+    {"function2d", "fullscreen.vert", "function2d.frag"},
+    {"function3d", "function3d.vert", "function3d.frag"},
+};
+
 // Programs of the command-line tools, which build their own; validated like k_programs.
 inline constexpr ProgramSpec k_tool_programs[] = {
     {"voxel_field", "fullscreen.vert", "voxel_field.frag"}, // mjmesh

@@ -1,5 +1,6 @@
 #include "app/overlay.hpp"
 
+#include "app/function_overlay.hpp"
 #include "core/embedded.hpp"
 #include "core/state_fields.hpp"
 
@@ -182,6 +183,13 @@ bool section_edit(ViewState& state) {
     ImGui::SeparatorText("edit");
     bool edited = false;
     ImGui::PushItemWidth(-90.0f);
+    // The complex function view has its own fields (app/function_overlay.cpp).
+    edited |= combo("formula", state.formula, k_formula_names);
+    if (state.formula == Formula::surface) {
+        edited |= edit_function(state);
+        ImGui::PopItemWidth();
+        return edited;
+    }
     edited |= ImGui::SliderInt("iterations", &state.max_iterations, 16, 100000, "%d",
                                ImGuiSliderFlags_Logarithmic);
     float bailout = static_cast<float>(state.bailout);

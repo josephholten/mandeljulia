@@ -193,7 +193,7 @@ bool append_orbit_mpfr(const Decimal& z_re, const Decimal& z_im, const Point4& p
 } // namespace
 
 bool use_perturbation(const ViewState& state) {
-    if (state.slice_dim != 2) return false;
+    if (state.slice_dim != 2 || state.formula != Formula::complex_pair) return false;
     switch (state.precision) {
     case Precision::float32:
         return false;

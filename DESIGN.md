@@ -392,14 +392,26 @@ the GPU timeout counts AO as half a ray, soft shadows one, a bounce two.
 
 On the web (ANGLE → HLSL → D3D on Windows), loop-heavy shaders compile especially slowly. Points 1–4 matter even more there.
 
-## Formulas: no expression parser
+## Formulas: no expression parser for the fractals
 
-Jan's expression compiler only serves his complex-function-graph mode, which is unrelated to the fractals. A parser for user formulas isn't worth it:
+A parser for the fractal's iteration isn't worth it (the complex function view below has one, for a different job):
 
 - **Built-in formulas are GLSL files with a fixed interface:** `formula_<name>.glsl` defines the iteration step and its Jacobian, and is selected by a define. A new formula means a new file, hot-reloaded like any shader. GLSL *is* the expression language, and you write it anyway.
 - **DE, normals and perturbation need more than the expression.** They need the derivative, which a GLSL file provides by hand or via a small dual-number helper. Perturbation needs a formula-specific delta recurrence, and the CPU oracle needs a C++ twin. A parser would provide none of these.
 - **The cost:** a custom formula has no CPU oracle, so it is covered only by image tests. Built-in formulas get a hand-written C++ reference.
 - **Revisit** only if the web version should accept user formulas, since web users can't drop in files.
+
+## Complex functions (`formula: surface`)
+
+Jan's MandelJulia has a complex-function-graph mode: the graph {(z, f(z))} ⊂ ℂ², thickened to a shell (`GEOMETRY_THICKNESS`), cut by the 3D slice hyperplane and raymarched like the fractal. mj draws the same object differently.
+
+- **Projection, not slice.** A surface in ℝ⁴ meets a hyperplane in a curve, so a slice only shows something because of the thickening, and what it shows is a ribbon whose width is an arbitrary parameter. mj projects the whole surface along `frame.axes[3]` instead and draws it as a lit triangle mesh with the 3D view's perspective camera (eye = origin − (scale / tan(fov/2)) · axes[2]). The dropped coordinate s = ⟨p − origin, axes[3]⟩ is kept: it can colour the surface, and `band: only` keeps |s − band_center| ≤ band_width/2, which is Jan's slice of the thickened graph; `highlight` dims the rest instead of dropping it. Rotating in the planes that involve axis 3 turns the surface in 4D, as for the fractal.
+- **Parametric.** The surface is u ↦ (z(u), w(u)) for u in `function.domain`. The graph is z = u; parametrising by something else draws inverse functions and Riemann surfaces without branch cuts: (u², u) is the square root, (exp u, u) the logarithm.
+- **Target coordinates.** The world point is (Re z, Im z, t₁, t₂) with (t₁, t₂) = (Re w, Im w), (|w|, arg w) or (log |w|, arg w). Cartesian is the honest ℂ² picture; log_polar with arg dropped is the analytic landscape. `clip` clamps the moduli (or both cartesian coordinates), never the angle.
+- **The mesh** is generated from `gl_VertexID` with no vertex buffers: cell (i, j) is two triangles, and every vertex evaluates all three corners of its triangle and the edge midpoints, so the three vertices agree on dropping it. A triangle is dropped at non-finite corners (poles) and where an edge's midpoint is not near the middle of the projected edge (a jump: a branch cut, or a pole between the corners). The test runs on what is drawn: the projected coordinates, plus s only if the colour or the band uses it, so the cut of arg w is invisible in the landscape. Edges with a clipped end are not tested, since clipping is a kink, not a jump. Draws are split into submissions of 2¹⁸ cells to stay far below GPU timeouts.
+- **Depth and the running mean.** The surface is the only thing in mj that needs a depth buffer, and only in 3D: the viewer's accumulator and the offscreen targets add a depth renderbuffer only then (`needs_depth`). The mesh is drawn twice: depth only, then the background at the far plane with `GL_LEQUAL`, then colour with `GL_EQUAL` (`invariant gl_Position`). Each pixel gets exactly one colour per frame, so blending into the running mean stays exact, and jitter and adaptive resolution work unchanged. A render test compares the viewer's accumulated mean with the offscreen render.
+- **2D** is a per-pixel enhanced phase portrait (Wegert) of w over the u-plane u = (⟨origin, axes₀⟩, ⟨origin, axes₁⟩) + scale · screen, so pan and zoom need nothing new. The fragment also outputs (Re w, Im w, Re u, Im u) for `RenderOutput::values`, which the render tests compare with the CPU evaluation.
+- **Parser** (`core/expression`, no dependencies). Recursive descent over u, x, y, i, pi, e, + − * / ^ (right-associative, binding tighter than unary minus: −u^2 = −(u²)), implicit products and exp, log, sqrt, sin, cos, tan, sinh, cosh, tanh, conj, abs, arg, re, im, gamma (Lanczos with reflection). Names run together are split greedily into known names (`usin(u)` is u · sin(u)). The tree evaluates on the CPU with `std::complex<double>` and emits GLSL calls into `complex.glsl` (`c_mul`, `c_gamma`, …); constants fold, and integer powers become repeated squaring. The two expressions reach the shaders as function-like defines `MJ_Z(u)` and `MJ_W(u)`, so a new expression is an ordinary asynchronous rebuild that keeps the last good program. Errors carry a column and appear in the overlay and on stderr with a caret; the last good expression keeps drawing. The fractal path has no new code: `formula: surface` is checked once in `Renderer::draw` and `prepare`.
 
 ## Headless rendering
 

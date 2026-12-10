@@ -7,9 +7,11 @@
 // After an intended visual change, regenerate the goldens and look at them before committing:
 //   MJ_UPDATE_GOLDENS=1 ctest --preset dev -R render
 
+#include "core/expression.hpp"
 #include "core/formulas.hpp"
 #include "core/image.hpp"
 #include "core/perturbation.hpp"
+#include "gpu/accumulator.hpp"
 #include "gpu/headless.hpp"
 #include "gpu/offscreen.hpp"
 
@@ -67,6 +69,16 @@ bool modelled_by_cpu(const ViewState& state) {
            !state.lighting.soft_shadows;
 }
 
+// glReadPixels returns rows bottom to top.
+void flip_rows(Image& image) {
+    const size_t row = 4 * static_cast<size_t>(image.width);
+    for (int y = 0; y < image.height / 2; ++y)
+        std::swap_ranges(image.rgba.begin() + static_cast<std::ptrdiff_t>(y * row),
+                         image.rgba.begin() + static_cast<std::ptrdiff_t>((y + 1) * row),
+                         image.rgba.begin() +
+                             static_cast<std::ptrdiff_t>((image.height - 1 - y) * row));
+}
+
 bool updating_goldens() {
     const char* value = std::getenv("MJ_UPDATE_GOLDENS");
     return value && *value && std::string_view(value) != "0";
@@ -80,7 +92,7 @@ TEST_CASE("shader escape values agree with the CPU oracle") {
     for (const auto& scene : scenes()) {
         CAPTURE(scene.filename());
         ViewState state = load(scene);
-        if (state.slice_dim != 2) continue;
+        if (state.slice_dim != 2 || state.formula != Formula::complex_pair) continue;
         // Zoomed views test fp32 precision, not the formula: the GPU's sample points are off
         // by ~1e-7 absolute, which chaotic orbits near the boundary amplify into different
         // escapes (the deep-zoom problem). The golden images cover those views.
@@ -213,7 +225,7 @@ TEST_CASE("raymarch values agree with the CPU oracle") {
     for (const auto& scene : scenes()) {
         CAPTURE(scene.filename());
         const ViewState state = load(scene);
-        if (state.slice_dim != 3) continue;
+        if (state.slice_dim != 3 || state.formula != Formula::complex_pair) continue;
         if (!modelled_by_cpu(state)) {
             MESSAGE(scene.filename().string() << ": not modelled by the CPU oracle, skipped");
             continue;
@@ -264,6 +276,125 @@ TEST_CASE("raymarch values agree with the CPU oracle") {
         CHECK(diffuse_off / double(hits) < 0.05);
         CHECK(visibility_off / double(hits) < 0.05);
     }
+}
+
+// The phase portrait's w(u) per pixel (fp32, shaders/complex.glsl) against the CPU's
+// evaluation of the same expression (double, core/expression) at the same u: every function
+// of the library, and the 2D scenes of the complex function view.
+TEST_CASE("complex function values agree with the CPU") {
+    Renderer renderer(shaders(), context().target(), RenderOutput::values);
+    constexpr int w = 64, h = 40;
+    std::vector<ViewState> states;
+    for (const char* expression :
+         {"exp(u)", "log(u)", "sqrt(u)", "sin(u)", "cos(u)", "tan(u)", "sinh(u)", "cosh(u)",
+          "tanh(u)", "conj(u)", "abs(u)", "arg(u)", "re(u) + im(u) i", "gamma(u)", "u^2.5 - u^-3",
+          "u^(1+i)", "1/(u^2+1)", "2xy + 3i - pi e"}) {
+        ViewState state;
+        state.formula = Formula::surface;
+        state.function.w = expression;
+        state.frame.origin = {0.0, 0.0, 0.0, 0.0};
+        state.frame.axes = identity4(); // u = (x, y) of the pixel's point
+        state.frame.scale = 2.2;
+        states.push_back(state);
+    }
+    for (const auto& scene : scenes()) {
+        const ViewState state = load(scene);
+        if (state.formula == Formula::surface && state.slice_dim == 2) states.push_back(state);
+    }
+    for (const ViewState& state : states) {
+        CAPTURE(state.function.w);
+        auto values = render_values(renderer, state, w, h);
+        REQUIRE_MESSAGE(values, (values ? "" : values.error().message));
+        auto expression = Expression::parse(state.function.w);
+        REQUIRE(expression);
+        const Vec4 origin = to_vec4(state.frame.origin);
+        const double center_x = dot(origin, state.frame.axes[0]);
+        const double center_y = dot(origin, state.frame.axes[1]);
+        std::vector<double> errors;
+        int u_off = 0;
+        for (int y = 0; y < h; ++y)
+            for (int x = 0; x < w; ++x) {
+                const float* gpu = &(*values)[4 * (static_cast<size_t>(y) * w + x)];
+                const std::complex<double> u(gpu[2], gpu[3]);
+                // u is where the frame puts the pixel's centre (core/function_view.hpp).
+                const double su = (2.0 * (x + 0.5) - w) / h, sv = (h - 2.0 * (y + 0.5)) / h;
+                u_off += std::abs(u - std::complex<double>(center_x + state.frame.scale * su,
+                                                           center_y + state.frame.scale * sv)) >
+                         1e-5 * state.frame.scale;
+                const std::complex<double> cpu = expression->evaluate(u);
+                if (!std::isfinite(std::abs(cpu))) continue;
+                errors.push_back(std::abs(std::complex<double>(gpu[0], gpu[1]) - cpu) /
+                                 std::max(1.0, std::abs(cpu)));
+            }
+        REQUIRE(errors.size() > w * h / 2);
+        std::ranges::sort(errors);
+        const double median = errors[errors.size() / 2];
+        const double p99 = errors[errors.size() * 99 / 100];
+        MESSAGE(state.function.w << ": relative error median " << median << " p99 " << p99
+                                 << " max " << errors.back());
+        CHECK(u_off == 0);
+        CHECK(median < 1e-5);
+        CHECK(p99 < 1e-4); // a pixel on a branch cut may land on its other side in fp32
+    }
+}
+
+// The viewer draws the surface mesh into its running mean (gpu/accumulator) with a depth
+// buffer of its own, depth first and then one colour per pixel; drawing every layer would
+// blend hidden ones into the mean. The complete mean must look like the supersampled
+// offscreen render, also after a change of resolution (adaptive resolution).
+TEST_CASE("the viewer's accumulated surface matches the offscreen render") {
+    Renderer renderer(shaders(), context().target());
+    const ViewState state = load(k_scenes / "function_gamma_3d.json");
+    constexpr int w = 128, h = 80;
+    auto reference = render_image(renderer, state, w, h, 4);
+    REQUIRE_MESSAGE(reference, (reference ? "" : reference.error().message));
+
+    GLuint texture = 0, framebuffer = 0;
+    glGenTextures(1, &texture);
+    glBindTexture(GL_TEXTURE_2D, texture);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+    glGenFramebuffers(1, &framebuffer);
+    glBindFramebuffer(GL_FRAMEBUFFER, framebuffer);
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, texture, 0);
+    REQUIRE(glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE);
+    Image image{w, h, std::vector<std::uint8_t>(4 * static_cast<size_t>(w) * h)};
+    {
+        Accumulator accumulator;
+        renderer.prepare(state);
+        REQUIRE(renderer.wait_for_shaders().empty());
+        accumulator.draw(renderer, state, w, h, 0.5);
+        for (int i = 0; i <= Accumulator::k_max_samples; ++i)
+            accumulator.draw(renderer, state, w, h);
+        CHECK(accumulator.samples() == Accumulator::k_max_samples);
+        glBindFramebuffer(GL_FRAMEBUFFER, framebuffer);
+        glPixelStorei(GL_PACK_ALIGNMENT, 1);
+        glReadPixels(0, 0, w, h, GL_RGBA, GL_UNSIGNED_BYTE, image.rgba.data());
+    }
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    glDeleteFramebuffers(1, &framebuffer);
+    glDeleteTextures(1, &texture);
+    CHECK(glGetError() == GL_NO_ERROR);
+
+    flip_rows(image);
+    std::filesystem::create_directories(k_out);
+    REQUIRE(write_png(k_out / "accumulated_surface.png", image, to_json(state)));
+    REQUIRE(write_png(k_out / "accumulated_surface.reference.png", *reference, to_json(state)));
+    // The mean is of display values, the reference of linear light, so edges differ a little.
+    double total = 0.0;
+    int far_off = 0;
+    for (int y = 0; y < h; ++y)
+        for (int x = 0; x < w; ++x)
+            for (int c = 0; c < 3; ++c) {
+                const int a = image.rgba[4 * (static_cast<size_t>(y) * w + x) + c];
+                const int b = reference->rgba[4 * (static_cast<size_t>(y) * w + x) + c];
+                total += std::abs(a - b);
+                far_off += std::abs(a - b) > 40;
+            }
+    const double mean = total / (3.0 * w * h);
+    MESSAGE("accumulated surface: mean channel difference " << mean << ", " << far_off
+                                                            << " channels off by more than 40");
+    CHECK(mean < 3.0);
+    CHECK(far_off < w * h * 3 / 100);
 }
 
 TEST_CASE("scenes match their golden images") {

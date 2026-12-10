@@ -33,6 +33,7 @@ struct FieldAddresses {
     template <class E> void enumeration(std::string_view, const E& x, auto&&) {
         fields.push_back(&x);
     }
+    void text(std::string_view, const std::string& x) { fields.push_back(&x); }
     template <class T> void object(std::string_view, const T& x) { describe(*this, x); }
 };
 
@@ -80,6 +81,10 @@ struct Mix {
     }
     template <class E> void enumeration(std::string_view, E& out, auto&&) {
         const auto [x, y] = next<E>();
+        out = s < 1.0 ? x : y;
+    }
+    void text(std::string_view, std::string& out) {
+        const auto [x, y] = next<std::string>();
         out = s < 1.0 ? x : y;
     }
     template <class T> void object(std::string_view, T& x) { describe(*this, x); }
