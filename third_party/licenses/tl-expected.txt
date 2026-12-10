@@ -1,0 +1,11 @@
+tl::expected (https://github.com/TartanLlama/expected), used for error results by builds whose
+standard library lacks std::expected (GCC before 12), among them the Linux AppImage.
+
+expected - An implementation of std::expected with extensions
+Written in 2017 by Sy Brand (tartanllama@gmail.com, @TartanLlama)
+
+To the extent possible under law, the author(s) have dedicated all copyright and related and
+neighboring rights to this software to the public domain worldwide. This software is
+distributed without any warranty.
+
+CC0 Public Domain Dedication: <http://creativecommons.org/publicdomain/zero/1.0/>.
