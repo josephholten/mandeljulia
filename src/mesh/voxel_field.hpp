@@ -3,8 +3,9 @@
 // The voxel field of the (z0, c) set on the GPU (shaders/voxel_field.frag), delivered one
 // z-slab at a time so the full grid never exists in memory. Several slabs are drawn per call
 // as tiles of one target, and the read-back of one batch overlaps the next batch's draw (two
-// pixel-pack buffers). Needs a current GL context with float colour buffers (desktop GL;
-// GLES needs EXT_color_buffer_float).
+// pixel-pack buffers; WebGL 2 reads synchronously). classify() needs a current GL context;
+// evaluate() also float colour buffers (desktop GL; GLES and WebGL 2 need
+// EXT_color_buffer_float, see float_targets()).
 
 #include "core/state.hpp"
 #include "gpu/program.hpp"
@@ -47,6 +48,9 @@ public:
     // else 0. A quarter of the read-back of evaluate().
     Result<void> classify(const FieldGrid& grid, double threshold, const ConsumeBytes& consume);
 
+    // Whether evaluate() can run: R32F render targets.
+    bool float_targets() const { return float_targets_; }
+
 private:
     VoxelField() = default;
     using Deliver = std::function<void(int slab, const std::uint8_t* tile, std::size_t stride)>;
@@ -55,6 +59,7 @@ private:
 
     Program field_, solid_;
     GLuint vao_ = 0;
+    bool float_targets_ = true;
 };
 
 } // namespace mj

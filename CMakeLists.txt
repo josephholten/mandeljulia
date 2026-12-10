@@ -74,6 +74,20 @@ if(MJ_SOURCE_SHADERS)
     target_compile_definitions(mj_gpu PRIVATE MJ_SOURCE_SHADER_DIR="${PROJECT_SOURCE_DIR}/shaders")
 endif()
 
+# --- mesh: 3D slice -> STL/PLY (mjmesh, and the viewer's export) --------------------------------
+# mj_mesh is CPU-only (voxels, marching cubes, files); mj_mesh_gpu adds the GPU field and the
+# pipeline. The web build is single-threaded (no pthreads).
+if(MJ_BUILD_TOOLS OR MJ_BUILD_APP)
+    add_library(mj_mesh STATIC src/mesh/marching_cubes.cpp src/mesh/mesh_io.cpp src/mesh/voxels.cpp)
+    target_link_libraries(mj_mesh PUBLIC mj_core PRIVATE mj_warnings)
+    if(NOT EMSCRIPTEN)
+        find_package(Threads REQUIRED)
+        target_link_libraries(mj_mesh PUBLIC Threads::Threads)
+    endif()
+    add_library(mj_mesh_gpu STATIC src/mesh/slice_mesh.cpp src/mesh/voxel_field.cpp)
+    target_link_libraries(mj_mesh_gpu PUBLIC mj_mesh mj_gpu PRIVATE mj_warnings)
+endif()
+
 # --- headless: mjrender and render tests -------------------------------------------------------
 if(MJ_BUILD_TOOLS)
     add_library(mj_headless STATIC src/gpu/headless.cpp)
@@ -93,13 +107,6 @@ if(MJ_BUILD_TOOLS)
     install(TARGETS mjrender RUNTIME DESTINATION . COMPONENT app)
     add_executable(mjbench src/tools/mjbench.cpp)
     target_link_libraries(mjbench PRIVATE mj_headless mj_warnings)
-    # mjmesh: 3D slice -> STL/PLY. mj_mesh is CPU-only (voxels, marching cubes, files);
-    # mj_mesh_gpu adds the GPU field and the pipeline.
-    find_package(Threads REQUIRED)
-    add_library(mj_mesh STATIC src/mesh/marching_cubes.cpp src/mesh/mesh_io.cpp src/mesh/voxels.cpp)
-    target_link_libraries(mj_mesh PUBLIC mj_core Threads::Threads PRIVATE mj_warnings)
-    add_library(mj_mesh_gpu STATIC src/mesh/slice_mesh.cpp src/mesh/voxel_field.cpp)
-    target_link_libraries(mj_mesh_gpu PUBLIC mj_mesh mj_gpu PRIVATE mj_warnings)
     add_executable(mjmesh src/tools/mjmesh.cpp)
     target_link_libraries(mjmesh PRIVATE mj_mesh_gpu mj_headless mj_warnings)
     install(TARGETS mjmesh RUNTIME DESTINATION . COMPONENT app)
@@ -114,11 +121,12 @@ if(MJ_BUILD_APP)
         src/app/file_watch.cpp
         src/app/function_overlay.cpp
         src/app/main.cpp
+        src/app/mesh_export.cpp
         src/app/overlay.cpp
         src/app/reference_job.cpp
         src/app/widgets.cpp
     )
-    target_link_libraries(mj PRIVATE mj_gpu mj_imgui SDL3::SDL3 mj_warnings)
+    target_link_libraries(mj PRIVATE mj_gpu mj_mesh_gpu mj_imgui SDL3::SDL3 mj_warnings)
 
     file(GLOB licenses CONFIGURE_DEPENDS ${PROJECT_SOURCE_DIR}/third_party/licenses/*.txt)
     mj_embed(mj FUNCTION embedded_licenses FILES ${licenses})

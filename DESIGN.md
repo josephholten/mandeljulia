@@ -824,7 +824,17 @@ Open points:
   Cantor dust that the raymarcher never shows, but DE ≤ ε turns it into solid fins and
   "ears" (real c > 1/4 in Jan's view). `--thicken 0` or a tighter `--box` avoids it. A
   better policy, e.g. thickening only where the dust is near the bounded set, is undecided.
-- Mesh settings are CLI-only so far; `mesh.*` state fields would let a state file carry them.
+- **In the viewer** (`app/mesh_export`): the overlay runs the same `mesh_slice` in the
+  viewer's GL context, natively and on WebGL 2, one frame after the request so the overlay
+  can say "meshing" first; it blocks the frame loop (0.15 s at 256³ natively in release,
+  0.5 s in Chrome, where marching cubes is single-threaded and the read-back synchronous:
+  WebGL 2 cannot map buffers, so RGBA is read into memory and the red channel kept).
+  Without `EXT_color_buffer_float` the second pass is skipped and every vertex sits halfway
+  between voxel centres (a terraced but still closed surface). The web build has no
+  exceptions, so the resolution stops at 1024³ there (470 MB of the 2 GB heap for
+  jan_default); natively, running out of memory is reported. Slicing the CPU stages
+  across frames would keep the viewer moving at high resolutions; not done.
+- Mesh settings are not state fields; `mesh.*` fields would let a state file carry them.
 - The orbit code is a copy of the one in `raymarch3d.frag`; share it as `shaders/orbit.glsl`.
 - fp32 field, so zoom depth is limited as in the renderer; 32-bit indices; no decimation
   (MeshLab or Blender).

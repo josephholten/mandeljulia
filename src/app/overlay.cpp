@@ -279,6 +279,7 @@ struct Panel {
     float drop_height = 0.0f;        // 0: k_drop_fraction of the window
     std::optional<Frame> mandelbrot; // the view "Julia" left, for "Mandelbrot" to return to
     std::string filter;              // of the fields tab
+    MeshExportOptions mesh;
 };
 
 Panel& panel() {
@@ -458,6 +459,36 @@ bool section_cut(ViewState& state) {
     return edited;
 }
 
+// The 3D slice as a printable mesh, with mjmesh's defaults (app/mesh_export.hpp).
+void section_mesh(const OverlayInfo& info, OverlayRequests& requests) {
+    if (!ImGui::CollapsingHeader("export mesh")) return;
+    MeshExportOptions& o = panel().mesh;
+    ImGui::PushItemWidth(-110.0f);
+    ImGui::SliderInt("resolution", &o.mesh.resolution, 32, k_max_mesh_resolution, "%d^3",
+                     ImGuiSliderFlags_Logarithmic | ImGuiSliderFlags_AlwaysClamp);
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal))
+        ImGui::SetTooltip("voxels along the side of the box (half-size raymarch.bound_radius)");
+    float thicken = static_cast<float>(o.mesh.thicken.value);
+    if (ImGui::SliderFloat("thicken (vox)", &thicken, 0.0f, 4.0f, "%.2f")) {
+        o.mesh.thicken = {thicken, Length::Unit::voxels};
+    }
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal))
+        ImGui::SetTooltip("solid where the distance estimate is below this many voxels:\n"
+                          "filaments that would not survive printing get fatter");
+    ImGui::PopItemWidth();
+    ImGui::Checkbox("fill cavities", &o.mesh.fill_cavities);
+    ImGui::SameLine();
+    constexpr std::string_view formats[] = {"STL", "PLY (colours)"};
+    ImGui::SetNextItemWidth(130.0f);
+    combo("##format", o.format, formats);
+    ImGui::BeginDisabled(info.mesh_busy);
+    if (ImGui::Button(o.format == MeshFormat::stl ? "export STL" : "export PLY"))
+        requests.export_mesh = o;
+    ImGui::EndDisabled();
+    if (!info.mesh_status.empty())
+        colored(info.mesh_failed ? k_red : info.mesh_busy ? k_yellow : k_dim, info.mesh_status);
+}
+
 // Native: the keys' actions; web: a link with the state, and downloads.
 void section_buttons(OverlayAction& action) {
 #ifdef __EMSCRIPTEN__
@@ -551,8 +582,10 @@ bool draw_overlay(ViewState& state, const OverlayInfo& info, OverlayRequests& re
                 if (ImGui::BeginChild("quick")) {
                     edited |= section_view(state, info, requests);
                     edited |= section_edit(state);
-                    if (state.slice_dim == 3 && state.formula == Formula::complex_pair)
+                    if (state.slice_dim == 3 && state.formula == Formula::complex_pair) {
                         edited |= section_cut(state);
+                        section_mesh(info, requests);
+                    }
                     section_status(info);
                 }
                 ImGui::EndChild();
@@ -581,7 +614,7 @@ bool draw_overlay(ViewState& state, const OverlayInfo& info, OverlayRequests& re
             const bool console_open = ImGui::BeginTabItem(console.c_str());
             if (problems) ImGui::PopStyleColor();
             if (console_open) {
-                edited |= draw_console(state, requests.action);
+                edited |= draw_console(state, requests, panel().mesh);
                 ImGui::EndTabItem();
             }
             if (ImGui::BeginTabItem("help")) {

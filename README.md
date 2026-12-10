@@ -93,13 +93,14 @@ download the state, download a PNG).
 - *quick*: 2D/3D; in 2D, the Julia set of the c at the view's centre or at the last click or
   tap, and back to the Mandelbrot set; the offsets out of the slice (what W/S and E/Q
   change); buttons for the rotations 1–6, the views F1–F4 and R; the common look settings;
-  the cut (divider and section mode, below); status.
+  the cut (divider and section mode, below); *export mesh* (3D, below); status.
 - *fields*: every field of the state, generated from its description, with a filter. Fields
   that differ from the defaults are highlighted; a right click resets one or copies it as a
   console command.
 - *console*: `set KEY VALUE` or `set KEY=VALUE` (the syntax of `mjrender --set`), `get [KEY]`,
-  `reset KEY`, `save`, `png`, `help`; Tab completes keys, Up/Down walk the history. Below the
-  commands is the log of errors, warnings and messages; the tab counts new problems.
+  `reset KEY`, `save`, `png`, `mesh [N] [stl|ply]`, `help`; Tab completes keys, Up/Down walk
+  the history. Below the commands is the log of errors, warnings and messages; the tab
+  counts new problems.
 - *help*: the keys, the fields that differ from the defaults, credits and licences.
 
 **Section mode** (3D): flying into the solid turns the screen one colour, since every ray
@@ -176,6 +177,11 @@ and marching cubes writes binary STL or PLY (with colours), in millimetres:
 ```
 
 Every run reports whether the mesh is watertight, manifold and oriented, and its volume.
+
+The viewer does the same from the overlay (*quick*, *export mesh*, or the console's `mesh`),
+with mjmesh's defaults and a choice of resolution, thickening, cavity filling and format. The
+file goes next to the state file, or on the web is downloaded (192³ by default there, up to
+1024³; jan_default takes 0.5 s at 256³ in Chrome on a laptop's integrated GPU).
 
 ### Benchmarks
 
@@ -257,7 +263,8 @@ python -m http.server -d build/web 8000   # then open http://localhost:8000/mj.h
 `?state=NAME` and `?path=NAME` open `states/NAME.json` and `paths/NAME.path.json`, which are
 packed into `mj.data`. Ctrl+S (or the overlay's button) puts the view into the URL as a
 link, copies it, and downloads the state file; F12 or the button downloads a PNG. Dropping a
-state, path or PNG onto the page opens it. Every field is reachable there through the
+state, path or PNG onto the page opens it. *Export mesh* downloads an STL or PLY of the 3D
+slice. Every field is reachable there through the
 overlay's *fields* and *console* tabs. On phones the overlay starts hidden and drops down
 from the top; touch gestures, the *controls* pad and the overlay's buttons stand in for
 mouse and keys. Deep zoom goes down to about 1e-23 there (no

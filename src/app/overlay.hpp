@@ -10,6 +10,7 @@
 //   help     keys, the non-default fields, credits and licences
 // Edits stay in memory until saved.
 
+#include "app/mesh_export.hpp"
 #include "core/state.hpp"
 
 #include <SDL3/SDL_events.h>
@@ -41,6 +42,8 @@ struct OverlayInfo {
     std::string precision_detail; // one line: arithmetic, progress or a warning
     bool precision_warning = false;
     std::optional<Point4> picked; // the last click or tap on a 2D view
+    std::string mesh_status;      // the mesh export's line
+    bool mesh_busy = false, mesh_failed = false;
 };
 
 // What a button asked for (the web build has no keys for these: browsers keep F12).
@@ -49,6 +52,7 @@ enum class OverlayAction { none, save, screenshot };
 struct OverlayRequests {
     OverlayAction action = OverlayAction::none;
     std::vector<SDL_KeyboardEvent> keys; // buttons standing in for keys (rotations, views)
+    std::optional<MeshExportOptions> export_mesh;
 };
 
 // Returns true if the user edited `state`.

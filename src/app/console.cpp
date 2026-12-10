@@ -6,6 +6,7 @@
 #include <imgui.h>
 
 #include <algorithm>
+#include <charconv>
 #include <deque>
 #include <format>
 #include <mutex>
@@ -103,7 +104,8 @@ const std::vector<std::string>& all_keys() {
     return keys;
 }
 
-constexpr std::string_view k_commands[] = {"clear", "get", "help", "png", "reset", "save", "set"};
+constexpr std::string_view k_commands[] = {"clear", "get",   "help", "mesh",
+                                           "png",   "reset", "save", "set"};
 
 void help() {
     for (const char* line : {
@@ -113,6 +115,8 @@ void help() {
              "get [KEY]                      a field or object; alone: all non-default fields",
              "reset KEY, reset all           back to the default",
              "save, png                      as the buttons: save (web: link) and screenshot",
+             "mesh [N] [stl|ply]             export the 3D slice as a mesh at N^3 voxels;",
+             "                               the defaults are those of quick, export mesh",
              "clear, help",
              "Tab completes keys, Up/Down walk the history.",
          })
@@ -177,7 +181,31 @@ bool reset(ViewState& state, std::string_view key) {
     return true;
 }
 
-bool execute(ViewState& state, std::string_view command, OverlayAction& action) {
+// mesh [N] [stl|ply]
+void mesh(std::string_view arguments, MeshExportOptions options, OverlayRequests& requests) {
+    while (!arguments.empty()) {
+        const size_t space = arguments.find_first_of(" \t");
+        const std::string_view word = arguments.substr(0, space);
+        arguments = space == std::string_view::npos ? std::string_view()
+                                                    : trim(arguments.substr(space + 1));
+        int resolution = 0;
+        const auto [end, ec] = std::from_chars(word.data(), word.data() + word.size(), resolution);
+        if (ec == std::errc{} && end == word.data() + word.size() && resolution >= 8 &&
+            resolution <= k_max_mesh_resolution)
+            options.mesh.resolution = resolution;
+        else if (word == "stl" || word == "ply")
+            options.format = word == "stl" ? MeshFormat::stl : MeshFormat::ply;
+        else
+            return add_line(Kind::error,
+                            std::format("mesh: expected a resolution (8 to {}), stl or ply",
+                                        k_max_mesh_resolution));
+    }
+    requests.export_mesh = options;
+}
+
+bool execute(ViewState& state, std::string_view command, OverlayRequests& requests,
+             const MeshExportOptions& mesh_options) {
+    OverlayAction& action = requests.action;
     command = trim(command);
     add_line(Kind::command, std::format("> {}", command));
     const size_t space = command.find_first_of(" \t");
@@ -198,6 +226,8 @@ bool execute(ViewState& state, std::string_view command, OverlayAction& action) 
         action = OverlayAction::save;
     } else if (verb == "png" || verb == "screenshot") {
         action = OverlayAction::screenshot;
+    } else if (verb == "mesh") {
+        mesh(rest, mesh_options, requests);
     } else if (rest.empty() && command.find('=') != std::string_view::npos) {
         return set(state, command); // a bare KEY=VALUE, as mjrender --set takes it
     } else {
@@ -273,7 +303,7 @@ int unseen_console_problems() {
     return log().unseen_problems;
 }
 
-bool draw_console(ViewState& state, OverlayAction& action) {
+bool draw_console(ViewState& state, OverlayRequests& requests, const MeshExportOptions& mesh) {
     static Prompt prompt;
     static bool greeted = false;
     if (!greeted) {
@@ -307,7 +337,7 @@ bool draw_console(ViewState& state, OverlayAction& action) {
                                           ImGuiInputTextFlags_CallbackHistory;
     if (input_text("##command", prompt.input, flags, prompt_callback, &prompt)) {
         if (!trim(prompt.input).empty()) {
-            edited = execute(state, prompt.input, action);
+            edited = execute(state, prompt.input, requests, mesh);
             if (prompt.history.empty() || prompt.history.back() != prompt.input)
                 prompt.history.push_back(prompt.input);
             if (prompt.history.size() > k_max_history) prompt.history.erase(prompt.history.begin());

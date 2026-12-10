@@ -21,6 +21,7 @@
 #include "app/console.hpp"
 #include "app/controls.hpp"
 #include "app/file_watch.hpp"
+#include "app/mesh_export.hpp"
 #include "app/overlay.hpp"
 #include "app/reference_job.hpp"
 #include "core/embedded.hpp"
@@ -76,6 +77,8 @@ struct App {
     std::unique_ptr<Renderer> renderer;
     std::unique_ptr<Accumulator> accumulator;
     ReferenceJob reference_job;
+    MeshExport mesh_export;
+    GlslTarget target = GlslTarget::gl460;
     FileWatch watch;
     Controls controls;
 
@@ -290,19 +293,24 @@ void pick(App& app, float x, float y) {
             origin_places(frame.scale));
 }
 
-// Next to the state file: <stem>-<local date>-<time>.png, carrying the state.
-void screenshot(App& app) {
-    int width = 0, height = 0;
-    SDL_GetWindowSizeInPixels(app.window, &width, &height);
-    auto image = render_image(*app.renderer, app.state, width, height, k_screenshot_supersample);
+// Next to the state file: <stem>-<local date>-<time><extension>.
+std::filesystem::path dated_file(const App& app, std::string_view extension) {
     SDL_Time now = 0;
     SDL_DateTime t{};
     SDL_GetCurrentTime(&now);
     SDL_TimeToDateTime(now, &t, true);
     std::filesystem::path path = app.state_path;
-    path.replace_filename(std::format("{}-{:04}{:02}{:02}-{:02}{:02}{:02}.png",
-                                      app.state_path.stem().string(), t.year, t.month, t.day,
-                                      t.hour, t.minute, t.second));
+    return path.replace_filename(std::format("{}-{:04}{:02}{:02}-{:02}{:02}{:02}{}",
+                                             app.state_path.stem().string(), t.year, t.month, t.day,
+                                             t.hour, t.minute, t.second, extension));
+}
+
+// A dated PNG next to the state file, carrying the state.
+void screenshot(App& app) {
+    int width = 0, height = 0;
+    SDL_GetWindowSizeInPixels(app.window, &width, &height);
+    auto image = render_image(*app.renderer, app.state, width, height, k_screenshot_supersample);
+    const std::filesystem::path path = dated_file(app, ".png");
     auto written = image ? write_png(path, *image, to_json(app.state))
                          : Result<void>(std::unexpected(image.error()));
     if (!written)
@@ -494,6 +502,7 @@ SDL_AppResult SDL_AppInit(void** appstate, int argc, char** argv) {
                                                          : "#version 460 core");
 
     app->renderer = std::make_unique<Renderer>(ShaderFiles::find(shader_dir), target);
+    app->target = target;
     app->accumulator = std::make_unique<Accumulator>();
     SDL_Log("shaders: %s", app->renderer->shader_source().description().c_str());
     load_state(*app);
@@ -787,6 +796,7 @@ SDL_AppResult SDL_AppIterate(void* appstate) {
         app.logged_shader_error = std::move(error);
     }
 
+    app.mesh_export.update(app.renderer->shader_source(), app.target);
     place_section(app.state); // the divider follows the camera
     int width = 0, height = 0;
     SDL_GetWindowSizeInPixels(app.window, &width, &height);
@@ -826,11 +836,16 @@ SDL_AppResult SDL_AppIterate(void* appstate) {
         info.move_speed = app.controls.move_speed;
         precision_status(app, info);
         info.picked = app.picked;
+        info.mesh_status = app.mesh_export.status();
+        info.mesh_busy = app.mesh_export.busy();
+        info.mesh_failed = app.mesh_export.failed();
         draw_overlay(app.state, info, requests);
     }
     draw_view_buttons(app.overlay_visible, app.pad);
     if (requests.action == OverlayAction::save) save_state(app);
     if (requests.action == OverlayAction::screenshot) screenshot(app);
+    if (requests.export_mesh)
+        app.mesh_export.start(app.state, *requests.export_mesh, dated_file(app, ".stl"));
     for (const SDL_KeyboardEvent& key : requests.keys) handle_key(app, key);
     for (const SDL_KeyboardEvent& key : app.pad.keys) handle_key(app, key);
     ImGui::Render();

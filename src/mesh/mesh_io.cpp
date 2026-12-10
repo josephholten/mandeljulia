@@ -10,7 +10,9 @@
 #include <numeric>
 #include <sstream>
 #include <string>
+#ifndef __EMSCRIPTEN__
 #include <thread>
+#endif
 #include <vector>
 
 namespace mj {
@@ -62,12 +64,25 @@ Result<std::string> read_file(const std::filesystem::path& path) {
     return std::move(text).str();
 }
 
-// Runs body(begin, end, thread) over [0, n) in contiguous chunks, one per hardware thread.
+// Hardware threads to use; the web build has none (std::thread throws there).
+unsigned thread_count() {
+#ifdef __EMSCRIPTEN__
+    return 1;
+#else
+    return std::max(1u, std::min(std::thread::hardware_concurrency(), 32u));
+#endif
+}
+
+// Runs body(begin, end, thread) over [0, n) in contiguous chunks, one per thread.
 template <class Body> void parallel_chunks(std::size_t n, unsigned threads, Body body) {
+#ifdef __EMSCRIPTEN__
+    for (unsigned t = 0; t < threads; ++t) body(n * t / threads, n * (t + 1) / threads, t);
+#else
     std::vector<std::thread> pool;
     for (unsigned t = 0; t < threads; ++t)
         pool.emplace_back(body, n * t / threads, n * (t + 1) / threads, t);
     for (std::thread& thread : pool) thread.join();
+#endif
 }
 
 } // namespace
@@ -225,7 +240,7 @@ MeshReport check_mesh(const Mesh& mesh) {
         std::size_t vertices = 0, edges = 0, boundary = 0, nonmanifold = 0, misoriented = 0,
                     bad_vertices = 0;
     };
-    const unsigned threads = std::max(1u, std::min(std::thread::hardware_concurrency(), 32u));
+    const unsigned threads = thread_count();
     std::vector<Counts> counts(threads);
     parallel_chunks(nv, threads, [&](std::size_t begin, std::size_t end, unsigned thread) {
         Counts& c = counts[thread];
