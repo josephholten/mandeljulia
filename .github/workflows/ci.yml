@@ -171,6 +171,9 @@ jobs:
     container: archlinux:latest
     env:
       WINEDLLOVERRIDES: mscoree,mshtml= # wine without Mono and Gecko: not needed, and slow
+      # The container runs as root, but HOME (/github/home) belongs to the runner's user, and
+      # wine refuses a prefix there.
+      WINEPREFIX: /tmp/wineprefix
     steps:
       - name: Install toolchain
         run: pacman -Syu --noconfirm --needed base-devel cmake ninja git nasm mingw-w64-gcc wine
