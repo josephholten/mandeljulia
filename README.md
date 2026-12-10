@@ -33,11 +33,14 @@ projected along the view's fourth axis and drawn as a lit mesh, in 2D as a phase
 **Windows and macOS users: start with [docs/SETUP.md](docs/SETUP.md)**. It covers
 downloading the program, installing a compiler, and building.
 
-On Linux you need a C++23 compiler (GCC 14+ or Clang 18+), CMake, Ninja and SDL3. On Arch
-that is `pacman -S cmake ninja sdl3 yyjson doctest stb glslang`, plus `ffmpeg` for video and
-`mpfr` for deep zoom beyond 1e-23 (see below). Libraries that aren't
-installed (yyjson, doctest, stb, Dear ImGui) are downloaded during configuration, pinned by
-hash. The configure step prints which of them were found and which were downloaded. On
+On Linux you need a C++20 compiler (GCC 11+ or Clang 14+), CMake 3.22+, Ninja and SDL3. On
+Arch that is `pacman -S cmake ninja sdl3 yyjson doctest stb glslang`, plus `ffmpeg` for video
+and `mpfr` for deep zoom beyond 1e-23 (see below). Libraries that aren't
+installed (yyjson, doctest, stb, Dear ImGui, SDL3) are downloaded during configuration, pinned
+by hash. So are {fmt} and tl::expected, but only where the standard library lacks
+`std::format` (before GCC 13) or `std::expected` (before GCC 12); `-DMJ_FORCE_FALLBACKS=ON`
+uses them on any compiler. The configure step prints which of them were found and which were
+downloaded. On
 Windows the `windows` preset takes all of them from vcpkg (`vcpkg.json`), and the `vcpkg`
 preset does the same on Linux or macOS (on Linux, vcpkg's SDL3 build additionally needs
 `autoconf autoconf-archive automake libtool` from the system). The Windows release is
@@ -54,6 +57,24 @@ ctest --preset dev
 The presets are `dev` (debug), `release`, `asan` (address and undefined-behaviour
 sanitizers), `ci` (release with warnings as errors), `windows`, `mingw` (the Windows release,
 cross-compiled on Linux) and `macos`.
+
+Older distributions work too: Ubuntu 22.04 (GCC 11, Clang 14), Debian 12 (GCC 12) and Ubuntu
+24.04 (GCC 13) are tested. None of them packages SDL3, so it is built from source, which needs
+the X11 and Wayland headers:
+
+```sh
+sudo apt install build-essential cmake ninja-build pkg-config libx11-dev libxext-dev \
+  libxrandr-dev libxcursor-dev libxi-dev libxss-dev libxfixes-dev libxtst-dev \
+  libxkbcommon-dev libwayland-dev wayland-protocols libdecor-0-dev libegl-dev libgl-dev \
+  libfmt-dev libstb-dev doctest-dev glslang-tools libgl1-mesa-dri
+```
+
+plus `libavcodec-dev libavformat-dev libswscale-dev` for video and `libmpfr-dev` for deep
+zoom. The presets need CMake 3.25; with Ubuntu 22.04's 3.22, configure without them:
+`cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release`. The render tests' golden images come
+from a current Mesa; the llvmpipe of these distributions (Mesa 22 to 25) differs from them in a
+few hundred pixels in some scenes, so there only that test case fails
+(`mj_render_tests -tce='*golden*'` runs the rest).
 
 ### Keys
 

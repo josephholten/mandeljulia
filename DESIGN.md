@@ -15,7 +15,7 @@ this is a new, smaller program built around its fractal core, not a port.
 
 | Concern  | Choice | Why |
 |---|---|---|
-| Language | C++20, CMake + presets | |
+| Language | C++23 where the compiler has it, else C++20 (GCC 11, Clang 14); CMake 3.22 + presets | `std::format` and `std::expected`, or {fmt} and tl::expected where the standard library lacks them (`core/compat.hpp`) |
 | Window/input | SDL3 | Same code on Linux, Windows, Emscripten |
 | Graphics | Native: OpenGL 4.6 core (4.1 core on macOS). Web: WebGL2 | One API family. Native uses compute, SSBOs and timer queries where they pay off; macOS and web get a capability-gated subset (see "Web build") |
 | Shaders | GLSL + small `#include`/`#define` preprocessor, version shim (`330 core` / `300 es`) | Runtime-compilable, so hot reload needs no extra toolchain. Slang remains an option later |
@@ -24,7 +24,7 @@ this is a new, smaller program built around its fractal core, not a port.
 | Tests | doctest | Small, fast compile |
 | Precision | double; double-double and MPFR (optional dependency) for deep-zoom reference orbits | Deep zoom |
 
-Dependencies are fetched with FetchContent and pinned. MPFR comes from `find_package`, with vcpkg on Windows.
+Dependencies are looked for first, and fetched with FetchContent and pinned where they are missing. MPFR and FFmpeg come only from `find_package`/pkg-config, with vcpkg on Windows.
 
 ## Source tree
 
@@ -44,6 +44,7 @@ mj/
       decimal.*      exact decimal numbers: the view origin at any depth
       perturbation.* deep zoom: reference orbits (double, double-double, MPFR), CPU twin
       path.*         keyframe paths: state interpolation (SO(4) geodesics, log zoom)
+      compat.hpp     mj::format, mj::expected: std:: or the {fmt}/tl::expected fallbacks
     gpu/           # GL 4.6 core native, ES 3.0 web; features gated by a caps struct
       caps.*         queried once: compute, SSBO, timer queries, float RT formats, fp64
       program.*      compile with includes/defines, capture log, keep last good program
