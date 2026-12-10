@@ -1,0 +1,14 @@
+#!/bin/sh
+# Entry point of mj's AppImage. Runs mj, or mjrender or mjmesh when the AppImage is called by
+# that name (a symlink, which the runtime passes as $ARGV0) or with it as the first argument:
+#   ./mj-linux-x86_64.AppImage states.json
+#   ./mj-linux-x86_64.AppImage mjrender --size 3840x2160 view.json
+here=$(dirname "$(readlink -f "$0")")
+tool=$(basename "${ARGV0:-$0}")
+case $1 in
+    mjrender | mjmesh) tool=$1; shift ;;
+esac
+case $tool in
+    mjrender | mjmesh) exec "$here/usr/bin/$tool" "$@" ;;
+    *) exec "$here/usr/bin/mj" "$@" ;;
+esac
