@@ -77,10 +77,12 @@ unsigned thread_count() {
 // runs here, without starting a thread.
 template <class Body> void parallel_chunks(std::size_t n, unsigned threads, Body body) {
     if (threads == 1) return body(0, n, 0u);
+#ifndef __EMSCRIPTEN__ // thread_count() is 1 there
     std::vector<std::thread> pool;
     for (unsigned t = 0; t < threads; ++t)
         pool.emplace_back(body, n * t / threads, n * (t + 1) / threads, t);
     for (std::thread& thread : pool) thread.join();
+#endif
 }
 
 } // namespace
