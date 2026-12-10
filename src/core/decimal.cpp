@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <charconv>
 #include <cmath>
+#include <cstdlib>
 #include <limits>
 
 namespace mj {
@@ -158,9 +159,10 @@ double Decimal::to_double() const {
     for (size_t k = 0; k < digits_.size(); ++k)
         text[digits_.size() - 1 - k] = static_cast<char>('0' + digits_[k]);
     text += "e" + std::to_string(exponent_);
-    double x = 0.0;
-    const auto [end, ec] = std::from_chars(text.data(), text.data() + text.size(), x);
-    if (ec == std::errc::result_out_of_range) x = magnitude() > 0 ? HUGE_VAL : 0.0;
+    // strtod rather than std::from_chars, which Apple's libc++ lacks for floating point. The
+    // text has no decimal point, so the locale does not matter; out of range it returns
+    // HUGE_VAL or 0.
+    const double x = std::strtod(text.c_str(), nullptr);
     return negative_ ? -x : x;
 }
 

@@ -2,6 +2,7 @@
 // The field runs on the GPU without a window (EGL on Linux); cleanup and marching cubes run
 // on the CPU. See src/mesh/slice_mesh.hpp for the pipeline.
 
+#include "core/decimal.hpp"
 #include "gpu/headless.hpp"
 #include "mesh/mesh_io.hpp"
 #include "mesh/slice_mesh.hpp"
@@ -12,6 +13,7 @@
 #include <cstdio>
 #include <filesystem>
 #include <format>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -60,6 +62,13 @@ struct Options {
 template <class T> bool parse_number(std::string_view text, T& out) {
     const auto [end, ec] = std::from_chars(text.data(), text.data() + text.size(), out);
     return ec == std::errc{} && end == text.data() + text.size();
+}
+
+// Decimal::parse rather than std::from_chars, which Apple's libc++ lacks for floating point.
+bool parse_number(std::string_view text, double& out) {
+    const std::optional<Decimal> parsed = Decimal::parse(text);
+    if (parsed) out = parsed->to_double();
+    return parsed.has_value();
 }
 
 bool parse_length(std::string_view text, Length& out) {

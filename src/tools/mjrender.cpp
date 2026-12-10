@@ -2,6 +2,7 @@
 // Each PNG carries its state, so it can be dropped onto mj or rendered again here.
 // With --path, render an animation (core/path.hpp) to a video and/or numbered PNG frames.
 
+#include "core/decimal.hpp"
 #include "core/image.hpp"
 #include "core/path.hpp"
 #include "gpu/headless.hpp"
@@ -15,6 +16,7 @@
 #include <filesystem>
 #include <format>
 #include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -68,9 +70,12 @@ struct Options {
     VideoOptions encoding;
 };
 
+// Decimal::parse rather than std::from_chars, which Apple's libc++ lacks for floating point.
 bool parse_double(std::string_view text, double& out) {
-    const auto [end, ec] = std::from_chars(text.data(), text.data() + text.size(), out);
-    return ec == std::errc{} && end == text.data() + text.size() && out > 0.0;
+    const std::optional<Decimal> parsed = Decimal::parse(text);
+    if (!parsed) return false;
+    out = parsed->to_double();
+    return out > 0.0;
 }
 
 bool parse_int(std::string_view text, int& out) {
