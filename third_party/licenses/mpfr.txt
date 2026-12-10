@@ -19,5 +19,7 @@ On Linux and macOS mj links the system's MPFR dynamically. The Windows build lin
 statically; mj's complete source code and build instructions are published with it, so it
 can be rebuilt and relinked against a modified MPFR.
 
-The Windows build takes MPFR from vcpkg, at the baseline pinned in mj's vcpkg.json; that
-version's source code can be downloaded from https://www.mpfr.org/.
+The released Windows build is cross-compiled with MinGW-w64 and takes MPFR from
+cmake/mingw/build-deps.sh, which names the version and the address of its source code; a
+Windows build made with Visual Studio takes it from vcpkg, at the baseline pinned in mj's
+vcpkg.json. Every version's source code can be downloaded from https://www.mpfr.org/.

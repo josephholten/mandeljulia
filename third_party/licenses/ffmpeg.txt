@@ -24,5 +24,8 @@ encoder headers (nv-codec-headers.txt, amf.txt). mj's complete source code and b
 instructions are published with it, so mjrender can be rebuilt and relinked against a
 modified FFmpeg.
 
-The Windows build takes FFmpeg from vcpkg, at the baseline pinned in mj's vcpkg.json; that
-version's source code can be downloaded from https://ffmpeg.org/download.html.
+The released Windows build is cross-compiled with MinGW-w64 and takes FFmpeg from
+cmake/mingw/build-deps.sh, which names the version, its configuration and the address of its
+source code; a Windows build made with Visual Studio takes it from vcpkg, at the baseline
+pinned in mj's vcpkg.json. Every version's source code can be downloaded from
+https://ffmpeg.org/download.html.
