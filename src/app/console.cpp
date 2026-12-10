@@ -315,6 +315,13 @@ void install_console_log() {
     SDL_SetLogOutputFunction(log_output, nullptr);
 }
 
+void uninstall_console_log() {
+    SDL_LogOutputFunction current = nullptr;
+    void* data = nullptr;
+    SDL_GetLogOutputFunction(&current, &data);
+    if (current == log_output) SDL_SetLogOutputFunction(log().next, log().next_data);
+}
+
 int unseen_console_problems() {
     const std::scoped_lock lock(log().mutex);
     return log().unseen_problems;

@@ -25,6 +25,20 @@ option(MJ_FORCE_FALLBACKS "Use {fmt} and tl::expected even where the standard li
 std::format and std::expected (tests the fallbacks on a new compiler)" OFF)
 option(MJ_SOURCE_SHADERS "mj reads (and hot-reloads) shaders from this source tree when it exists; \
 OFF for release packages, which use only the built-in copies" ON)
+# Development: mj becomes a small host and the viewer the shared library mj_app, which the
+# host reloads whenever the build replaces it, keeping the window (src/app/hot_reload.hpp,
+# docs/SETUP.md). Needs SDL3 as a shared library; not on the web.
+cmake_dependent_option(MJ_HOT_RELOAD "Reload the viewer's C++ code when it is rebuilt (development)"
+                       OFF "MJ_BUILD_APP;NOT EMSCRIPTEN" OFF)
+if(MJ_HOT_RELOAD)
+    # The static libraries end up in the module.
+    set(CMAKE_POSITION_INDEPENDENT_CODE ON)
+    # GCC makes the statics of inline functions and templates STB_GNU_UNIQUE symbols, which
+    # glibc binds process-wide and never unloads: a new module would share them with the old.
+    if(CMAKE_CXX_COMPILER_ID STREQUAL GNU AND NOT WIN32 AND NOT APPLE)
+        add_compile_options($<$<COMPILE_LANGUAGE:CXX>:-fno-gnu-unique>)
+    endif()
+endif()
 
 include(cmake/Dependencies.cmake)
 include(cmake/Embed.cmake)
@@ -163,7 +177,7 @@ if(MJ_BUILD_APP)
     add_library(mj_input STATIC src/app/bindings.cpp)
     target_link_libraries(mj_input PUBLIC mj_core SDL3::SDL3 PRIVATE mj_warnings)
 
-    add_executable(mj
+    set(app_sources
         src/app/console.cpp
         src/app/controls.cpp
         src/app/field_editor.cpp
@@ -177,10 +191,37 @@ if(MJ_BUILD_APP)
         src/app/user_settings.cpp
         src/app/widgets.cpp
     )
-    target_link_libraries(mj PRIVATE mj_gpu mj_mesh_gpu mj_input mj_imgui SDL3::SDL3 mj_warnings)
+    if(MJ_HOT_RELOAD)
+        # The viewer as a module, and mj a host that loads (a copy of) it and nothing else.
+        if(NOT TARGET SDL3::SDL3-shared)
+            message(FATAL_ERROR "MJ_HOT_RELOAD needs SDL3 as a shared library, which host and "
+                                "module share; only a static one was found")
+        endif()
+        add_library(mj_app MODULE ${app_sources})
+        target_compile_definitions(mj_app PRIVATE MJ_HOT_RELOAD)
+        target_link_libraries(mj_app PRIVATE mj_gpu mj_mesh_gpu mj_input mj_imgui SDL3::SDL3
+                                             yyjson::yyjson mj_warnings)
+        if(MSVC)
+            # The PDB by its name only: a debugger finds the host's copy of it next to the copy
+            # of the DLL, and never locks the one the linker writes (app/module_loader.hpp).
+            target_link_options(mj_app PRIVATE /PDBALTPATH:%_PDB%)
+        elseif(MINGW)
+            target_link_options(mj_app PRIVATE -static) # as the executables: no runtime DLLs
+        endif()
+        set(app_target mj_app)
+        add_executable(mj src/app/hot_reload_host.cpp src/app/module_loader.cpp)
+        target_link_libraries(mj PRIVATE mj_compat SDL3::SDL3 mj_warnings)
+        target_include_directories(mj PRIVATE src)
+        target_compile_definitions(mj PRIVATE MJ_APP_MODULE="$<TARGET_FILE_NAME:mj_app>")
+        add_dependencies(mj mj_app) # building mj builds the module
+    else()
+        add_executable(mj ${app_sources})
+        target_link_libraries(mj PRIVATE mj_gpu mj_mesh_gpu mj_input mj_imgui SDL3::SDL3 mj_warnings)
+        set(app_target mj)
+    endif()
 
     file(GLOB licenses CONFIGURE_DEPENDS ${PROJECT_SOURCE_DIR}/third_party/licenses/*.txt)
-    mj_embed(mj FUNCTION embedded_licenses FILES ${licenses})
+    mj_embed(${app_target} FUNCTION embedded_licenses FILES ${licenses})
     # No console window behind the viewer on Windows; errors go to a message box.
     set_target_properties(mj PROPERTIES WIN32_EXECUTABLE ON)
 
@@ -227,6 +268,9 @@ if(MJ_BUILD_APP)
     # mj is self-contained (shaders and licences built in); the package adds example states.
     #   cmake --install <build dir> --component app --prefix <folder>
     install(TARGETS mj RUNTIME DESTINATION ${MJ_INSTALL_BINDIR} COMPONENT app)
+    if(MJ_HOT_RELOAD)
+        install(TARGETS mj_app LIBRARY DESTINATION ${MJ_INSTALL_BINDIR} COMPONENT app)
+    endif()
     install(DIRECTORY states/ DESTINATION ${MJ_INSTALL_DATADIR}/states COMPONENT app)
     # The overlay shows these; the command-line tools have no page of their own.
     install(DIRECTORY third_party/licenses/ DESTINATION ${MJ_INSTALL_LICENSEDIR} COMPONENT app)

@@ -12,10 +12,12 @@
     {
       "name": "dev",
       "displayName": "Debug, Ninja",
+      "description": "The viewer's code hot-reloads (MJ_HOT_RELOAD; needs SDL3 as a shared library).",
       "inherits": "base",
       "generator": "Ninja",
       "cacheVariables": {
-        "CMAKE_BUILD_TYPE": "Debug"
+        "CMAKE_BUILD_TYPE": "Debug",
+        "MJ_HOT_RELOAD": "ON"
       }
     },
     {

@@ -21,6 +21,8 @@ namespace mj {
 
 // Routes SDL's log output through the console as well. Call once, before anything logs.
 void install_console_log();
+// Gives SDL its own output back (hot reload, before this code is unloaded).
+void uninstall_console_log();
 
 // Errors and warnings logged since the console tab was last shown.
 int unseen_console_problems();

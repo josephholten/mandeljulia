@@ -18,6 +18,25 @@ target_compile_definitions(mj_unit_tests PRIVATE MJ_STATES_DIR="${PROJECT_SOURCE
 if(TARGET mj_input)
     target_sources(mj_unit_tests PRIVATE unit/bindings_test.cpp)
     target_link_libraries(mj_unit_tests PRIVATE mj_input)
+
+    # Hot reload's loader (app/module_loader.hpp), with two builds of a trivial module, compiled
+    # as the hot-reload build compiles mj_app (no GNU unique symbols) in every configuration.
+    foreach(n 1 2)
+        add_library(mj_test_module_${n} MODULE unit/test_module.cpp)
+        target_compile_definitions(mj_test_module_${n} PRIVATE MJ_TEST_VALUE=${n})
+        if(CMAKE_CXX_COMPILER_ID STREQUAL GNU AND NOT WIN32 AND NOT APPLE)
+            target_compile_options(mj_test_module_${n} PRIVATE -fno-gnu-unique)
+        elseif(MINGW)
+            target_link_options(mj_test_module_${n} PRIVATE -static) # no runtime DLLs
+        endif()
+        add_dependencies(mj_unit_tests mj_test_module_${n})
+    endforeach()
+    target_sources(mj_unit_tests PRIVATE unit/module_loader_test.cpp
+                                         ${PROJECT_SOURCE_DIR}/src/app/module_loader.cpp)
+    target_compile_definitions(mj_unit_tests PRIVATE
+        MJ_TEST_MODULE_1="$<TARGET_FILE:mj_test_module_1>"
+        MJ_TEST_MODULE_2="$<TARGET_FILE:mj_test_module_2>"
+        MJ_MODULE_TEST_OUT="${CMAKE_CURRENT_BINARY_DIR}/module_out")
 endif()
 add_test(NAME unit COMMAND mj_unit_tests)
 set_tests_properties(unit PROPERTIES LABELS unit)
