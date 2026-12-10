@@ -684,7 +684,14 @@ SDL_AppResult open_window(App& app, GlslTarget& target) {
 #ifdef __EMSCRIPTEN__
     window_flags |= SDL_WINDOW_FILL_DOCUMENT; // the canvas follows the browser window
 #endif
-    app.window = SDL_CreateWindow("mj", 1280, 800, window_flags);
+    // 1280x800, shrunk to fit the screen without the taskbar (with room for the title bar), so
+    // a small or scaled-up screen shows the whole window.
+    int width = 1280, height = 800;
+    if (SDL_Rect usable; SDL_GetDisplayUsableBounds(SDL_GetPrimaryDisplay(), &usable)) {
+        width = std::clamp(usable.w * 9 / 10, 320, width);
+        height = std::clamp(usable.h * 9 / 10, 240, height);
+    }
+    app.window = SDL_CreateWindow("mj", width, height, window_flags);
     if (!app.window) return fail(nullptr, mj::format("SDL_CreateWindow: {}", SDL_GetError()));
 #ifdef MJ_HOT_RELOAD
     hot_host->window = app.window; // the host's from now on
