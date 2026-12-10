@@ -94,9 +94,11 @@ constexpr float k_tap_travel = 8.0f;            // points a click or tap may mov
 // SCROLL_ROTATION_SPEED).
 constexpr double k_look_per_point = 0.003;
 constexpr double k_wheel_rotation = 0.04;
+#ifdef __EMSCRIPTEN__
 // The browser grants pointer lock asynchronously, after a key press or click; without it after
 // this many seconds, mouse look gives up.
 constexpr double k_pointer_lock_wait = 2.0;
+#endif
 // Adaptive resolution (update_resolution): the frame time aimed at, both while the view moves
 // and for each slice of a sample at rest; the share of the time the view has rested that one
 // sample may take; and the lowest fraction of the window's pixels per axis.

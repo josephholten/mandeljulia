@@ -200,8 +200,10 @@ SettingsLocation settings_location(const SettingsEnvironment& e) {
         if (!e.home.empty()) dir = utf8_path(e.home) / "Library" / "Application Support" / "mj";
         break;
     case Platform::unix_like:
-        // XDG: a relative $XDG_CONFIG_HOME is invalid and ignored.
-        if (!e.xdg_config_home.empty() && utf8_path(e.xdg_config_home).is_absolute())
+        // XDG: a relative $XDG_CONFIG_HOME is invalid and ignored. A POSIX path is absolute if
+        // it starts with '/' (is_absolute() would want a drive letter where the tests run on
+        // Windows).
+        if (e.xdg_config_home.starts_with('/'))
             dir = utf8_path(e.xdg_config_home) / "mj";
         else if (!e.home.empty())
             dir = utf8_path(e.home) / ".config" / "mj";
