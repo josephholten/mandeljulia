@@ -192,6 +192,52 @@ TEST_CASE("rays that miss the bounding sphere miss") {
     CHECK_FALSE(march(state, camera_ray(state, 11, 11, 5, 5)).hit);
 }
 
+TEST_CASE("autofocus: the depth of what the centre of the view shows") {
+    ViewState state = jan_startup_view();
+    // An odd height has a centre pixel, and its ray is the centre ray.
+    const Ray centre_ray = camera_ray(state, 101, 101, 50, 50);
+    const RayHit centre = march(state, centre_ray);
+    REQUIRE(centre.hit);
+    CHECK(centre_focus_distance(state, 101) == centre.t);
+
+    // Isometric: the centre ray looks at frame.origin along (1, 1, 1, 1) / 2 in view axes;
+    // the focus is the depth along the view axis.
+    ViewState iso = state;
+    iso.lens.projection = Projection::isometric;
+    const Vec4 forward{0.5, 0.5, 0.5, 0.5};
+    const double eye_distance = 3.0;
+    const RayHit iso_hit =
+        march(iso, Ray{(-eye_distance) * forward, forward, centre_ray.pixel_angle});
+    REQUIRE(iso_hit.hit);
+    CHECK(centre_focus_distance(iso, 101) == doctest::Approx(0.5 * iso_hit.t));
+
+    // Section mode through frame.origin, which lies in the set: the cut face is in focus.
+    ViewState section = state;
+    section.divider.enabled = section.divider.follow_camera = true;
+    place_section(section);
+    REQUIRE(centre.t < eye_distance - 0.1);
+    CHECK(centre_focus_distance(section, 101) == doctest::Approx(eye_distance).epsilon(1e-3));
+
+    // Looking down -y from y = 3 at the disk |z0| <= 1 of c = 0: the floor where it lies
+    // above the set.
+    ViewState down = state;
+    down.frame.axes = {Vec4{1, 0, 0, 0}, Vec4{0, 0, 1, 0}, Vec4{0, -1, 0, 0}, Vec4{0, 0, 0, 1}};
+    down.floor.enabled = true;
+    down.floor.height = -1.5;
+    const auto set = centre_focus_distance(down, 101);
+    REQUIRE(set);
+    CHECK(*set == doctest::Approx(2.0).epsilon(0.01));
+    down.floor.height = 1.5;
+    CHECK(centre_focus_distance(down, 101) == doctest::Approx(1.5));
+
+    // Nothing at the centre, and 2D views.
+    ViewState away = state;
+    away.frame.origin = {5, 5, 0, 0};
+    CHECK_FALSE(centre_focus_distance(away, 101));
+    state.slice_dim = 2;
+    CHECK_FALSE(centre_focus_distance(state, 101));
+}
+
 TEST_CASE("shadow rays: blocked by the set, free outside it") {
     for (MarchStep step : {MarchStep::escape_count, MarchStep::distance}) {
         CAPTURE(static_cast<int>(step));

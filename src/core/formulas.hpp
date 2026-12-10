@@ -7,6 +7,8 @@
 #include "core/so4.hpp"
 #include "core/state.hpp"
 
+#include <optional>
+
 namespace mj {
 
 struct Escape {
@@ -69,8 +71,16 @@ struct RayHit {
     int steps = 0; // march steps taken
 };
 
-// The march as the shader does it, including the behaviour flags in state.raymarch.
+// The march as the shader does it, including the behaviour flags in state.raymarch and the
+// divider's clipping (not the flat lighting of its cut face).
 RayHit march(const ViewState& state, const Ray& ray);
+
+// Autofocus: the lens.focus_distance that puts what the centre of a 3D view shows in focus,
+// for the view as drawn (after place_section) at `height` pixels (the march refines hits to
+// half a pixel). That is the depth along the view axis of the first point of the set or of
+// the floor on the centre ray, as the shaders find it; the light, a small marker, is looked
+// past. Nothing if the ray meets neither, and for 2D views and functions.
+std::optional<double> centre_focus_distance(const ViewState& state, int height);
 
 // Jan's shadow ray from a hit towards state.light: 1 if the light is visible, 0.2 if the ray
 // meets the set. It starts shadow_bias off the surface along `normal` and steps with the

@@ -9,6 +9,7 @@
 //                                  field that differs from the defaults
 //   reset KEY, reset all           back to the default
 //   save, png                      the overlay's two buttons
+//   focus                          autofocus, as F
 //   mesh [N] [stl|ply] [Nms]       the quick tab's mesh export, at N^3 voxels
 //   mesh cancel
 //   clear, help
@@ -24,8 +25,8 @@ void install_console_log();
 // Errors and warnings logged since the console tab was last shown.
 int unseen_console_problems();
 
-// Draws the tab. Returns true if a command changed `state`; `requests` gets save, png and
-// mesh, the latter starting from `mesh`.
+// Draws the tab. Returns true if a command changed `state`; `requests` gets save, png, focus
+// and mesh, the latter starting from `mesh`.
 bool draw_console(ViewState& state, OverlayRequests& requests, const MeshExportOptions& mesh);
 
 } // namespace mj

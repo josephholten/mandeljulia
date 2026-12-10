@@ -99,6 +99,7 @@ full list on screen.
 | mouse drag / wheel | 2D: pan / zoom about the cursor; 3D: orbit / dolly about the focus point |
 | right, middle or Shift+drag | pan (3D: moves the focus point in its plane) |
 | L (held, 3D) | carry the light 1.5 in front of the eye (Jan's right-button light) |
+| F (3D) | depth of field, focused on what the centre of the view shows (the overlay's *auto* by the focus slider) |
 | \` (backtick), Tab or Enter, or the *menu* button | overlay (the backtick also while typing in it) |
 | click or tap (2D) | pick the point for the overlay's *Julia at tap* |
 | touch: one finger / two fingers | as the left mouse button / pinch to zoom and pan |
@@ -140,9 +141,8 @@ copy a link and download the state, download a PNG), and the examples menu.
   that differ from the defaults are highlighted; a right click resets one or copies it as a
   console command.
 - *console*: `set KEY VALUE` or `set KEY=VALUE` (the syntax of `mjrender --set`), `get [KEY]`,
-  `reset KEY`, `save`, `png`, `mesh [N] [stl|ply] [Nms]`, `mesh cancel`, `help`; Tab
-  completes keys, Up/Down walk
-  the history. Below the commands is the log of errors, warnings and messages; the tab
+  `reset KEY`, `save`, `png`, `focus` (as F), `mesh [N] [stl|ply] [Nms]`, `mesh cancel`,
+  `help`; Tab completes keys, Up/Down walk the history. Below the commands is the log of errors, warnings and messages; the tab
   counts new problems.
 - *help*: the keys, the fields that differ from the defaults, credits and licences.
 

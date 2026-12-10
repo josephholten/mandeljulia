@@ -104,7 +104,7 @@ const std::vector<std::string>& all_keys() {
     return keys;
 }
 
-constexpr std::string_view k_commands[] = {"clear", "get",   "help", "mesh",
+constexpr std::string_view k_commands[] = {"clear", "focus", "get",  "help", "mesh",
                                            "png",   "reset", "save", "set"};
 
 void help() {
@@ -115,6 +115,8 @@ void help() {
              "get [KEY]                      a field or object; alone: all non-default fields",
              "reset KEY, reset all           back to the default",
              "save, png                      as the buttons: save (web: link) and screenshot",
+             "focus                          as F: depth of field, focused on what the centre",
+             "                               of the 3D view shows",
              "mesh [N] [stl|ply] [Nms]       export the 3D slice as a mesh at N^3 voxels,",
              "                               working at least N ms per frame; the",
              "                               defaults are those of quick, export mesh",
@@ -235,6 +237,8 @@ bool execute(ViewState& state, std::string_view command, OverlayRequests& reques
         action = OverlayAction::save;
     } else if (verb == "png" || verb == "screenshot") {
         action = OverlayAction::screenshot;
+    } else if (verb == "focus") {
+        action = OverlayAction::focus;
     } else if (verb == "mesh") {
         mesh(rest, mesh_options, requests);
     } else if (rest.empty() && command.find('=') != std::string_view::npos) {
