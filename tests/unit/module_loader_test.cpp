@@ -29,9 +29,18 @@ std::size_t entries(const fs::path& directory) {
     return n;
 }
 
+// The test modules sit in the build tree; windows-smoke runs the tests elsewhere, without them
+// (the Wine run in windows-mingw covers the Windows loader).
+bool have_test_modules() {
+    if (fs::exists(MJ_TEST_MODULE_1) && fs::exists(MJ_TEST_MODULE_2)) return true;
+    MESSAGE("test modules not found (run outside the build tree): skipped");
+    return false;
+}
+
 } // namespace
 
 TEST_CASE("module loader: loads copies, sees a new build once it settles, cleans up") {
+    if (!have_test_modules()) return;
     const fs::path out = MJ_MODULE_TEST_OUT;
     fs::remove_all(out);
     fs::create_directories(out);
@@ -89,6 +98,7 @@ TEST_CASE("module loader: loads copies, sees a new build once it settles, cleans
 }
 
 TEST_CASE("module loader: a module without the entry does not load") {
+    if (!have_test_modules()) return;
     const fs::path out = fs::path(MJ_MODULE_TEST_OUT) / "no_entry";
     fs::remove_all(out);
     fs::create_directories(out);
