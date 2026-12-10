@@ -36,7 +36,7 @@ void ReferenceJob::request(const ViewState& state) {
 #ifdef __EMSCRIPTEN__
     compute(); // no threads on the web; without MPFR an orbit takes milliseconds
 #else
-    job->thread = std::jthread(compute);
+    job->thread = std::thread(compute);
 #endif
 }
 

@@ -30,12 +30,15 @@ public:
 
 private:
     struct Job {
+        ~Job() {
+            if (thread.joinable()) thread.join();
+        }
         ViewState target;
         double started = 0.0;
         std::atomic<bool> cancel{false};
         std::atomic<bool> done{false};
         std::shared_ptr<const ReferenceOrbit> result; // set before done
-        std::jthread thread;
+        std::thread thread; // not std::jthread: Apple's libc++ lacks it
     };
     void reap();
 
