@@ -1,0 +1,11 @@
+{
+  "schema": 1,
+  "slice": 2,
+  "iterations": 300,
+  "frame": {
+    "origin": ["0", "0", "-0.5", "0"],
+    "axes": [[0, 0, 1, 0], [0, 0, 0, 1], [1, 0, 0, 0], [0, 1, 0, 0]],
+    "scale": "1.25"
+  },
+  "surface": {"color_mode": "period"}
+}
