@@ -447,9 +447,7 @@ jobs:
           .\mj-windows-x64\mjrender.exe @path --codec h264 --video renders\smoke-h264.mp4
           if ($LASTEXITCODE) { Write-Warning "no H.264 encoder (Windows Server lacks Media Foundation's)" }
           exit 0
-      # A GUI on a CI runner is the least certain part, so it does not hold up a release.
       - name: Start mj, take a screenshot, close it
-        continue-on-error: true
         run: |
           Add-Type -AssemblyName System.Windows.Forms, System.Drawing
           $mj = Start-Process .\mj-windows-x64\mj.exe -ArgumentList 'states\jan_default.json' -PassThru
