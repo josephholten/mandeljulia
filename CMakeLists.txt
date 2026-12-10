@@ -29,6 +29,20 @@ OFF for release packages, which use only the built-in copies" ON)
 include(cmake/Dependencies.cmake)
 include(cmake/Embed.cmake)
 
+# Install layout (cmake --install <build dir> --component app --prefix <folder>): one flat
+# folder for the Windows zip, the usual bin/ and share/ on Linux (the AppImage's AppDir, or a
+# prefix such as ~/.local, with a desktop entry and an icon).
+if(CMAKE_SYSTEM_NAME STREQUAL Linux)
+    include(GNUInstallDirs)
+    set(MJ_INSTALL_BINDIR ${CMAKE_INSTALL_BINDIR})
+    set(MJ_INSTALL_DATADIR ${CMAKE_INSTALL_DATADIR}/mj)
+    set(MJ_INSTALL_LICENSEDIR ${CMAKE_INSTALL_DATADIR}/licenses/mj)
+else()
+    set(MJ_INSTALL_BINDIR .)
+    set(MJ_INSTALL_DATADIR .)
+    set(MJ_INSTALL_LICENSEDIR licenses)
+endif()
+
 add_library(mj_warnings INTERFACE)
 if(MSVC)
     target_compile_options(mj_warnings INTERFACE /W4 /permissive- $<$<BOOL:${MJ_WARNINGS_AS_ERRORS}>:/WX>)
@@ -118,12 +132,12 @@ if(MJ_BUILD_TOOLS)
     endif()
     add_executable(mjrender src/tools/mjrender.cpp)
     target_link_libraries(mjrender PRIVATE mj_headless mj_video mj_warnings)
-    install(TARGETS mjrender RUNTIME DESTINATION . COMPONENT app)
+    install(TARGETS mjrender RUNTIME DESTINATION ${MJ_INSTALL_BINDIR} COMPONENT app)
     add_executable(mjbench src/tools/mjbench.cpp)
     target_link_libraries(mjbench PRIVATE mj_headless mj_warnings)
     add_executable(mjmesh src/tools/mjmesh.cpp)
     target_link_libraries(mjmesh PRIVATE mj_mesh_gpu mj_headless mj_warnings)
-    install(TARGETS mjmesh RUNTIME DESTINATION . COMPONENT app)
+    install(TARGETS mjmesh RUNTIME DESTINATION ${MJ_INSTALL_BINDIR} COMPONENT app)
 endif()
 
 # --- app: SDL3 + Dear ImGui viewer --------------------------------------------------------------
@@ -189,10 +203,17 @@ if(MJ_BUILD_APP)
 
     # mj is self-contained (shaders and licences built in); the package adds example states.
     #   cmake --install <build dir> --component app --prefix <folder>
-    install(TARGETS mj RUNTIME DESTINATION . COMPONENT app)
-    install(DIRECTORY states/ DESTINATION states COMPONENT app)
+    install(TARGETS mj RUNTIME DESTINATION ${MJ_INSTALL_BINDIR} COMPONENT app)
+    install(DIRECTORY states/ DESTINATION ${MJ_INSTALL_DATADIR}/states COMPONENT app)
     # The overlay shows these; the command-line tools have no page of their own.
-    install(DIRECTORY third_party/licenses/ DESTINATION licenses COMPONENT app)
+    install(DIRECTORY third_party/licenses/ DESTINATION ${MJ_INSTALL_LICENSEDIR} COMPONENT app)
+    install(FILES LICENSE DESTINATION ${MJ_INSTALL_LICENSEDIR} RENAME mj.txt COMPONENT app)
+    if(CMAKE_SYSTEM_NAME STREQUAL Linux)
+        install(FILES packaging/linux/mj.desktop
+                DESTINATION ${CMAKE_INSTALL_DATADIR}/applications COMPONENT app)
+        install(FILES packaging/linux/mj.png
+                DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor/256x256/apps COMPONENT app)
+    endif()
 endif()
 
 if(MJ_BUILD_TESTS)

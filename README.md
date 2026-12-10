@@ -33,6 +33,12 @@ projected along the view's fourth axis and drawn as a lit mesh, in 2D as a phase
 **Windows and macOS users: start with [docs/SETUP.md](docs/SETUP.md)**. It covers
 downloading the program, installing a compiler, and building.
 
+**Linux users** can download `mj-linux-x86_64.AppImage` from the repository's **Releases**
+on GitHub and run it without building anything: `chmod +x mj-linux-x86_64.AppImage`, then
+`./mj-linux-x86_64.AppImage` or `./mj-linux-x86_64.AppImage view.json`. It needs glibc 2.35 or newer (Ubuntu 22.04,
+Debian 12, Fedora 36 and later) and holds the command-line tools too, see
+[The Linux AppImage](#the-linux-appimage).
+
 On Linux you need a C++20 compiler (GCC 11+ or Clang 14+), CMake 3.22+, Ninja and SDL3. On
 Arch that is `pacman -S cmake ninja sdl3 yyjson doctest stb glslang`, plus `ffmpeg` for video
 and `mpfr` for deep zoom beyond 1e-23 (see below). Libraries that aren't
@@ -72,7 +78,9 @@ sudo apt install build-essential cmake ninja-build pkg-config libx11-dev libxext
 plus `libavcodec-dev libavformat-dev libswscale-dev` for video and `libmpfr-dev` for deep
 zoom. The render tests' golden images come from a current Mesa; the llvmpipe of these
 distributions (Mesa 22 to 25) differs from them in a few hundred pixels in some scenes, so
-there only that test case fails (`mj_render_tests -tce='*golden*'` runs the rest).
+configure with `-DMJ_RENDER_GOLDENS=OFF` there: the render tests then skip the goldens and
+run everything else. CI builds and tests on all three (job `distros`), and once more with
+`-DMJ_FORCE_FALLBACKS=ON` on Arch (job `fallbacks`).
 
 ### Keys
 
@@ -312,9 +320,9 @@ development builds it reads the shaders from `shaders/` instead, so edits there 
 hot-reloaded. A packaged build can be edited the same way with
 `mj --export-shaders DIR` and then `mj --shaders DIR`.
 
-CI builds `mj-windows-x64.exe` on every push (under *Actions*, as a build artifact). When a
-`v*` tag is pushed, it is attached to a GitHub release together with a zip that also holds
-the example states:
+CI builds `mj-windows-x64.exe` and `mj-linux-x86_64.AppImage` on every push (under
+*Actions*, as build artifacts). When a `v*` tag is pushed, both are attached to a GitHub
+release, together with a zip of the Windows build that also holds the example states:
 
 ```sh
 git tag v0.1.0 && git push origin v0.1.0
@@ -349,6 +357,35 @@ cmake --install build/mingw --component app --prefix mj-windows-x64 --strip
 
 `mj-windows-x64/` then holds what the release zip holds. `wine build/mingw/mj.exe` runs the
 viewer, `wine build/mingw/mjrender.exe ...` renders (wine's OpenGL is the host's).
+
+#### The Linux AppImage
+
+`mj-linux-x86_64.AppImage` (about 8 MB) holds `mj`, `mjrender` and `mjmesh`, the licences,
+a desktop entry and an icon (`packaging/linux/`; the icon is `packaging/linux/icon.json`,
+rendered), and the example states (`--appimage-extract` unpacks them into
+`squashfs-root/usr/share/mj/states`). It runs `mj`, or a tool named as the first argument or
+by the name of a symlink to it:
+
+```sh
+./mj-linux-x86_64.AppImage mjrender --size 3840x2160 view.json
+ln -s mj-linux-x86_64.AppImage mjmesh && ./mjmesh view.json -o view.stl
+```
+
+One file rather than three: the tools are small next to what they share, and a symlink gives
+each its own name. It is built on Ubuntu 22.04, so it runs on glibc 2.35 and newer. SDL3,
+{fmt} and the C++ runtime are linked in (the system's libstdc++ stays free for Mesa's
+drivers), MPFR is bundled, and X11, Wayland and OpenGL come from the system. It has no
+FFmpeg: Ubuntu's is built with GPL encoders, so `mjrender --path` writes PNG frames
+(`--out-dir`) for an `ffmpeg` of your own instead of `--video`. CI's `linux-appimage` job
+builds it in an `ubuntu:22.04` container with `packaging/linux/build-appimage.sh`
+(linuxdeploy, appimagetool and the AppImage runtime pinned by hash), then smoke-tests it
+under Xvfb: `mjrender` images compared with the Arch build's, a small mesh, and `mj` started
+and screenshot (the job's artifacts). The same locally, with podman:
+
+```sh
+podman run --rm -v "$PWD":/src:ro -v "$PWD/build":/out ubuntu:22.04 bash -c \
+  'sh /src/.github/scripts/apt-deps.sh curl file && /src/packaging/linux/build-appimage.sh /out/appimage'
+```
 
 ## Licence
 

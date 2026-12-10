@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=mj
+GenericName=Mandelbrot and Julia set viewer
+Comment=2D and 3D slices of the 4D Mandelbrot/Julia set
+Exec=mj %f
+Icon=mj
+Terminal=false
+Categories=Graphics;Science;Math;
