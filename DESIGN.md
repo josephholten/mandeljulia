@@ -549,6 +549,21 @@ in a Web Worker (see "Deep zoom", Web). On the 780M through Chrome/ANGLE, Jan's 
 (16.7 ms vsync-bound) and renders identically. Not yet: parallel shader compile on the web,
 WebGL context loss, touch input, a file picker.
 
+**Threads on the web: measured, not used.** Besides the MPFR worker, nothing on the web
+runs in parallel. A reference orbit is sequential (only the primary and critical orbits of
+a plane with Z₀ ≠ 0 are independent, at most 2× on a few milliseconds). Of mjmesh's CPU
+stages only `check_mesh` is threaded natively (`parallel_chunks`), and it is under half of
+the CPU time: single-threaded wasm in Chrome takes 63 ms at 128³, 304 ms at 256³ and
+802 ms at 384³ for closing, filling, components, marching cubes, check and STL together,
+and a pthreads build with 16 threads brought 256³ to 241 ms and 384³ to 775 ms. Such a
+build needs SharedArrayBuffer, i.e. COOP/COEP headers: GitHub Pages cannot send them (the
+coi-serviceworker shim reloads the page once; Cloudflare Pages or Netlify can, with a
+`_headers` file), and it does not start without them, so it would mean a second build. A
+pool of postMessage workers would need the mesh code in a module of its own and copies of
+the mesh for each worker. Neither pays for 1.3× on a one-off export; `parallel_chunks` runs
+a single chunk inline, so the web build (one thread) never starts a `std::thread`, and a
+pthreads build would use it unchanged.
+
 Known issues, and what they force on the design (most also help native):
 
 | Issue | Consequence |
