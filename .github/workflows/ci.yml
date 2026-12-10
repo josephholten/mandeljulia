@@ -110,6 +110,104 @@ jobs:
           cmake --build --preset asan
           ctest --preset asan
 
+  distros:
+    # Older distributions, with their own compilers and packages (the README's minimums):
+    # Ubuntu 22.04 (GCC 11, CMake 3.22; {fmt} and tl::expected), Debian 12 (GCC 12; {fmt}) and
+    # Ubuntu 24.04 (GCC 13). Containers rather than the ubuntu-22.04 runner image, which brings
+    # newer compilers and CMake of its own. None packages SDL3 or yyjson, so those are built
+    # from source; ccache keeps that short. Render tests on each one's llvmpipe, without the
+    # golden images, which need a current Mesa (Mesa 22 to 25 differ in a few hundred pixels).
+    name: ${{ matrix.image }}
+    runs-on: ubuntu-24.04
+    container: ${{ matrix.image }}
+    strategy:
+      fail-fast: false
+      matrix:
+        image: ["ubuntu:22.04", "debian:12", "ubuntu:24.04"]
+    env:
+      CMAKE_C_COMPILER_LAUNCHER: ccache
+      CMAKE_CXX_COMPILER_LAUNCHER: ccache
+      CCACHE_MAXSIZE: 500M
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install toolchain and libraries (only what the distribution has)
+        run: sh .github/scripts/apt-deps.sh
+      - name: Restore ccache
+        uses: actions/cache@v4
+        with:
+          path: .ccache
+          key: ccache-${{ matrix.image }}-${{ github.sha }}
+          restore-keys: ccache-${{ matrix.image }}-
+      - name: Configure
+        run: |
+          echo "CCACHE_DIR=$PWD/.ccache" >> "$GITHUB_ENV"
+          cmake --preset ci -DMJ_RENDER_GOLDENS=OFF
+      - name: Build
+        run: cmake --build --preset ci
+      - name: Test (unit, shader validation, render on llvmpipe without goldens)
+        run: ctest --preset ci
+
+  fallbacks:
+    # The {fmt} and tl::expected fallbacks (MJ_FORCE_FALLBACKS) on a current compiler, so the
+    # code path of the older distributions also meets today's warnings and the golden images.
+    runs-on: ubuntu-24.04
+    container: archlinux:latest
+    steps:
+      - name: Install toolchain
+        run: |
+          pacman -Syu --noconfirm --needed base-devel cmake ninja git sdl3 yyjson doctest stb glslang mesa ffmpeg mpfr fmt
+      - uses: actions/checkout@v4
+      - name: Configure
+        run: cmake --preset ci -DMJ_FORCE_FALLBACKS=ON
+      - name: Build
+        run: cmake --build --preset ci
+      - name: Test (unit, shader validation, render on llvmpipe)
+        run: ctest --preset ci
+
+  linux-appimage:
+    # The Linux download, mj-linux-x86_64.AppImage (packaging/linux/build-appimage.sh), built
+    # on Ubuntu 22.04 so that it runs on glibc 2.35 and newer. Then the smoke test: mjrender
+    # images compared with the Arch build's, a small mesh, and mj started under Xvfb.
+    needs: linux
+    runs-on: ubuntu-24.04
+    container: ubuntu:22.04
+    env:
+      CMAKE_C_COMPILER_LAUNCHER: ccache
+      CMAKE_CXX_COMPILER_LAUNCHER: ccache
+      CCACHE_MAXSIZE: 500M
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install toolchain, libraries and the smoke test's tools
+        run: sh .github/scripts/apt-deps.sh curl file python3 xvfb xauth x11-apps imagemagick
+      - name: Restore ccache
+        uses: actions/cache@v4
+        with:
+          path: .ccache
+          key: ccache-appimage-${{ github.sha }}
+          restore-keys: ccache-appimage-
+      - name: Build the AppImage
+        run: |
+          export CCACHE_DIR=$PWD/.ccache
+          packaging/linux/build-appimage.sh build/appimage
+          cp build/appimage/mj-linux-x86_64.AppImage .
+      - uses: actions/download-artifact@v8
+        with:
+          name: smoke-references
+          path: smoke-references
+      - name: Smoke test (mjrender, mjmesh, mj under Xvfb)
+        run: .github/scripts/appimage-smoke.sh mj-linux-x86_64.AppImage appimage-smoke smoke-references
+      - uses: actions/upload-artifact@v7
+        with:
+          name: mj-linux-x86_64
+          path: mj-linux-x86_64.AppImage
+          retention-days: 30
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: appimage-smoke
+          path: appimage-smoke
+          retention-days: 14
+
   windows:
     # The native Visual Studio build that docs/SETUP.md describes (windows preset, vcpkg).
     # Without the video and deepzoom features, so only small vcpkg ports, and release builds
@@ -340,10 +438,10 @@ jobs:
           ctest --preset macos
 
   release:
-    # Tag vX.Y.Z and push the tag: mj.exe and the zip are attached to a GitHub release, once
-    # they have passed on Windows itself.
+    # Tag vX.Y.Z and push the tag: mj.exe, the zip and the AppImage are attached to a GitHub
+    # release, once they have passed their smoke tests (on Windows itself, and under Xvfb).
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [linux, windows-mingw, windows-smoke]
+    needs: [linux, windows-mingw, windows-smoke, linux-appimage]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -351,9 +449,12 @@ jobs:
       - uses: actions/download-artifact@v8
         with:
           name: mj-windows-x64
+      - uses: actions/download-artifact@v8
+        with:
+          name: mj-linux-x86_64
       - name: Create release
         env:
           GH_TOKEN: ${{ github.token }}
         run: >
           gh release create "${{ github.ref_name }}" mj-windows-x64.exe mj-windows-x64.zip
-          --repo "${{ github.repository }}" --title "${{ github.ref_name }}" --generate-notes
+          mj-linux-x86_64.AppImage --repo "${{ github.repository }}" --title "${{ github.ref_name }}" --generate-notes
