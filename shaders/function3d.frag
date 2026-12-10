@@ -1,11 +1,10 @@
 // Colour of the complex function mesh (function3d.vert): the phase portrait of w at the
-// fragment's own u (or the dropped coordinate through the palette), lit by Jan's light from
+// fragment's own u (or the dropped coordinate as a hue), lit by Jan's light from
 // both sides, then Jan's camera pipeline. The slice band dims or drops what lies outside
 // |s - band_center| <= band_width / 2, s the dropped coordinate. With MJ_OUTPUT_VALUES the
 // output is (distance from the eye or -1, s, diffuse, 1).
 
 #include "function_common.glsl"
-#include "palette.glsl"
 
 uniform int u_pass; // 0 background, 1 depth, 2 colour
 uniform float u_scale;
@@ -39,7 +38,9 @@ void main() {
         return;
     }
 
-    vec3 albedo = u_color == 1 ? palette(0.25 * v_fourth / u_scale) : phase_color(function_w(v_u));
+    // The dropped coordinate around the colour wheel once per 2 pi: a dropped arg w colours
+    // like the phase.
+    vec3 albedo = u_color == 1 ? hue_color(v_fourth) : phase_color(function_w(v_u));
     if (u_band == 1 && !in_band)
         albedo = 0.3 * mix(vec3(dot(albedo, vec3(0.2126, 0.7152, 0.0722))), albedo, 0.25);
     vec3 eye = vec3(0.0, 0.0, -u_scale / u_tan_half_fov);

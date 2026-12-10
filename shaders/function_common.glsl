@@ -43,13 +43,18 @@ vec4 surface_point(vec2 u) {
     return vec4(function_z(u), target_coordinates(function_w(u)));
 }
 
-// Wegert's enhanced phase portrait: the hue is arg w (red at 0, then yellow, green, cyan,
-// blue, magenta counterclockwise), darkened towards the start of each band: one per doubling
+// Wegert's enhanced phase portrait: the hue is arg w (hue_color), darkened towards the start of each band: one per doubling
 // of |w| (zeros and poles are where the bands crowd), and u_bands.y sectors of the phase.
+// The colour wheel: red at 0, yellow, green, cyan, blue, magenta, red at 2 pi.
+vec3 hue_color(float angle) {
+    float hue = fract(angle / (2.0 * C_PI));
+    return clamp(abs(mod(6.0 * hue + vec3(0.0, 4.0, 2.0), 6.0) - 3.0) - 1.0, 0.0, 1.0);
+}
+
 // Clipped points (target coordinates at +-u_clip) get no modulus bands: they are flat.
 vec3 phase_color(vec2 w) {
     float hue = fract(atan(w.y, w.x) / (2.0 * C_PI));
-    vec3 color = clamp(abs(mod(6.0 * hue + vec3(0.0, 4.0, 2.0), 6.0) - 3.0) - 1.0, 0.0, 1.0);
+    vec3 color = hue_color(atan(w.y, w.x));
     float shade = 1.0;
     vec2 t = target_coordinates(w);
     bool flat_ = u_clip > 0.0 && (abs(t.x) >= u_clip || (u_target == 0 && abs(t.y) >= u_clip));

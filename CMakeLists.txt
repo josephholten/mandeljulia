@@ -109,6 +109,7 @@ if(MJ_BUILD_APP)
     add_executable(mj
         src/app/controls.cpp
         src/app/file_watch.cpp
+        src/app/function_overlay.cpp
         src/app/main.cpp
         src/app/overlay.cpp
         src/app/reference_job.cpp
