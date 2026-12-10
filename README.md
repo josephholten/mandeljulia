@@ -176,6 +176,13 @@ and his materials, floor, cutaway, lens and ghost mode:
 ./build/release/mjrender --set lens.projection=curvilinear --set surface.color_mode=ghost states/jan_default.json
 ```
 
+and an atmosphere of mj's own: a glow where rays pass close to the set, depth fog and bloom
+(`states/jan_atmosphere.json` has all three):
+
+```sh
+./build/release/mjrender --set atmosphere.glow=true --set atmosphere.fog=true --set atmosphere.bloom=true states/jan_distance.json
+```
+
 ### Tests
 
 `ctest` runs the unit tests and, when the tools are installed, the shader validation

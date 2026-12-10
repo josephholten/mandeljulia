@@ -231,6 +231,62 @@ Deliberate deviations from Jan that are not flags, because they fix precision ra
 - **Jan's screenshot shading limit.** His F12 tiled render keeps whatever `uShadingIterationLimit` the preview quality level last set (24, 48, 96 or 160). His `reference/images/jan_default.png` was rendered with 24, which is why it matches mj best at `shading_iterations: 24`. In mj the state is what is rendered, always.
 - **Jan's screenshot frame.** His screenshots widen the view by `screenshot_ray_frame_scale` (1.219 for his window shape), i.e. tan(fov/2) is scaled by that. To reproduce one, scale both `fov`'s tangent and `frame.scale` by it.
 
+### Atmosphere: glow, fog, bloom (not Jan's)
+
+`atmosphere.*`, all off by default; the overlay has a checkbox for each, with the defaults
+below (tuned on `states/jan_look.json`, `jan_distance.json` and
+`docs/tour/real_julia_family.json`). `states/jan_atmosphere.json` turns all three on.
+
+- **Glow** (`glow`, `glow_strength` 0.3, `glow_radius` 0.06, `glow_color_mode` `palette` or
+  `color`, `glow_color`): the primary march sums exp(−d/r)·step over its steps, d the
+  distance estimate there, so the sum is about the length of the ray within r of the set: a
+  soft halo around filaments and dust, brighter where rays graze, and a faint sheen on
+  surfaces. `palette` colours it with the surface colouring at the ray's closest approach,
+  scaled to full brightness. With `march: escape_count` there is no distance estimate, so d
+  is taken from the step's escape count n as 0.6/(n² + 1): the median distance estimate of
+  points with that n in [−2, 2]⁴, within 30 % for n < 13. The halo is then wider and shows
+  the steps of n (level sets of the escape time) where it is faint; `march: distance` gives
+  the exact one.
+- **Fog** (`fog`, `fog_density` 1.5, `fog_color`): exponential in the depth beyond
+  frame.scale/2 in front of the point looked at, in units of frame.scale, so a view looks the
+  same at any zoom and the front of the set stays clear. Its colour is `fog_color` shaded
+  with the vertical gradient of Jan's background; the default is the background's mean, so
+  the set fades into the background and the background itself is unchanged. Misses count as
+  ending at max_distance; the glow is fogged at its closest approach; with materials, only
+  the primary ray's depth counts.
+- **Bloom** (`bloom`, `bloom_strength` 1, `bloom_threshold` 0.3, `bloom_radius` 0.08): a pass
+  over the finished image (`gpu/bloom.*`, `shaders/bloom_*.frag`). What exceeds the threshold
+  (soft knee of half the threshold) is halved down a chain of RGBA16F levels with the dual
+  filter (Bjørge 2015: 5 taps down, 8 up), each level adding the blurs of all coarser ones,
+  the coarsest spanning `bloom_radius` of the image height (fractionally weighted, so the
+  look neither depends on the resolution nor jumps with the radius); strength times their
+  normalised sum is added when the image is shown. It runs on the image as the raymarch
+  shader leaves it, after Jan's camera pipeline: with tone mapping off (his default) that is
+  linear and unclamped, so the light sphere and its glow exceed 1; with tone mapping the
+  threshold applies to tone-mapped values. Moving tone mapping behind the bloom would have
+  meant splitting `camera_post` out of the shader for this one feature, and Jan's look stays
+  below 1 anyway (hence the low threshold).
+  The viewer blurs its accumulated mean after each new sample and composites while
+  presenting (`Accumulator` → `Bloom::present`, at any adaptive resolution); offscreen
+  renders (mjrender, F12, render tests, mjbench) draw into an RGBA16F target, blur, and
+  composite into the RGBA8 one. Without half-float render targets (WebGL 2 without
+  `EXT_color_buffer_float`, which the accumulator needs too) the image is shown without
+  bloom.
+
+Glow and fog live in `shaders/atmosphere.glsl`, included by `raymarch3d.frag`; with them
+off they cost a uniform branch per pixel and per march step: mjbench's 3D scenes are within
+noise of before (minimum frame times within 1 %, the spread between runs). Costs with them on, Radeon 780M,
+1920×1080, minimum frame times over 4 × 20 frames (`3d_close` / `3d_jan_default` /
+`3d_rotated`):
+
+| | escape_count | + glow | + fog | + bloom | all three | distance | + glow |
+|---|---|---|---|---|---|---|---|
+| ms | 30.9 / 23.7 / 17.0 | +3 / +10 / +14 % | ±0 | ±0 / +1.9 / +1.4 ms | +0 / +18 / +23 % | 11.1 / 9.7 / 8.1 | +3 / +4 / +4 % |
+
+The bloom passes alone take 0.5 ms at 1080p and 1.4 ms at 4K (measured on a view with
+nothing to march); glow with escape counts costs relatively more because its far steps are
+cheap.
+
 ## Performance plan
 
 - A lean shader per mode: a few hundred lines, not Jan's ~4k. Compile in under a second, which also makes hot reload pleasant.
