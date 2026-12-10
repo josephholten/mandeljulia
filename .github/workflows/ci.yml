@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
 
 # A newer push to the same branch cancels the older run (saves Actions minutes), except on
-# main, where every commit gets its Windows build and the vcpkg cache gets filled.
+# main, where every commit gets its Windows builds and the dependency caches get filled.
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
@@ -35,6 +35,21 @@ jobs:
         run: cmake --build --preset ci
       - name: Test (unit, shader validation, render on llvmpipe)
         run: ctest --preset ci
+      - name: Render references for windows-smoke (llvmpipe)
+        if: matrix.compiler == 'gcc'
+        env:
+          LIBGL_ALWAYS_SOFTWARE: 1
+          GALLIUM_DRIVER: llvmpipe
+        run: >
+          ./build/ci/mjrender --size 320x180 --ss 1 --out-dir smoke-references
+          states/mandelbrot.json states/jan_default.json bench/2d_deep_spiral_1e-50.json
+      - name: Upload references for windows-smoke
+        if: matrix.compiler == 'gcc'
+        uses: actions/upload-artifact@v7
+        with:
+          name: smoke-references
+          path: smoke-references
+          retention-days: 7
       - name: Upload rendered images (and diffs, if any)
         if: always() && matrix.compiler == 'gcc'
         uses: actions/upload-artifact@v7
@@ -96,8 +111,9 @@ jobs:
           ctest --preset asan
 
   windows:
-    # Also produces the download for Windows users: mj.exe is self-contained (SDL3, the C
-    # runtime, shaders and licences built in); the zip adds the example states and licences.
+    # The native Visual Studio build that docs/SETUP.md describes (windows preset, vcpkg).
+    # Without the video and deepzoom features, so only small vcpkg ports, and release builds
+    # only. The download comes from windows-mingw.
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -113,17 +129,20 @@ jobs:
           New-Item -ItemType Directory -Force $cache | Out-Null
           "VCPKG_ROOT=$root" >> $env:GITHUB_ENV
           "VCPKG_BINARY_SOURCES=clear;files,$cache,readwrite" >> $env:GITHUB_ENV
-      # vcpkg builds SDL3, FFmpeg and MPFR from source on a cold cache (most of an hour). The
-      # cache is saved even when the run fails or is cancelled, so no build is done twice; its
-      # key names the packages it holds, so an unchanged set is not saved again.
+      # vcpkg builds SDL3 and the small libraries from source on a cold cache. The cache is
+      # saved even when configuring fails or times out, so a cold build resumes where it
+      # stopped; its key names the packages it holds, so an unchanged set is not saved again.
       - name: Restore built vcpkg packages
         uses: actions/cache/restore@v4
         with:
           path: ${{ runner.temp }}\vcpkg-cache
-          key: vcpkg-windows-static-${{ hashFiles('vcpkg.json') }}
-          restore-keys: vcpkg-windows-static-${{ hashFiles('vcpkg.json') }}
+          key: vcpkg-windows-static-release-${{ hashFiles('vcpkg.json') }}
+          restore-keys: vcpkg-windows-static-release-${{ hashFiles('vcpkg.json') }}
       - name: Configure (only built-in shaders, as in a release)
-        run: cmake --preset windows -DMJ_SOURCE_SHADERS=OFF
+        timeout-minutes: 45
+        run: >
+          cmake --preset windows -DMJ_SOURCE_SHADERS=OFF
+          -DVCPKG_TARGET_TRIPLET=x64-windows-static-release
       - name: Name the built vcpkg packages
         id: vcpkg-packages
         if: always()
@@ -137,17 +156,61 @@ jobs:
         uses: actions/cache/save@v4
         with:
           path: ${{ runner.temp }}\vcpkg-cache
-          key: vcpkg-windows-static-${{ hashFiles('vcpkg.json') }}-${{ steps.vcpkg-packages.outputs.hash }}
+          key: vcpkg-windows-static-release-${{ hashFiles('vcpkg.json') }}-${{ steps.vcpkg-packages.outputs.hash }}
       - name: Build
         run: cmake --build --preset windows
       - name: Test (unit; glslang is not installed here)
         run: ctest --preset windows
+
+  windows-mingw:
+    # The Windows download, cross-compiled on Linux with MinGW-w64 (cmake/mingw): mj.exe is
+    # self-contained (SDL3, the C++ runtime, shaders and licences built in); the zip adds the
+    # example states and licences. The dependencies are built once per change to cmake/mingw
+    # or to the compiler, and come from the cache otherwise.
+    runs-on: ubuntu-24.04
+    container: archlinux:latest
+    env:
+      WINEDLLOVERRIDES: mscoree,mshtml= # wine without Mono and Gecko: not needed, and slow
+    steps:
+      - name: Install toolchain
+        run: pacman -Syu --noconfirm --needed base-devel cmake ninja git nasm mingw-w64-gcc wine
+      - uses: actions/checkout@v4
+      - name: Name the compiler
+        id: compiler
+        run: echo "version=$(x86_64-w64-mingw32-gcc -dumpversion)" >> "$GITHUB_OUTPUT"
+      # Saved right after it is built, so that a failure further down does not lose it.
+      - name: Restore the dependencies
+        id: deps
+        uses: actions/cache/restore@v4
+        with:
+          path: build/mingw-deps
+          key: mingw-deps-${{ hashFiles('cmake/mingw/**') }}-gcc${{ steps.compiler.outputs.version }}
+      - name: Build the dependencies (SDL3, GMP, MPFR, SVT-AV1, FFmpeg)
+        if: steps.deps.outputs.cache-hit != 'true'
+        run: cmake/mingw/build-deps.sh
+      - name: Save the dependencies
+        if: steps.deps.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: build/mingw-deps
+          key: ${{ steps.deps.outputs.cache-primary-key }}
+      - name: Configure
+        run: cmake --preset mingw
+      - name: Build
+        run: cmake --build --preset mingw
+      - name: Test (unit, under wine)
+        run: ctest --preset mingw
       - name: Package
-        shell: pwsh
         run: |
-          cmake --install build/windows --config Release --component app --prefix mj-windows-x64
-          Compress-Archive -Path mj-windows-x64 -DestinationPath mj-windows-x64.zip
-          Copy-Item mj-windows-x64/mj.exe mj-windows-x64.exe
+          cmake --install build/mingw --component app --prefix mj-windows-x64 --strip
+          bsdtar -a -cf mj-windows-x64.zip mj-windows-x64
+          cp mj-windows-x64/mj.exe mj-windows-x64.exe
+          # For windows-smoke: the test programs, and where they expect the source tree.
+          mkdir mj-windows-x64-tests
+          cp build/mingw/tests/mj_unit_tests.exe build/mingw/tests/mj_video_tests.exe \
+             build/mingw/tests/mj_mesh_tests.exe mj-windows-x64-tests/
+          x86_64-w64-mingw32-strip mj-windows-x64-tests/*.exe
+          pwd > mj-windows-x64-tests/source-dir.txt
       - uses: actions/upload-artifact@v7
         with:
           name: mj-windows-x64
@@ -155,6 +218,109 @@ jobs:
             mj-windows-x64.exe
             mj-windows-x64.zip
           retention-days: 30
+      - uses: actions/upload-artifact@v7
+        with:
+          name: mj-windows-x64-tests
+          path: mj-windows-x64-tests
+          retention-days: 7
+
+  windows-smoke:
+    # The MinGW build on Windows itself, with nothing built here: the unit tests, mjrender's
+    # images compared with the Linux build's, a short video, and mj started once. The runners
+    # have no GPU and Windows' own OpenGL is 1.1, so Mesa's llvmpipe from mesa-dist-win goes
+    # next to the exes as opengl32.dll.
+    needs: [linux, windows-mingw]
+    runs-on: windows-latest
+    env:
+      GALLIUM_DRIVER: llvmpipe
+      MESA_VERSION: 26.3.1
+      MESA_SHA256: 64e84cf13d67dd354640bf443ed0445e6a83afd06a5729f0750b3744d633b3f1
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v8
+        with:
+          name: mj-windows-x64
+      - uses: actions/download-artifact@v8
+        with:
+          name: mj-windows-x64-tests
+          path: tests
+      - uses: actions/download-artifact@v8
+        with:
+          name: smoke-references
+          path: references
+      - name: Restore Mesa
+        id: mesa
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}\mesa
+          key: mesa-dist-win-${{ env.MESA_VERSION }}-x64-llvmpipe
+      - name: Download Mesa
+        if: steps.mesa.outputs.cache-hit != 'true'
+        run: |
+          $archive = "$env:RUNNER_TEMP\mesa3d.7z"
+          Invoke-WebRequest -OutFile $archive -Uri "https://github.com/pal1000/mesa-dist-win/releases/download/$env:MESA_VERSION/mesa3d-$env:MESA_VERSION-release-msvc.7z"
+          if ((Get-FileHash $archive -Algorithm SHA256).Hash -ne $env:MESA_SHA256) { throw "mesa3d: wrong checksum" }
+          7z e -y "-o$env:RUNNER_TEMP\mesa" $archive x64\opengl32.dll x64\libgallium_wgl.dll
+          if ($LASTEXITCODE) { throw "7z failed" }
+      - name: Unpack
+        run: |
+          Expand-Archive mj-windows-x64.zip -DestinationPath .
+          Copy-Item tests\*.exe, "$env:RUNNER_TEMP\mesa\*.dll" mj-windows-x64
+          Get-ChildItem mj-windows-x64
+          # The tests read the source tree at its path in the Linux container (/__w/...), which
+          # here means that path on the current drive: a junction to the checkout.
+          $source = (Get-Content tests\source-dir.txt).Trim().TrimStart('/').Replace('/', '\')
+          $link = Join-Path (Get-Location).Drive.Root $source
+          New-Item -ItemType Directory -Force (Split-Path $link) | Out-Null
+          New-Item -ItemType Junction -Path $link -Target (Get-Location).Path | Out-Null
+      - name: Unit tests
+        run: |
+          foreach ($test in 'mj_unit_tests', 'mj_video_tests', 'mj_mesh_tests') {
+            & ".\mj-windows-x64\$test.exe"
+            if ($LASTEXITCODE) { throw "$test failed" }
+          }
+      - name: Render (2D, 3D, deep zoom with MPFR) and compare with Linux
+        run: |
+          .\mj-windows-x64\mjrender.exe --size 320x180 --ss 1 --out-dir renders `
+            states\mandelbrot.json states\jan_default.json bench\2d_deep_spiral_1e-50.json
+          if ($LASTEXITCODE) { throw "mjrender failed" }
+          python .github\scripts\compare_images.py references renders
+          if ($LASTEXITCODE) { throw "the images differ from the Linux build's" }
+      - name: Encode a video (SVT-AV1; Media Foundation's H.264 if Windows has it)
+        run: |
+          $path = '--path', 'paths\deep_zoom.path.json', '--frames', '0:6', '--size', '320x180', '--ss', '1'
+          .\mj-windows-x64\mjrender.exe @path --codec av1 --video renders\smoke-av1.mkv
+          if ($LASTEXITCODE) { throw "AV1 encoding failed" }
+          .\mj-windows-x64\mjrender.exe @path --codec h264 --video renders\smoke-h264.mp4
+          if ($LASTEXITCODE) { Write-Warning "no H.264 encoder (Windows Server lacks Media Foundation's)" }
+          exit 0
+      # A GUI on a CI runner is the least certain part, so it does not hold up a release.
+      - name: Start mj, take a screenshot, close it
+        continue-on-error: true
+        run: |
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          $mj = Start-Process .\mj-windows-x64\mj.exe -ArgumentList 'states\jan_default.json' -PassThru
+          $null = $mj.Handle # without it, ExitCode stays empty
+          Start-Sleep -Seconds 20
+          $screen = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+          $shot = New-Object System.Drawing.Bitmap $screen.Width, $screen.Height
+          [System.Drawing.Graphics]::FromImage($shot).CopyFromScreen($screen.Location, [System.Drawing.Point]::Empty, $screen.Size)
+          $shot.Save("$PWD\renders\mj-screenshot.png")
+          if ($mj.HasExited) { throw "mj exited by itself with code $($mj.ExitCode)" }
+          $mj.Refresh()
+          "window: $($mj.MainWindowTitle)"
+          if (-not $mj.CloseMainWindow()) { $mj.Kill(); throw "mj has no window" }
+          if (-not $mj.WaitForExit(30000)) { $mj.Kill(); throw "mj did not close" }
+          if ($mj.ExitCode -ne 0) { throw "mj exited with code $($mj.ExitCode)" }
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: windows-smoke
+          path: renders
+          retention-days: 14
 
   macos:
     # macOS runners cost ten times the Linux minutes: only for tags and manual runs.
@@ -171,9 +337,10 @@ jobs:
           ctest --preset macos
 
   release:
-    # Tag vX.Y.Z and push the tag: mj.exe and the zip are attached to a GitHub release.
+    # Tag vX.Y.Z and push the tag: mj.exe and the zip are attached to a GitHub release, once
+    # they have passed on Windows itself.
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [linux, windows]
+    needs: [linux, windows-mingw, windows-smoke]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
