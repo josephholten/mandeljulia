@@ -101,8 +101,11 @@ TEST_CASE("random voxel grids give closed manifolds, one surface per solid compo
     // Exercises all 256 cube cases with both ambiguous-face patterns.
     std::mt19937 rng(5);
     // Rows of 11, 64 and 70 voxels: within one word, exactly one, across two.
-    for (const auto& [density, nx] :
+    for (const auto& setting :
          {std::pair{0.2, 11}, {0.5, 11}, {0.8, 11}, {0.5, 64}, {0.35, 70}, {0.65, 70}}) {
+        // Variables, not a structured binding: INFO captures them, which Clang 14 refuses.
+        const double density = setting.first;
+        const int nx = setting.second;
         std::bernoulli_distribution bit(density);
         std::uniform_real_distribution<float> magnitude(0.01f, 1.0f);
         const VoxelBox box = make_voxel_box({0, 0, 0}, {0.1 * nx, 0.9, 0.7}, nx);

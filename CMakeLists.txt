@@ -35,6 +35,9 @@ if(MSVC)
 else()
     target_compile_options(mj_warnings INTERFACE -Wall -Wextra -Wpedantic -Wshadow -Wconversion -Wno-sign-conversion
                            $<$<BOOL:${MJ_WARNINGS_AS_ERRORS}>:-Werror>)
+    # GCC 12 warns wrongly about "literal" + std::string (GCC bug 105329).
+    target_compile_options(mj_warnings INTERFACE
+        $<$<AND:$<CXX_COMPILER_ID:GNU>,$<VERSION_LESS:$<CXX_COMPILER_VERSION>,13>>:-Wno-restrict>)
 endif()
 
 # --- core: pure C++, no GL, no SDL --------------------------------------------------------------

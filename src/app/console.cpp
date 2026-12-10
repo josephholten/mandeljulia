@@ -97,8 +97,8 @@ const std::vector<std::string>& all_keys() {
             out.push_back(std::move(path));
         }
         std::ranges::sort(out);
-        const auto [first, last] = std::ranges::unique(out);
-        out.erase(first, last);
+        // Not std::ranges::unique: its subrange breaks Clang 14 with libstdc++ 11 (Ubuntu 22.04).
+        out.erase(std::unique(out.begin(), out.end()), out.end());
         return out;
     }();
     return keys;
