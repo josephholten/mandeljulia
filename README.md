@@ -270,7 +270,8 @@ without MPFR and FFmpeg.
 
 Needs `pacman -S mingw-w64-gcc nasm` (and `wine` for the tests). The dependencies (SDL3,
 GMP, MPFR, SVT-AV1 and FFmpeg, versions and hashes in `cmake/mingw/build-deps.sh`) are built
-once into `build/mingw-deps`, in about three minutes on 16 cores:
+once into `build/mingw-deps` (about seven minutes on two cores; `CMAKE_BUILD_PARALLEL_LEVEL`
+sets how many it uses, all by default), and mj then in a minute and a half:
 
 ```sh
 cmake/mingw/build-deps.sh
