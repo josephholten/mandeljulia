@@ -177,6 +177,8 @@ struct Hit {
     int steps;
 };
 
+#include "atmosphere.glsl"
+
 #ifdef MJ_GHOST
 // Jan's ghost colour mode (the raymarch3d_ghost programs): each march step adds its escape
 // count, as s = (n + 1) / (n + 33) with density s^3 over the step's length; the ray is tinted
@@ -223,6 +225,8 @@ Hit march(vec4 origin, vec4 direction, float t, float t_end, int max_steps) {
     g_ghost_peak = -1;
 #endif
     bool use_distance = flag(MJ_FLAG_DISTANCE);
+    bool glow = g_glow_armed;
+    g_glow_armed = false;
     Hit result = Hit(false, 0.0, vec4(0.0), 0);
     float t_outside = -1.0; // last sample known to escape
     Orbit hit_orbit;        // the hit sample's orbit, if it escaped (distance hit)
@@ -273,6 +277,7 @@ Hit march(vec4 origin, vec4 direction, float t, float t_end, int max_steps) {
             g_ghost_peak_signal = signal;
         }
 #endif
+        if (glow) glow_step(estimate, escape, t, step_size);
         t_outside = t;
         t += step_size;
     }
@@ -503,6 +508,7 @@ vec4 g_values = vec4(-1.0, 0.0, 1.0, 0.0);
 #else
 // The colour seen along a camera ray, before the camera pipeline.
 vec3 shade_ray(vec4 origin, vec4 direction, vec2 screen) {
+    atmosphere_begin();
     vec3 glow = light_glow(origin, direction);
     float t_start, t_end;
     Hit hit = Hit(false, 0.0, vec4(0.0), 0);
@@ -538,7 +544,9 @@ vec3 shade_ray(vec4 origin, vec4 direction, vec2 screen) {
               + albedo * u_surface_glow;
     }
     g_values = vec4(hit.hit ? hit.t : -1.0, diffuse, visibility, float(hit.steps));
-    return color;
+    bool light_seen = light_t >= 0.0 && light_t <= u_max_distance && (!hit.hit || light_t < hit.t);
+    return atmosphere(color, origin, direction,
+                      light_seen ? light_t : hit.hit ? hit.t : u_max_distance, screen);
 }
 #endif
 

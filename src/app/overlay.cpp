@@ -119,6 +119,12 @@ bool edit_look(ViewState& state) {
         edited |= combo("##floor mode", state.floor.mode, k_floor_mode_names);
         ImGui::PopItemWidth();
     }
+    // The atmosphere, with its defaults (state files and --set tune it).
+    edited |= ImGui::Checkbox("glow", &state.atmosphere.glow);
+    ImGui::SameLine();
+    edited |= ImGui::Checkbox("fog", &state.atmosphere.fog);
+    ImGui::SameLine();
+    edited |= ImGui::Checkbox("bloom", &state.atmosphere.bloom);
     return edited;
 }
 

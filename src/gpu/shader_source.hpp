@@ -7,9 +7,11 @@
 #include "core/state.hpp"
 
 #include <filesystem>
+#include <iterator>
 #include <optional>
 #include <span>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace mj {
@@ -82,7 +84,19 @@ inline constexpr ProgramSpec k_programs[] = {
      "MJ_LENS 1\n#define MJ_GHOST 1"},
     {"raymarch3d_optics_lens_ghost", "fullscreen.vert", "raymarch3d.frag",
      "MJ_OPTICS 1\n#define MJ_LENS 1\n#define MJ_GHOST 1"},
+    // atmosphere.bloom (gpu/bloom.cpp), found by name with program_index; new raymarch3d
+    // variants go above them, at 3 + variant:
+    {"bloom_down", "fullscreen.vert", "bloom_down.frag"},
+    {"bloom_up", "fullscreen.vert", "bloom_up.frag"},
+    {"bloom_present", "fullscreen.vert", "bloom_present.frag"},
 };
+
+// The k_programs index of the program called `name`, -1 if none.
+constexpr int program_index(std::string_view name) {
+    for (int i = 0; i < static_cast<int>(std::size(k_programs)); ++i)
+        if (name == k_programs[i].name) return i;
+    return -1;
+}
 
 // Programs of the command-line tools, which build their own; validated like k_programs.
 inline constexpr ProgramSpec k_tool_programs[] = {

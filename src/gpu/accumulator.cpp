@@ -58,6 +58,7 @@ bool Accumulator::draw(Renderer& renderer, const ViewState& state, int window_wi
         reference_ = renderer.reference().get();
         build_generation_ = renderer.build_generation();
         samples_ = 0;
+        bloom_current_ = false;
     }
     const bool drawing = samples_ < k_max_samples;
     if (drawing) {
@@ -88,6 +89,12 @@ bool Accumulator::draw(Renderer& renderer, const ViewState& state, int window_wi
         } else {
             ++samples_;
         }
+    }
+    if (uses_bloom(state)) {
+        if (drawing || !bloom_current_)
+            bloom_current_ = bloom_.update(renderer, texture_, width, height, state.atmosphere);
+        bloom_.present(renderer, texture_, window_width, window_height, state.atmosphere);
+        return drawing;
     }
     renderer.present(texture_, window_width, window_height);
     return drawing;

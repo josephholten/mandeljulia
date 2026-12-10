@@ -7,8 +7,10 @@
 // almost nothing.
 //
 // The mean may have fewer pixels than the window (adaptive resolution in the viewer); it is
-// then stretched over it, filtered.
+// then stretched over it, filtered. Bloom (gpu/bloom) blurs the mean after each sample and
+// is added when it is shown.
 
+#include "gpu/bloom.hpp"
 #include "gpu/renderer.hpp"
 
 namespace mj {
@@ -42,6 +44,8 @@ private:
     const ReferenceOrbit* reference_ = nullptr;
     DrawMode mode_ = DrawMode::float32;
     int build_generation_ = -1;
+    Bloom bloom_;
+    bool bloom_current_ = false; // bloom_ was updated from the current mean
 };
 
 } // namespace mj
