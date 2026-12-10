@@ -77,6 +77,23 @@ EM_JS(char*, js_opened_file, (), {
     Module.mjOpened = null;
     return path ? stringToNewUTF8(path) : 0;
 });
+
+// localStorage throws where storage is disabled (some private modes, sandboxed frames).
+EM_JS(char*, js_load_settings, (), {
+    try {
+        const text = localStorage.getItem('mj.settings');
+        return text === null ? 0 : stringToNewUTF8(text);
+    } catch (e) { return 0; }
+});
+
+EM_JS(int, js_store_settings, (const char* json), {
+    try { localStorage.setItem('mj.settings', UTF8ToString(json)); return 1; }
+    catch (e) { return 0; }
+});
+
+EM_JS(int, js_pointer_locked, (), {
+    return document.pointerLockElement ? 1 : 0;
+});
 // clang-format on
 
 std::string take(char* text) {
@@ -112,6 +129,18 @@ void choose_file() {
 
 std::filesystem::path opened_file() {
     return take(js_opened_file());
+}
+
+std::string load_settings() {
+    return take(js_load_settings());
+}
+
+bool store_settings(const std::string& json) {
+    return js_store_settings(json.c_str()) != 0;
+}
+
+bool pointer_locked() {
+    return js_pointer_locked() != 0;
 }
 
 } // namespace mj::web

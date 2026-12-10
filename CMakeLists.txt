@@ -62,6 +62,7 @@ add_library(mj_core STATIC
     src/core/image.cpp
     src/core/path.cpp
     src/core/perturbation.cpp
+    src/core/settings.cpp
     src/core/so4.cpp
     src/core/state.cpp
 )
@@ -158,6 +159,10 @@ endif()
 
 # --- app: SDL3 + Dear ImGui viewer --------------------------------------------------------------
 if(MJ_BUILD_APP)
+    # Key names and bindings (SDL, no window): the viewer's and the unit tests'.
+    add_library(mj_input STATIC src/app/bindings.cpp)
+    target_link_libraries(mj_input PUBLIC mj_core SDL3::SDL3 PRIVATE mj_warnings)
+
     add_executable(mj
         src/app/console.cpp
         src/app/controls.cpp
@@ -168,9 +173,11 @@ if(MJ_BUILD_APP)
         src/app/mesh_export.cpp
         src/app/overlay.cpp
         src/app/reference_job.cpp
+        src/app/settings_overlay.cpp
+        src/app/user_settings.cpp
         src/app/widgets.cpp
     )
-    target_link_libraries(mj PRIVATE mj_gpu mj_mesh_gpu mj_imgui SDL3::SDL3 mj_warnings)
+    target_link_libraries(mj PRIVATE mj_gpu mj_mesh_gpu mj_input mj_imgui SDL3::SDL3 mj_warnings)
 
     file(GLOB licenses CONFIGURE_DEPENDS ${PROJECT_SOURCE_DIR}/third_party/licenses/*.txt)
     mj_embed(mj FUNCTION embedded_licenses FILES ${licenses})

@@ -85,8 +85,9 @@ run everything else. CI builds and tests on all three (job `distros`), and once 
 
 ### Keys
 
-They follow Jan's application where it makes sense. The overlay's *help* tab shows the
-full list on screen.
+They follow Jan's application where it makes sense. These are the defaults; every key and
+mouse binding can be changed in the overlay's *settings* tab or in `settings.json` (see
+[Settings](#settings)), and the *help* tab lists the ones in effect.
 
 | Key | Action |
 | --- | --- |
@@ -98,6 +99,8 @@ full list on screen.
 | R | back to the view in the state file |
 | mouse drag / wheel | 2D: pan / zoom about the cursor; 3D: orbit / dolly about the focus point |
 | right, middle or Shift+drag | pan (3D: moves the focus point in its plane) |
+| Shift+wheel / Alt+wheel | rotate smoothly into the fourth axis: plane 13 (Jan's wheel) / plane 03 |
+| M (3D) | mouse look: the mouse turns the view about the eye, without a button; M or Esc leaves |
 | L (held, 3D) | carry the light 1.5 in front of the eye (Jan's right-button light) |
 | F (3D) | depth of field, focused on what the centre of the view shows (the overlay's *auto* by the focus slider) |
 | \` (backtick), Tab or Enter, or the *menu* button | overlay (the backtick also while typing in it) |
@@ -144,6 +147,7 @@ copy a link and download the state, download a PNG), and the examples menu.
   `reset KEY`, `save`, `png`, `focus` (as F), `mesh [N] [stl|ply] [Nms]`, `mesh cancel`,
   `help`; Tab completes keys, Up/Down walk the history. Below the commands is the log of errors, warnings and messages; the tab
   counts new problems.
+- *settings*: key and mouse bindings, presets, mouse sensitivity; see [Settings](#settings).
 - *help*: the keys, the fields that differ from the defaults, credits and licences.
 
 **Section mode** (3D): flying into the solid turns the screen one colour, since every ray
@@ -151,6 +155,95 @@ starts inside the set. The overlay's *section* checkbox (`divider.follow_camera`
 Jan's divider to the camera at `divider.depth` times the distance to the point looked at
 (1: through it), so the screen shows a cross-section; `divider.face = flat` lights the cut
 face as a plane, and *period colours* colours it by the period of the attracting cycle.
+
+### Settings
+
+mj keeps its own settings, apart from the state files: key and mouse bindings, mouse
+sensitivity, inverted mouse look, the movement speed and whether the overlay shows at start,
+and optionally a state to start with (`"start": "tour/seahorse"`, used when mj is started
+without a file). The overlay's *settings* tab edits them and saves every change; it shows the
+file it uses and offers *reset all*. Nothing is written until something is changed, and the
+command-line tools (`mjrender`, `mjmesh`, `mjstate`, `mjbench`) never read it.
+
+The file is the first of:
+
+1. `mj --settings FILE`, then the `MJ_SETTINGS` environment variable;
+2. `settings.json` next to the executable, if it exists: a portable install, e.g. on a USB
+   stick (create an empty `{}` there to switch to it);
+3. the per-user file: `$XDG_CONFIG_HOME/mj/settings.json` (by default
+   `~/.config/mj/settings.json`) on Linux and BSD, `%APPDATA%\mj\settings.json` on Windows,
+   `~/Library/Application Support/mj/settings.json` on macOS.
+
+The working directory is never searched. On the web, the settings live in the browser's
+local storage (`mj.settings`). An unknown key in the file is reported and ignored; a broken
+file is reported, mj runs with the defaults, and the file is left alone until the *settings*
+tab is told to replace it. Any field may be left out:
+
+```json
+{
+  "keys": {
+    "move_down": ["Left Shift"],
+    "mouse_look": ["M", "Ctrl+L"],
+    "screenshot": ["F12", "Shift+P"]
+  },
+  "mouse": {
+    "sensitivity": 0.7,
+    "invert_y": false,
+    "buttons": { "roll": ["Ctrl+Left"], "zoom_to_mouse": ["Ctrl+Wheel"] }
+  },
+  "move_speed": 0.5,
+  "overlay": true,
+  "start": "jan_default"
+}
+```
+
+Keys are written as SDL names them (`"Space"`, `"Return"`, `"Keypad +"`, `"Left Shift"`,
+`"F1"`, letters and symbols as themselves), with modifiers `Ctrl`, `Shift`, `Alt` and `GUI`
+(also `Cmd`, `Super`) in front: `"Ctrl+O"`, `"Shift+1"`. A press fires the bindings whose
+modifiers are all held, and of those only the ones naming the most: with `R` and `Ctrl+R`
+bound, Ctrl+R only reloads, while Shift+R still resets. Movement, turning and the light work
+by physical key, so W/A/S/D stay in place on AZERTY and QWERTZ keyboards; a bare modifier such
+as `"Left Shift"` can be bound to them. The *help* tab and the *settings* tab list the action
+names; in the *settings* tab a click on a key rebinds it (press the new one; Esc cancels), a
+right click removes it, and *add* adds another. A key already in use elsewhere is flagged,
+with the choice of removing it there or keeping both.
+
+Mouse bindings map a button (`Left`, `Middle`, `Right`, `X1`, `X2`, or `Wheel`) with
+modifiers, and possibly one other button held (`"Middle+Wheel"`), to a manipulator: `orbit`,
+`pan`, `roll` (around the view axis, following the pointer's angle about the window's
+centre), `zoom` (drag up, or the wheel: dolly towards the focus point), `zoom_to_mouse`
+(towards the point under the cursor), `rotate_4d_y` and `rotate_4d_x` (the wheel, or a drag,
+rotates in the planes 13 and 03, out of the 3D slice into the fourth axis), `look` (a click
+starts mouse look) and `light` (held: carry the light; double click: leave it 1.5 in front of
+the eye). In 2D, orbit and look pan. Shift+wheel arrives as a sideways wheel on macOS and is
+taken as the wheel there. The defaults keep Ctrl+wheel free, as browsers deliver touchpad
+pinching as Ctrl+wheel.
+
+**Mouse look** (3D; M by default, or a `look` button): the pointer disappears, and moving the
+mouse turns the view about the eye, 0.003 radians per point times the sensitivity, as in Jan's
+MandelJulia.py; the movement keys fly as usual. Esc or M leaves it, so do F1–F4 and switching
+to 2D. On the web it uses pointer lock; when the browser ends it (Esc, switching tabs), mj
+leaves mouse look too.
+
+The *settings* tab's **presets** replace the key and mouse bindings and keep the rest:
+
+- **mj**: the bindings in [Keys](#keys), the default.
+- **Jan**: MandelJulia.py's mouse. A left click starts mouse look; the wheel rotates in plane
+  13, with the middle button held in plane 03; the right button held carries the light, a
+  double right click leaves it in front of the eye. No orbit, pan or zoom by mouse.
+- **Minecraft**: Shift (left) moves down instead of C, and Shift does nothing else with the
+  mouse: a left click starts mouse look, the right button orbits, the middle one pans,
+  Alt+wheel and middle+wheel rotate into the fourth axis. Shift+1–6 and Shift+`,`/`.` still
+  rotate back and step frames, and move down while held.
+- **ParaView**: ParaView's default 3D camera mouse (its `Camera3DManipulators`, from
+  `Remoting/Views/Resources/views_remotingviews.xml` in ParaView's sources): left rotates,
+  middle pans, right zooms; Shift+left rolls, Shift+middle rotates; Ctrl+left zooms,
+  Ctrl+middle rotates, Ctrl+right zooms to the mouse; the wheel zooms, Ctrl+wheel to the
+  mouse. ParaView's Shift+right (skybox rotation) has no counterpart and zooms. mj's
+  Shift/Alt+wheel into the fourth axis stay.
+
+Not carried over from MandelJulia.py: Jan's Shift+movement, which approaches the surface
+without crossing it; mj has no such mode, and Shift is free for bindings.
 
 ### Deep zoom
 
