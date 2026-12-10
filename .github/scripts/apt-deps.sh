@@ -1,7 +1,7 @@
 #!/bin/sh
-# Installs mj's build dependencies on Debian and Ubuntu (CI's distribution jobs and the
-# AppImage build), plus any packages given as arguments. Packages a release does not offer
-# are skipped; cmake/Dependencies.cmake downloads what is then missing (SDL3 and yyjson
+# Installs mj's build dependencies on Debian and Ubuntu (CI's distribution jobs and the Linux
+# release build), plus any packages given as arguments. Packages a release does not offer are
+# skipped; cmake/Dependencies.cmake downloads what is then missing (SDL3 and yyjson
 # everywhere, doctest on Ubuntu 22.04 for being too old).
 set -e
 export DEBIAN_FRONTEND=noninteractive

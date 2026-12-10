@@ -164,10 +164,12 @@ jobs:
       - name: Test (unit, shader validation, render on llvmpipe)
         run: ctest --preset ci
 
-  linux-appimage:
-    # The Linux download, mj-linux-x86_64.AppImage (packaging/linux/build-appimage.sh), built
-    # on Ubuntu 22.04 so that it runs on glibc 2.35 and newer. Then the smoke test: mjrender
-    # images compared with the Arch build's, a small mesh, and mj started under Xvfb.
+  linux-release:
+    # The Linux downloads (packaging/linux/build-release.sh), built on Ubuntu 22.04 so that they
+    # run on glibc 2.35 and newer: mj-linux-x86_64 (the viewer alone) and mj-linux-x86_64.tar.gz
+    # (all four programs, the example states, licences, desktop entry and icon). Everything but
+    # glibc is linked in; the script fails otherwise. Then the smoke test: mjrender images
+    # compared with the Arch build's, a small mesh, mjstate, and mj started under Xvfb.
     needs: linux
     runs-on: ubuntu-24.04
     container: ubuntu:22.04
@@ -178,34 +180,81 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Install toolchain, libraries and the smoke test's tools
-        run: sh .github/scripts/apt-deps.sh curl file python3 xvfb xauth x11-apps imagemagick
+        run: sh .github/scripts/apt-deps.sh python3 xvfb xauth x11-apps imagemagick
       - name: Restore ccache
         uses: actions/cache@v4
         with:
           path: .ccache
-          key: ccache-appimage-${{ github.sha }}
-          restore-keys: ccache-appimage-
-      - name: Build the AppImage
+          key: ccache-linux-release-${{ github.sha }}
+          restore-keys: ccache-linux-release-
+      - name: Build
         run: |
           export CCACHE_DIR=$PWD/.ccache
-          packaging/linux/build-appimage.sh build/appimage
-          cp build/appimage/mj-linux-x86_64.AppImage .
+          packaging/linux/build-release.sh build/linux-release
+          cp build/linux-release/dist/* .
       - uses: actions/download-artifact@v8
         with:
           name: smoke-references
           path: smoke-references
-      - name: Smoke test (mjrender, mjmesh, mj under Xvfb)
-        run: .github/scripts/appimage-smoke.sh mj-linux-x86_64.AppImage appimage-smoke smoke-references
+      - name: Smoke test (mjrender, mjmesh, mjstate, mj under Xvfb)
+        run: |
+          mkdir unpacked && tar -C unpacked -xzf mj-linux-x86_64.tar.gz
+          .github/scripts/linux-smoke.sh unpacked/mj-linux-x86_64 linux-smoke smoke-references
       - uses: actions/upload-artifact@v7
         with:
           name: mj-linux-x86_64
-          path: mj-linux-x86_64.AppImage
+          path: |
+            mj-linux-x86_64
+            mj-linux-x86_64.tar.gz
           retention-days: 30
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: appimage-smoke
-          path: appimage-smoke
+          name: linux-smoke
+          path: linux-smoke
+          retention-days: 14
+
+  linux-portable:
+    # The same smoke test of linux-release's programs on newer distributions than the one they
+    # were built on, with only Mesa and X installed: nothing else is needed.
+    name: linux-release on ${{ matrix.image }}
+    needs: [linux, linux-release]
+    runs-on: ubuntu-24.04
+    container: ${{ matrix.image }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { image: "debian:12", artifact: debian-12 }
+          - { image: "archlinux:latest", artifact: arch }
+    steps:
+      - name: Install Mesa, X and the smoke test's tools
+        run: |
+          if command -v pacman > /dev/null; then
+            pacman -Syu --noconfirm --needed mesa xorg-server-xvfb xorg-xauth xorg-xwd imagemagick python
+          else
+            apt-get update -q
+            DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends \
+              libgl1 libglx-mesa0 libegl1 libegl-mesa0 libgl1-mesa-dri \
+              xvfb xauth x11-apps imagemagick python3 > /dev/null
+          fi
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v8
+        with:
+          name: mj-linux-x86_64
+      - uses: actions/download-artifact@v8
+        with:
+          name: smoke-references
+          path: smoke-references
+      - name: Smoke test
+        run: |
+          mkdir unpacked && tar -C unpacked -xzf mj-linux-x86_64.tar.gz
+          .github/scripts/linux-smoke.sh unpacked/mj-linux-x86_64 linux-smoke smoke-references
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: linux-smoke-${{ matrix.artifact }}
+          path: linux-smoke
           retention-days: 14
 
   windows:
@@ -438,10 +487,11 @@ jobs:
           ctest --preset macos
 
   release:
-    # Tag vX.Y.Z and push the tag: mj.exe, the zip and the AppImage are attached to a GitHub
-    # release, once they have passed their smoke tests (on Windows itself, and under Xvfb).
+    # Tag vX.Y.Z and push the tag: the Windows exe and zip and the Linux executable and tarball
+    # are attached to a GitHub release, once they have passed their smoke tests (on Windows
+    # itself, and under Xvfb on the distribution they were built on and on newer ones).
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [linux, windows-mingw, windows-smoke, linux-appimage]
+    needs: [linux, windows-mingw, windows-smoke, linux-release, linux-portable]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -457,4 +507,4 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: >
           gh release create "${{ github.ref_name }}" mj-windows-x64.exe mj-windows-x64.zip
-          mj-linux-x86_64.AppImage --repo "${{ github.repository }}" --title "${{ github.ref_name }}" --generate-notes
+          mj-linux-x86_64 mj-linux-x86_64.tar.gz --repo "${{ github.repository }}" --title "${{ github.ref_name }}" --generate-notes
