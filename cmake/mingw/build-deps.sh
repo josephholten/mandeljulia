@@ -12,7 +12,8 @@
 # stamp, so an interrupted run resumes where it stopped. Changing a version or the options
 # here means deleting the prefix (CI keys its cache on this file).
 #
-# Needs: mingw-w64-gcc, cmake, ninja, make, m4, nasm, pkgconf, curl.
+# Needs: mingw-w64-gcc, cmake, ninja, make, m4, nasm, pkgconf, curl. Uses all cores, or
+# CMAKE_BUILD_PARALLEL_LEVEL of them.
 set -euo pipefail
 
 host=x86_64-w64-mingw32
@@ -22,14 +23,15 @@ build=$(gcc -dumpmachine)
 repo=$(cd "$(dirname "$0")/../.." && pwd)
 prefix=$(realpath -m "${1:-${MJ_MINGW_PREFIX:-$repo/build/mingw-deps}}")
 work=$prefix-work
-jobs=$(nproc)
+# Parallel jobs, for make and cmake alike: all cores unless CMAKE_BUILD_PARALLEL_LEVEL says.
+jobs=${CMAKE_BUILD_PARALLEL_LEVEL:-$(nproc)}
 
-# name, version, URL, SHA-256
+# name, version, URL (alternatives separated by |), SHA-256
 sdl3=(SDL3 3.4.18 https://github.com/libsdl-org/SDL/archive/refs/tags/release-3.4.18.tar.gz
       c4b08b950bd29d83caae0ab8d884298d27046a9d30700fb42841c50992665c90)
-gmp=(gmp 6.3.0 https://gmplib.org/download/gmp/gmp-6.3.0.tar.xz
+gmp=(gmp 6.3.0 'https://gmplib.org/download/gmp/gmp-6.3.0.tar.xz|https://ftpmirror.gnu.org/gnu/gmp/gmp-6.3.0.tar.xz'
      a3c2b80201b89e68616f4ad30bc66aee4927c3ce50e33929ca819d5c43538898)
-mpfr=(mpfr 4.2.2 https://www.mpfr.org/mpfr-4.2.2/mpfr-4.2.2.tar.xz
+mpfr=(mpfr 4.2.2 'https://www.mpfr.org/mpfr-4.2.2/mpfr-4.2.2.tar.xz|https://ftpmirror.gnu.org/gnu/mpfr/mpfr-4.2.2.tar.xz'
       b67ba0383ef7e8a8563734e2e889ef5ec3c3b898a01d00fa0a6869ad81c6ce01)
 # NVENC's API 12.2 needs NVIDIA driver 550 or newer; 13.0 would need 570.
 nvcodec=(nv-codec-headers 12.2.72.0
@@ -61,7 +63,11 @@ unpack() {
     echo "== ${lib[0]} ${lib[1]}"
     local archive=$work/downloads/${lib[2]##*/}
     if [[ ! -e $archive ]]; then
-        curl -fL --retry 3 -o "$archive.part" "${lib[2]}"
+        local url urls
+        IFS='|' read -ra urls <<< "${lib[2]}"
+        for url in "${urls[@]}"; do
+            curl -fL --retry 3 -o "$archive.part" "$url" && break
+        done
         mv "$archive.part" "$archive"
     fi
     echo "${lib[3]}  $archive" | sha256sum -c --quiet
@@ -79,7 +85,7 @@ done_with() {
 
 if unpack sdl3; then
     cmake -S . -B build "${toolchain[@]}" -DSDL_SHARED=OFF -DSDL_STATIC=ON -DSDL_TEST_LIBRARY=OFF
-    cmake --build build
+    cmake --build build -j "$jobs"
     cmake --install build
     done_with SDL3
 fi
@@ -114,8 +120,11 @@ if unpack amf; then
 fi
 
 if unpack svtav1; then
-    cmake -S . -B build "${toolchain[@]}" -DBUILD_APPS=OFF -DBUILD_TESTING=OFF -DBUILD_DEC=OFF
-    cmake --build build
+    # Without LTO: its GIMPLE objects would make every link of mjrender a minute-long LTO run,
+    # for an encoder whose hot loops are assembly and intrinsics anyway.
+    cmake -S . -B build "${toolchain[@]}" -DBUILD_APPS=OFF -DBUILD_TESTING=OFF -DBUILD_DEC=OFF \
+        -DSVT_AV1_LTO=OFF
+    cmake --build build -j "$jobs"
     cmake --install build
     done_with SVT-AV1
 fi
