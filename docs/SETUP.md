@@ -135,8 +135,8 @@ they are removed when mj exits.
 A reload goes through text: the old code saves the view, tears itself down and the new code
 starts from that. What survives: the view, the state file and whether the view differs from
 it, an open path, where it is and whether it plays, the overlay shown or hidden and its size,
-mouse look, the movement speed and the last message. What starts afresh: the settings (read
-from `settings.json` again), the console's log, the overlay's tab, the resolution (it climbs
+mouse look, the movement speed, approach and upright, and the last message. What starts
+afresh: the other settings (read from `settings.json` again), the console's log, the overlay's tab, the resolution (it climbs
 back within a second), and a running mesh export or reference orbit.
 
 Limits:

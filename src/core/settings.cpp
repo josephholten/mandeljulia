@@ -63,6 +63,11 @@ template <class V, same_or_const<MouseSettings> Self> void describe(V& v, Self& 
     }
 }
 
+template <class V, same_or_const<NavigationSettings> Self> void describe(V& v, Self& n) {
+    v.boolean("approach", n.approach);
+    v.boolean("upright", n.upright);
+}
+
 template <class V, same_or_const<Settings> Self> void describe(V& v, Self& s) {
     if constexpr (std::is_const_v<Self>) {
         const ConstKeysObject object{s.keys};
@@ -73,6 +78,7 @@ template <class V, same_or_const<Settings> Self> void describe(V& v, Self& s) {
     }
     v.object("mouse", s.mouse);
     v.number("move_speed", s.move_speed, {0.01, 20.0});
+    v.object("navigation", s.navigation);
     v.boolean("overlay", s.overlay);
     v.text("start", s.start);
 }

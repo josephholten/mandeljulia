@@ -1,9 +1,9 @@
 #pragma once
 
 // The viewer's user settings (settings.json): key and mouse bindings, mouse sensitivity, the
-// movement speed it starts with, whether the overlay starts shown, and what to open when no
-// file is named. Not the view: that stays in state files and PNGs. The headless tools do not
-// read settings.
+// movement speed it starts with, the navigation aids, whether the overlay starts shown, and
+// what to open when no file is named. Not the view: that stays in state files and PNGs. The
+// headless tools do not read settings.
 //
 // Precedence: the defaults below < the settings file < the command line. Missing keys keep
 // their defaults, so a file can hold just what differs; unknown keys are reported and
@@ -15,6 +15,7 @@
 //     "mouse": {"sensitivity": 1, "invert_y": false,
 //               "buttons": {"orbit": ["Left"], "pan": ["Right", "Middle", "Shift+Left"], ...}},
 //     "move_speed": 0.5,
+//     "navigation": {"approach": false, "upright": false},
 //     "overlay": true,
 //     "start": ""
 //   }
@@ -50,17 +51,25 @@ struct MouseSettings {
     bool operator==(const MouseSettings&) const = default;
 };
 
+// The 3D view's navigation aids (core/navigation.hpp), off as in Jan's program.
+struct NavigationSettings {
+    bool approach = false; // movement stops before the set (Jan: Shift held while moving)
+    bool upright = false;  // world +y stays up, the view never rolls (Jan's WORLD_UP_LOCK)
+    bool operator==(const NavigationSettings&) const = default;
+};
+
 struct Settings {
     KeyNames keys = default_keys();
     MouseSettings mouse;
     double move_speed = 0.5; // view heights per second (Controls::move_speed)
-    bool overlay = true;     // the overlay starts shown (on narrow windows, phones, it never does)
-    std::string start;       // opened when mj is started without a file: state, path, PNG, example
+    NavigationSettings navigation;
+    bool overlay = true; // the overlay starts shown (on narrow windows, phones, it never does)
+    std::string start;   // opened when mj is started without a file: state, path, PNG, example
     bool operator==(const Settings&) const = default;
 };
 
 // One-click sets of bindings for the overlay. Each starts from the defaults and changes only
-// bindings; sensitivity, speed and the rest stay as they are. All keep Jan's keys.
+// bindings; sensitivity, speed, navigation and the rest stay as they are. All keep Jan's keys.
 //   mj         the defaults: drag to orbit and pan, wheel to zoom, Shift/Alt+wheel into 4D
 //   jan        Jan's MandelJulia.py mouse: a left click starts mouse look, the wheel rotates
 //              into the fourth dimension (with the middle button held: the other plane), the

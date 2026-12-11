@@ -44,6 +44,7 @@ mj/
       decimal.*      exact decimal numbers: the view origin at any depth
       perturbation.* deep zoom: reference orbits (double, double-double, MPFR), CPU twin
       path.*         keyframe paths: state interpolation (SO(4) geodesics, log zoom)
+      navigation.*   Jan's navigation aids: approach (stop before the set), upright (no roll)
       compat.hpp     mj::format, mj::expected: std:: or the {fmt}/tl::expected fallbacks
     gpu/           # GL 4.6 core native, ES 3.0 web; features gated by a caps struct
       caps.*         queried once: compute, SSBO, timer queries, float RT formats, fp64
@@ -551,7 +552,14 @@ Simple edits happen in the overlay: iterations, exposure, palette, and flag togg
 
 **What text files can't do, and the window does:**
 
-- navigation (keyboard and mouse);
+- navigation (keyboard and mouse), with Jan's two aids as settings (off, as his are):
+  *approach* (his Shift+movement) caps each movement and 3D dolly of the eye at the distance
+  the CPU march (`core/formulas`, fp64, full iterations, hit bisected) finds to the set along
+  it, minus max(2 step, 0.001 hit); *upright* (his `WORLD_UP_LOCK`) yaws about world +y,
+  pitches short of ±89° and removes the roll by a rotation in the plane of axes 0 and 1 only.
+  Jan's lock projects the camera back into xyz, which undoes every rotation into the fourth
+  axis; mj's correction leaves axes 2 and 3 alone, so those rotations stay
+  (`core/navigation.hpp`);
 - picking with the mouse: c from the M view, the light position;
 - A/B toggling a flag with one key, `jan` vs. the alternative, for comparing heuristics.
 

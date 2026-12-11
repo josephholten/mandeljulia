@@ -18,6 +18,13 @@
 //   L (held, 3D)             carry the light 1.5 in front of the eye (main.cpp; Jan: right
 //                            mouse button)
 //   M (3D)                   mouse look: the mouse turns the view about the eye (main.cpp)
+//   G, U (3D)                approach and upright on/off (main.cpp; core/navigation.hpp)
+//
+// Approach: in 3D, moving stops just before the set (Jan's Shift+movement). Upright: in 3D,
+// world +y stays up (Jan's WORLD_UP_LOCK): the arrows, mouse look, orbiting and the keys 2 and
+// 4 yaw about world up and pitch short of the poles, W/S stay level and Space/C go straight
+// up and down, the key 1 and the roll manipulator do nothing, and every other rotation is
+// followed by a roll that puts world up back up.
 
 #include "app/bindings.hpp"
 #include "core/state.hpp"
@@ -26,11 +33,15 @@ namespace mj {
 
 struct Controls {
     double move_speed = 0.5; // view heights per second
+    bool approach = false;   // settings.json "navigation"
+    bool upright = false;
 };
 
-// Continuous motion from the held actions (moving and turning).
-void apply_held_actions(ViewState& state, const Controls& controls, const ActionSet& held,
-                        double dt);
+// Continuous motion from the held actions (moving and turning). Returns whether the view
+// moved, and whether approach stopped it short of where it would have gone.
+enum class Movement { none, free, stopped };
+Movement apply_held_actions(ViewState& state, const Controls& controls, const ActionSet& held,
+                            double dt);
 
 // One-shot actions. Returns true if one was handled. Reset restores `home`, the frame in the
 // state file. A face takes the other face keys held as a diagonal (`keys` is
@@ -40,14 +51,15 @@ bool handle_navigation(ViewState& state, const Frame& home, Controls& controls,
 
 // Turn the view by the given angles (radians; right, down): about the eye in 3D, about the
 // view centre in 2D, as the arrow keys do. Mouse look, as Jan's: yaw -dx, pitch dy.
-void turn(ViewState& state, double right, double down);
+void turn(ViewState& state, double right, double down, bool upright = false);
 
 // Rotate the view in its plane of axes i and j (as the keys 1-6), pivoting as turn() does.
-// The wheel's rotations into the fourth dimension (Jan's: planes 1-3 and 0-3).
-void rotate_view(ViewState& state, int i, int j, double angle);
+// The wheel's rotations into the fourth dimension (Jan's: planes 1-3 and 0-3). Upright (3D):
+// then the roll that keeps world up up, which leaves axes 2 and 3 as the rotation put them.
+void rotate_view(ViewState& state, int i, int j, double angle, bool upright = false);
 
 // 3D mouse drag: orbit about the focus point by the given angles (radians; right, down).
-void orbit(Frame& frame, double right, double down);
+void orbit(Frame& frame, double right, double down, bool upright = false);
 
 // Roll by `angle` (radians, the picture turning counter-clockwise): a rotation in the plane of
 // axes 0 and 1, about the view axis in 3D and the view centre in 2D.

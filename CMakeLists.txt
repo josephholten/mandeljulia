@@ -74,6 +74,7 @@ add_library(mj_core STATIC
     src/core/expression.cpp
     src/core/formulas.cpp
     src/core/image.cpp
+    src/core/navigation.cpp
     src/core/path.cpp
     src/core/perturbation.cpp
     src/core/settings.cpp

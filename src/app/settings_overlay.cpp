@@ -111,6 +111,15 @@ void draw_settings_tab(UserSettings& user, OverlayRequests& requests) {
     wrapped(k_dim, "presets set the keys and buttons: mj (the default), Jan (MandelJulia.py's "
                    "mouse), Minecraft (Shift down, click to look), ParaView (its 3D mouse)");
 
+    ImGui::SeparatorText("navigation (3D)");
+    changed |= ImGui::Checkbox("approach", &s.navigation.approach);
+    tooltip("moving, and the dolly, stop just before the set instead of flying into it "
+            "(Jan's Shift+movement)");
+    ImGui::SameLine();
+    changed |= ImGui::Checkbox("upright", &s.navigation.upright);
+    tooltip("world +y stays up: turning yaws about it and stops short of straight up and down, "
+            "W/S stay level, the view never rolls (Jan's world-up lock)");
+
     ImGui::SeparatorText("mouse and start");
     ImGui::PushItemWidth(-140.0f);
     // Sliders save when let go, not every frame of the drag.

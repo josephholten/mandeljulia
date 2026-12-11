@@ -1,5 +1,7 @@
 #include "app/controls.hpp"
 
+#include "core/navigation.hpp"
+
 #include <algorithm>
 #include <cmath>
 #include <numbers>
@@ -55,33 +57,72 @@ void turn_to(ViewState& state, const Mat4& axes) {
     frame.axes = axes;
 }
 
+// Turn by `yaw` in plane 0-2, then by `pitch` in plane 1-2, pivoting as turn_to does; upright:
+// about world up (core/navigation.hpp).
+void turn_by(ViewState& state, double yaw, double pitch, bool upright) {
+    if (upright) return turn_to(state, turn_upright(state.frame.axes, yaw, pitch));
+    Mat4 axes = state.frame.axes;
+    if (yaw != 0.0) axes = rotate_local(axes, 0, 2, yaw);
+    if (pitch != 0.0) axes = rotate_local(axes, 1, 2, pitch);
+    turn_to(state, axes);
+}
+
 } // namespace
 
-void apply_held_actions(ViewState& state, const Controls& controls, const ActionSet& held,
-                        double dt) {
+Movement apply_held_actions(ViewState& state, const Controls& controls, const ActionSet& held,
+                            double dt) {
     Frame& frame = state.frame;
+    const bool upright = controls.upright && state.slice_dim == 3;
     const double step = 2.0 * frame.scale * controls.move_speed * dt;
+    Vec4 directions{}; // along local axes 0-3
+    bool moving = false;
     for (const Move& move : k_moves) {
-        const double direction =
+        directions[move.axis] =
             (has(held, move.plus) ? 1.0 : 0.0) - (has(held, move.minus) ? 1.0 : 0.0);
-        if (direction != 0.0) frame.move((direction * step) * frame.axes[move.axis]);
+        moving |= directions[move.axis] != 0.0;
+    }
+    Movement movement = moving ? Movement::free : Movement::none;
+    if (moving) {
+        Mat4 axes = frame.axes;
+        if (upright) { // W/S stay level, Space/C go straight up and down
+            frame.axes = level_roll(frame.axes);
+            axes = level_frame(frame.axes).value_or(frame.axes);
+        }
+        Vec4 offset{};
+        for (int axis = 0; axis < 4; ++axis)
+            if (directions[axis] != 0.0) offset = offset + (directions[axis] * step) * axes[axis];
+        if (controls.approach && state.slice_dim == 3) {
+            const double share = approach_share(state, offset);
+            if (share < 1.0) movement = Movement::stopped;
+            offset = share * offset;
+        }
+        frame.move(offset);
     }
     const double angle = k_turn_speed * dt;
-    if (has(held, Action::turn_left)) turn_to(state, rotate_local(frame.axes, 0, 2, angle));
-    if (has(held, Action::turn_right)) turn_to(state, rotate_local(frame.axes, 0, 2, -angle));
-    if (has(held, Action::turn_up)) turn_to(state, rotate_local(frame.axes, 1, 2, angle));
-    if (has(held, Action::turn_down)) turn_to(state, rotate_local(frame.axes, 1, 2, -angle));
+    if (has(held, Action::turn_left)) turn_by(state, angle, 0.0, upright);
+    if (has(held, Action::turn_right)) turn_by(state, -angle, 0.0, upright);
+    if (has(held, Action::turn_up)) turn_by(state, 0.0, angle, upright);
+    if (has(held, Action::turn_down)) turn_by(state, 0.0, -angle, upright);
+    return movement;
 }
 
 bool handle_navigation(ViewState& state, const Frame& home, Controls& controls,
                        const ActionSet& fired, const Bindings& bindings, const bool* keys) {
     bool handled = false;
+    const bool upright = controls.upright && state.slice_dim == 3;
     for (const Rotation& r : k_rotations)
         for (const bool back : {false, true})
             if (has(fired, back ? r.back : r.forward)) {
                 const double angle = back ? -k_rotation_step : k_rotation_step;
-                turn_to(state, rotate_local(state.frame.axes, r.a, r.b, angle));
                 handled = true;
+                if (!upright) {
+                    turn_to(state, rotate_local(state.frame.axes, r.a, r.b, angle));
+                } else if (r.b == 2) { // planes 02 and 12: yaw and pitch
+                    turn_by(state, r.a == 0 ? angle : 0.0, r.a == 1 ? angle : 0.0, true);
+                } else if (r.b == 3) { // into the fourth axis, then upright again
+                    turn_to(state, rotate_local(state.frame.axes, r.a, r.b, angle));
+                    state.frame.axes = level_roll(state.frame.axes);
+                } // plane 01 is a roll
             }
     for (int face = 0; face < 4; ++face) {
         if (!has(fired, k_faces[face])) continue;
@@ -91,6 +132,7 @@ bool handle_navigation(ViewState& state, const Frame& home, Controls& controls,
             if (keys && bindings.is_down(k_faces[axis], keys)) direction[axis] = 1.0;
         direction[face] = 1.0;
         turn_to(state, looking_toward(direction));
+        if (upright) state.frame.axes = level_roll(state.frame.axes, true);
         handled = true;
     }
     if (has(fired, Action::faster)) {
@@ -108,19 +150,24 @@ bool handle_navigation(ViewState& state, const Frame& home, Controls& controls,
     return handled;
 }
 
-void turn(ViewState& state, double right, double down) {
+void turn(ViewState& state, double right, double down, bool upright) {
     // Jan's rotate_yaw(-dx * s), rotate_pitch(dy * s): his rotation4 is mj's givens.
+    if (upright && state.slice_dim == 3)
+        return turn_to(state, turn_upright(state.frame.axes, -right, down));
     turn_to(state, rotate_local(rotate_local(state.frame.axes, 0, 2, -right), 1, 2, down));
 }
 
-void rotate_view(ViewState& state, int i, int j, double angle) {
+void rotate_view(ViewState& state, int i, int j, double angle, bool upright) {
     turn_to(state, rotate_local(state.frame.axes, i, j, angle));
+    // A roll, which keeps axis 2 and so the eye.
+    if (upright && state.slice_dim == 3) state.frame.axes = level_roll(state.frame.axes);
 }
 
-void orbit(Frame& frame, double right, double down) {
+void orbit(Frame& frame, double right, double down, bool upright) {
     // Grab-the-object feel: dragging right turns the view direction towards -axis 0 seen from
     // the object, so the eye swings left; the focus point stays put.
-    frame.axes = rotate_local(rotate_local(frame.axes, 0, 2, -right), 1, 2, down);
+    frame.axes = upright ? turn_upright(frame.axes, -right, down)
+                         : rotate_local(rotate_local(frame.axes, 0, 2, -right), 1, 2, down);
 }
 
 void roll(Frame& frame, double angle) {
