@@ -114,6 +114,7 @@ mouse binding can be changed in the overlay's *settings* tab or in `settings.jso
 | Ctrl+O | open a state, path or PNG (a file dialog; also the overlay's *open* button) |
 | Ctrl+S / Ctrl+R | save to / reload from the state file |
 | F12 | screenshot next to the state file (2×2 supersampled), carrying its state |
+| Shift+F12 | open the overlay's *export image*; pressed again there, start the export |
 | K | append the view as a keyframe to `<state>.path.json` (or to the open path) |
 | P | play / pause / resume that path; `mj anim.path.json` or dropping one opens it |
 | with a path open: R, `,` / `.`, Esc | restart; step 1 s back / forward (Shift: one frame); leave |
@@ -136,7 +137,8 @@ copy a link and download the state, download a PNG), and the examples menu.
 - *quick*: 2D/3D; in 2D, the Julia set of the c at the view's centre or at the last click or
   tap, and back to the Mandelbrot set; the offsets out of the slice (what W/S and E/Q
   change); buttons for the rotations 1–6, the views F1–F4 and R; the common look settings;
-  the cut (divider and section mode, below); *export mesh* (3D, below); status.
+  the cut (divider and section mode, below); *export mesh* (3D, below); *export image*;
+  status.
   The status shows the frame time, the resolution the view is drawn at and the samples
   averaged so far. A moving view is drawn with fewer pixels to keep near 30 frames a second;
   at rest the resolution climbs back to 100% and up to 64 samples refine it. A slow view gets
@@ -292,6 +294,26 @@ works over SSH and in CI:
 ./build/dev/mjrender --size 3840x2160 --ss 3 --out-dir renders states/*.json
 ./build/dev/mjrender -o big.png --size 7680x4320 some-screenshot.png   # re-render a view
 ```
+
+Images of any size are drawn in tiles and compressed into the PNG as the rows come, so
+neither the GPU nor memory limits them (bloom excepted: it blurs the whole image and is left
+out, with a note on stderr, above 50 megapixels drawn, supersampling included).
+
+### Image export
+
+The overlay's *export image* (*quick* tab; Shift+F12 opens it, and starts the export when it
+is open) renders the view as a large PNG next to the state file, named as F12's screenshots,
+while the viewer keeps running: a few milliseconds of each frame go to it, the section shows
+its progress, and *cancel* (or a code reload) drops it with its half-written file. By
+default it makes Jan's 8000×6000 at 2×2 samples per pixel; the size can be set in pixels or
+as a scale of the window (presets: the window ×1, ×2, ×4, 4K, 8000×6000). An image of
+another shape than the window either *fits* (all of the view, more of the scene beside or
+above it; Jan's screenshot does this) or *fills* (the middle of the view, cropped). *quality*
+overrides, for the export only, the iterations and in 3D the march steps, step and shadow
+steps; *Jan's screenshot quality* sets his 5000, 5000, 0.0005 and 1000. The PNG carries the
+view's state as F12's does, without the export's size or quality. While it runs, the view
+stops refining after its first sample. On the web the PNG is downloaded, up to 48 megapixels
+(8000×6000) and 16384 pixels per side; natively up to 1000 megapixels and 32768 per side.
 
 `mjstate` prints the state a PNG carries as JSON, or writes it to a file that the tools
 open like any state file; it does the same for a built-in example:

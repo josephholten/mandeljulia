@@ -498,8 +498,46 @@ Jan's MandelJulia has a complex-function-graph mode: the graph {(z, f(z))} ⊂ �
 - **Linux:** EGL with `EGL_MESA_platform_surfaceless` (or `EGL_EXT_platform_device` on NVIDIA), a GL 4.6 core context, rendering into an FBO. Works on the laptop's radeonsi and on Mesa llvmpipe in CI.
 - **Windows:** WGL needs a device context, so a never-shown 1×1 window. No interaction, works in a service or CI session. Without a GPU, Mesa llvmpipe from mesa-dist-win (an `opengl32.dll` next to the exe).
 - A small context abstraction: `gpu/context_egl.cpp`, `gpu/context_wgl.cpp`. The interactive app keeps using SDL's context.
-- Tiled rendering and row-streamed PNG writing, so the output size is bounded by time, not by VRAM or RAM.
+- Tiled rendering and row-streamed PNG writing, so the output size is bounded by time, not by VRAM or RAM (below).
 - Output: PNG with the state in iTXt, plus timings and stats (march steps, iterations) as JSON.
+
+## Large images: tiles, framing, streaming PNG
+
+`gpu/tiled` draws an image of any size in parts, for `mjrender` and for the viewer's image
+export (`app/image_export`, which works a slice of each frame). The shaders take the view's
+size as `u_resolution` and the image pixel at the framebuffer's corner as `u_tile`, and use
+`gl_FragCoord + u_tile` wherever they used the pixel: for the ray or point, the jitter, and
+the hashes of the lens and bounce samples (`floor(gl_FragCoord + u_tile)`, so a pixel draws
+the same random numbers in any tile). The function mesh, rasterised rather than ray-cast,
+maps its clip coordinates onto the tile in the vertex shader. A tiled image equals one drawn
+whole bit for bit (render test *tiled images match whole ones*; the mesh up to its edges).
+
+- **Parts:** bands of rows, each drawn in tiles at most 2048 (web 1024) pixels square, sized
+  from the measured time per pixel to take about `part_seconds`; read back, averaged down
+  from the supersampling (in linear light) and handed out as finished rows. At most 16 MB of
+  rows wait for the writer.
+- **Framing** (`core/export_settings`) is only an offset: the image is a window onto the view
+  drawn at a larger size. *Fit* scales the view by `min(W/w, H/h)` and centres it, so the
+  image shows all of it and more of the scene beside or above (Jan's `screenshot_framing`,
+  whose `frame_scale = out_h / (win_h fit)` is the same thing); *fill* scales by the `max`
+  and crops. Because it is a pixel offset, every projection, distortion, line width and
+  vignette continues past the view's edge as it would on a larger window.
+- **Deep zoom:** the BLA table's validity radius comes from the extent of the whole image
+  (`max_dc(ref, state, u, v)`), so every tile uses the same table. The export waits for an
+  exact reference (computed by the viewer's reference job, with the export's iterations),
+  keeps it, and lends it to the renderer for its draws while the view moves on.
+- **Bloom** is a screen-space blur, so tiles cannot have it. An image with bloom is drawn
+  whole into one half-float target (still in bands of rows, a band per slice), blurred by
+  `gpu/bloom`, and read back in bands. That needs the image on the GPU: up to 50 (web 16)
+  megapixels drawn and the maximum texture size per side. Larger images are drawn without
+  bloom, and `mjrender` and the export say so.
+- **PNG** (`core/image`'s `PngWriter`): rows in, compressed as they come, with the state in
+  iTXt. Filters chosen per row (the least sum of absolute values, as stb does), a small
+  fixed-Huffman LZ77 deflate of our own (greedy, 32 KB window), IDAT chunks of 256 KB.
+  The files of the examples came out 5-10% smaller than `stb_image_write`'s; memory stays
+  bounded.
+- **Web:** the PNG is written to the in-memory file system and downloaded, so it is capped at
+  48 megapixels (8000×6000) and 16384 pixels per side.
 
 ## CI
 

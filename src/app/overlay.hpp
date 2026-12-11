@@ -12,6 +12,7 @@
 // Edits of the state stay in memory until saved; edits of the settings are saved at once.
 
 #include "app/bindings.hpp"
+#include "app/export_overlay.hpp"
 #include "app/mesh_export.hpp"
 #include "app/user_settings.hpp"
 #include "core/state.hpp"
@@ -49,6 +50,7 @@ struct OverlayInfo {
     bool mesh_busy = false, mesh_failed = false;
     double mesh_progress = 0.0; // while busy: 0 to 1, in mesh_stage
     std::string mesh_stage;
+    ImageExportInfo image_export;
 };
 
 // What a button asked for (the web build has no keys for these: browsers keep F12); focus
@@ -61,6 +63,7 @@ struct OverlayRequests {
     ActionSet actions; // buttons standing in for keys (rotations, views)
     std::optional<MeshExportOptions> export_mesh;
     bool cancel_mesh = false;
+    ImageExportRequest image_export;
     std::string example;           // a built-in example state to show
     bool settings_changed = false; // the settings tab changed `settings`: apply and save
     bool save_settings = false;    // save them even over a file that did not load

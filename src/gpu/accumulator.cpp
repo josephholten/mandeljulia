@@ -94,7 +94,7 @@ bool Accumulator::draw(Renderer& renderer, const ViewState& state, int window_wi
         row_ = 0;
         bloom_current_ = false;
     }
-    const bool drawing = samples_ < k_max_samples;
+    const bool drawing = samples_ < k_max_samples && !(hold_ && samples_ > 0 && row_ == 0);
     if (drawing) {
         GLint target = 0;
         glGetIntegerv(GL_FRAMEBUFFER_BINDING, &target);

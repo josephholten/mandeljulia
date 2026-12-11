@@ -11,12 +11,15 @@
 namespace mj {
 namespace {
 
+// clang-format off
 constexpr const char* k_uniform_names[] = {
     "u_origin",       "u_axes",     "u_scale",    "u_center",     "u_resolution",    "u_jitter",
     "u_tan_half_fov", "u_domain",   "u_grid",     "u_tolerance",  "u_fourth_weight", "u_pass",
     "u_target",       "u_clip",     "u_bands",    "u_color",      "u_band",          "u_band_range",
     "u_light_view",   "u_exposure", "u_contrast", "u_saturation", "u_tone_mapping",  "u_vignette",
+    "u_tile",
 };
+// clang-format on
 static_assert(std::size(k_uniform_names) == FunctionRenderer::uniform_count);
 
 // Vertices per GPU submission at most. Each evaluates the expressions up to ten times, so
@@ -125,6 +128,11 @@ bool FunctionRenderer::building() const {
     return std::ranges::any_of(programs_, &Program::building);
 }
 
+bool FunctionRenderer::ready(const ViewState& state) const {
+    const Program& program = programs_[state.slice_dim == 3 ? 1 : 0];
+    return program.id() != 0 && !program.building();
+}
+
 double FunctionRenderer::last_build_seconds() const {
     double seconds = 0.0;
     for (const Program& program : programs_)
@@ -149,6 +157,7 @@ void FunctionRenderer::draw_mesh(GLint vertices) {
 }
 
 void FunctionRenderer::draw(const ViewState& state, int width, int height,
+                            const Renderer::DrawOptions::Region& region,
                             const Renderer::DrawOptions& options) {
     prepare(state);
     const int index = state.slice_dim == 3 ? 1 : 0;
@@ -160,8 +169,11 @@ void FunctionRenderer::draw(const ViewState& state, int width, int height,
     const Vec4 origin = to_vec4(f.origin);
 
     glUseProgram(program.id());
-    glUniform2f(loc[u_resolution], static_cast<float>(width), static_cast<float>(height));
+    glUniform2f(loc[u_resolution], static_cast<float>(region.view_width),
+                static_cast<float>(region.view_height));
     glUniform2f(loc[u_jitter], options.jitter_x, options.jitter_y);
+    glUniform4f(loc[u_tile], static_cast<float>(region.x), static_cast<float>(region.y),
+                static_cast<float>(width), static_cast<float>(height));
     glUniform1f(loc[u_scale], to_float(f.scale));
     glUniform1i(loc[u_target], static_cast<int>(fn.target));
     glUniform1f(loc[u_clip], to_float(fn.clip));

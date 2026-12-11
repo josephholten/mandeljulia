@@ -22,7 +22,7 @@ in vec2 v_u;
 layout(location = 0) out vec4 frag_color;
 
 void main() {
-    vec2 screen = (2.0 * (gl_FragCoord.xy + u_jitter) - u_resolution) / u_resolution.y;
+    vec2 screen = (2.0 * (gl_FragCoord.xy + u_tile.xy + u_jitter) - u_resolution) / u_resolution.y;
     if (u_pass == 0) {
 #ifdef MJ_OUTPUT_VALUES
         frag_color = vec4(-1.0, 0.0, 0.0, 1.0);

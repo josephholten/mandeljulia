@@ -7,9 +7,11 @@
 #include "core/state.hpp"
 #include "gpu/program.hpp"
 
+#include <array>
 #include <filesystem>
 #include <iterator>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -52,6 +54,10 @@ public:
     void prewarm(const ViewState& state);
     // Block until no build is in flight (headless rendering). Returns error().
     std::string wait_for_shaders();
+    // Whether the program that draws `state` is built and not being rebuilt, so that a draw
+    // now shows `state` as it will look (prepare() starts the build; until then draw() falls
+    // back to a simpler program or draws nothing). Deep views also need a reference.
+    bool ready(const ViewState& state) const;
 
     struct DrawOptions {
         float jitter_x = 0.0f, jitter_y = 0.0f; // sub-pixel sample offset, pixels
@@ -71,6 +77,18 @@ public:
         // spreads a slow sample over several frames this way. The pixels are the same as in
         // a whole draw.
         int row_begin = 0, row_end = 0;
+        // Part of a larger image (gpu/tiled.hpp). The view's screen spans view_width x
+        // view_height pixels; this framebuffer (width x height) holds those from (x, y) on,
+        // which may lie outside the view (an export framed to show more than the view) and be
+        // fractional. `image` is the rectangle (x0, y0, x1, y1) of all the pixels that make up
+        // the image, so that what depends on the whole image (deep zoom's BLA table) is the
+        // same in every part. The pixels are those of a whole draw of the image.
+        struct Region {
+            double view_width = 0.0, view_height = 0.0;
+            double x = 0.0, y = 0.0;
+            std::array<double, 4> image{};
+        };
+        std::optional<Region> region; // none: the framebuffer is the whole view
     };
     static constexpr float k_preview_coarse = 2.0f;
     void draw(const ViewState& state, int width, int height, DrawOptions options);
@@ -182,6 +200,7 @@ public:
         u_bla_tree,
         u_bla_min_level,
         u_coarse,
+        u_tile,
         uniform_count
     };
 

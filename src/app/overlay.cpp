@@ -712,7 +712,8 @@ bool draw_overlay(ViewState& state, UserSettings& settings, const OverlayInfo& i
         section_file(info);
         section_buttons(settings.bindings, requests);
         if (ImGui::BeginTabBar("tabs", ImGuiTabBarFlags_FittingPolicyScroll)) {
-            if (ImGui::BeginTabItem("quick")) {
+            if (ImGui::BeginTabItem("quick", nullptr,
+                                    export_image_wants_tab() ? ImGuiTabItemFlags_SetSelected : 0)) {
                 if (ImGui::BeginChild("quick")) {
                     edited |= section_view(state, info, settings.bindings, requests);
                     edited |= section_edit(state, settings.bindings, info, requests);
@@ -720,6 +721,7 @@ bool draw_overlay(ViewState& state, UserSettings& settings, const OverlayInfo& i
                         edited |= section_cut(state);
                         section_mesh(info, requests);
                     }
+                    section_export_image(state, info.image_export, requests.image_export);
                     section_status(info);
                 }
                 ImGui::EndChild();

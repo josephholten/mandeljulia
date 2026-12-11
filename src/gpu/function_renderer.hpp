@@ -34,11 +34,14 @@ public:
 
     // Parses the expressions if they changed, and starts building what `state` needs.
     void prepare(const ViewState& state);
-    void draw(const ViewState& state, int width, int height, const Renderer::DrawOptions& options);
+    // `region`: the part of the view this framebuffer (width x height) holds.
+    void draw(const ViewState& state, int width, int height,
+              const Renderer::DrawOptions::Region& region, const Renderer::DrawOptions& options);
 
     void reload(); // shader files changed: rebuild the programs in use
     bool poll();   // finishes builds; true if a program changed
     bool building() const;
+    bool ready(const ViewState& state) const; // see Renderer::ready
     double last_build_seconds() const;
     std::string error() const; // the expression's, else the programs' build errors
 
@@ -67,6 +70,7 @@ public:
         u_saturation,
         u_tone_mapping,
         u_vignette,
+        u_tile,
         uniform_count
     };
 
