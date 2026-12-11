@@ -1,0 +1,6 @@
+{
+  "schema": 1,
+  "raymarch": {"detail_scale": 0.75},
+  "surface": {"mono_color": [0.88, 0.93, 1.0]},
+  "material": {"mode": "dielectric", "roughness": 0.08, "reflection": 1.0}
+}

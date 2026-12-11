@@ -1,0 +1,6 @@
+{
+  "schema": 1,
+  "raymarch": {"detail_scale": 0.62},
+  "surface": {"mono_color": [0.30, 0.38, 0.92]},
+  "material": {"mode": "metallic", "roughness": 0.14, "reflection": 1.9}
+}

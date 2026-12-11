@@ -4,6 +4,7 @@ add_executable(mj_unit_tests
     unit/expression_test.cpp
     unit/formulas_test.cpp
     unit/image_test.cpp
+    unit/looks_test.cpp
     unit/navigation_test.cpp
     unit/path_test.cpp
     unit/perturbation_test.cpp

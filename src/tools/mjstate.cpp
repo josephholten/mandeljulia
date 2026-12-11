@@ -1,9 +1,10 @@
-// mjstate: the state a PNG from mj (F12) or mjrender carries, or a built-in example, as JSON:
-// printed, or written to a file that mj, mjrender and mjmesh open like any state file.
+// mjstate: the state a PNG from mj (F12) or mjrender carries, or a built-in example or look, as
+// JSON: printed, or written to a file that mj, mjrender and mjmesh open like any state file.
 
 #include "core/compat.hpp"
 #include "core/embedded.hpp"
 #include "core/image.hpp"
+#include "core/looks.hpp"
 
 #include <cstdio>
 #include <filesystem>
@@ -14,11 +15,12 @@
 namespace {
 
 constexpr const char* k_usage = R"(usage: mjstate INPUT [-o OUT.json]
-       mjstate --list
+       mjstate --list | --looks
 
-  INPUT       a PNG written by mj or mjrender, or a built-in example by name
+  INPUT       a PNG written by mj or mjrender, or a built-in example or look by name
   -o FILE     write the JSON to FILE instead of printing it
   --list      the built-in examples (mj's examples menu)
+  --looks     the built-in looks (mj's look menu): partial states, applied onto a view
 )";
 
 int fail(const std::string& message) {
@@ -33,9 +35,9 @@ int main(int argc, char** argv) {
     std::filesystem::path input, output;
     for (int i = 1; i < argc; ++i) {
         const std::string_view arg = argv[i];
-        if (arg == "--list") {
-            for (const EmbeddedFile& example : embedded_states())
-                std::printf("%.*s\n", static_cast<int>(example.name.size()), example.name.data());
+        if (arg == "--list" || arg == "--looks") {
+            for (const EmbeddedFile& file : arg == "--list" ? embedded_states() : embedded_looks())
+                std::printf("%.*s\n", static_cast<int>(file.name.size()), file.name.data());
             return 0;
         }
         if (arg == "-o" && i + 1 < argc) {
@@ -52,7 +54,7 @@ int main(int argc, char** argv) {
         return 2;
     }
 
-    // The text as it was saved, not re-serialised: a PNG's state, or the example's file.
+    // The text as it was saved, not re-serialised: a PNG's state, or the example's or look's file.
     std::string json;
     if (input.extension() == ".png") {
         auto text = read_png_state(input);
@@ -60,9 +62,11 @@ int main(int argc, char** argv) {
         json = std::move(*text);
     } else if (auto example = example_json(input.generic_string())) {
         json = *example;
+    } else if (auto look = look_json(input.generic_string())) {
+        json = *look;
     } else {
-        return fail(
-            mj::format("{}: not a PNG, and no built-in example has that name", input.string()));
+        return fail(mj::format("{}: not a PNG, and no built-in example or look has that name",
+                               input.string()));
     }
     if (!json.ends_with('\n')) json += '\n';
 

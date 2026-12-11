@@ -2,9 +2,10 @@
 
 // The overlay: one panel with tabs, a strip along the right edge of a landscape window and a
 // drop-down from the top of a portrait one (phones), resizable at its free edge; no floating
-// windows. Above the tabs: the state file, its status and errors, save and screenshot. Tabs:
-//   quick    2D/3D, Mandelbrot/Julia, the 4D offset, rotations and views, the common look
-//            settings, section mode and the divider, status
+// windows. Above the tabs: the state file, its status and errors, save and screenshot, the
+// examples and the looks. Tabs:
+//   quick    2D/3D, Mandelbrot/Julia, the 4D offset, rotations and views, saved views, the
+//            common look settings, section mode and the divider, status
 //   fields   every field of the state (app/field_editor.hpp), with a filter
 //   console  commands in mjrender's --set syntax and the log (app/console.hpp)
 //   settings key and mouse bindings, presets, sensitivity (app/settings_overlay.hpp)
@@ -14,6 +15,7 @@
 #include "app/bindings.hpp"
 #include "app/mesh_export.hpp"
 #include "app/user_settings.hpp"
+#include "app/views_overlay.hpp"
 #include "core/state.hpp"
 
 #include <optional>
@@ -49,6 +51,7 @@ struct OverlayInfo {
     bool mesh_busy = false, mesh_failed = false;
     double mesh_progress = 0.0; // while busy: 0 to 1, in mesh_stage
     std::string mesh_stage;
+    ViewsInfo views; // the saved views (app/views_overlay.hpp)
 };
 
 // What a button asked for (the web build has no keys for these: browsers keep F12); focus
@@ -64,6 +67,7 @@ struct OverlayRequests {
     std::string example;           // a built-in example state to show
     bool settings_changed = false; // the settings tab changed `settings`: apply and save
     bool save_settings = false;    // save them even over a file that did not load
+    ViewsRequest views;            // a look or a saved view (app/views_overlay.hpp)
 };
 
 // Returns true if the user edited `state`. The settings tab edits `settings` and starts

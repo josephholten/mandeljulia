@@ -74,12 +74,14 @@ add_library(mj_core STATIC
     src/core/expression.cpp
     src/core/formulas.cpp
     src/core/image.cpp
+    src/core/looks.cpp
     src/core/navigation.cpp
     src/core/path.cpp
     src/core/perturbation.cpp
     src/core/settings.cpp
     src/core/so4.cpp
     src/core/state.cpp
+    src/core/view_store.cpp
 )
 target_include_directories(mj_core PUBLIC src)
 # The example states, built in: mj's examples menu, and a name instead of a file anywhere.
@@ -95,6 +97,14 @@ foreach(file IN LISTS example_states tour_states)
 endforeach()
 mj_embed(mj_core FUNCTION embedded_states FILES ${example_states} ${tour_states}
          NAMES ${example_names})
+# The looks (partial states: Jan's material presets), built in: mj's look menu.
+file(GLOB look_files CONFIGURE_DEPENDS ${PROJECT_SOURCE_DIR}/looks/*.json)
+set(look_names "")
+foreach(file IN LISTS look_files)
+    cmake_path(GET file STEM LAST_ONLY name)
+    list(APPEND look_names ${name})
+endforeach()
+mj_embed(mj_core FUNCTION embedded_looks FILES ${look_files} NAMES ${look_names})
 target_link_libraries(mj_core PUBLIC mj_compat PRIVATE mj_warnings yyjson::yyjson mj_stb)
 if(TARGET mj_mpfr)
     target_link_libraries(mj_core PRIVATE mj_mpfr)
@@ -190,6 +200,7 @@ if(MJ_BUILD_APP)
         src/app/reference_job.cpp
         src/app/settings_overlay.cpp
         src/app/user_settings.cpp
+        src/app/views_overlay.cpp
         src/app/widgets.cpp
     )
     if(MJ_HOT_RELOAD)
@@ -273,6 +284,7 @@ if(MJ_BUILD_APP)
         install(TARGETS mj_app LIBRARY DESTINATION ${MJ_INSTALL_BINDIR} COMPONENT app)
     endif()
     install(DIRECTORY states/ DESTINATION ${MJ_INSTALL_DATADIR}/states COMPONENT app)
+    install(DIRECTORY looks/ DESTINATION ${MJ_INSTALL_DATADIR}/looks COMPONENT app)
     # The overlay shows these; the command-line tools have no page of their own.
     install(DIRECTORY third_party/licenses/ DESTINATION ${MJ_INSTALL_LICENSEDIR} COMPONENT app)
     install(FILES LICENSE DESTINATION ${MJ_INSTALL_LICENSEDIR} RENAME mj.txt COMPONENT app)
