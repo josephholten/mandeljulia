@@ -112,7 +112,7 @@ constexpr std::array<VariantText, k_raymarch_variants> variant_texts() {
 inline constexpr auto k_variant_texts = variant_texts();
 
 constexpr auto programs() {
-    std::array<ProgramSpec, 3 + k_raymarch_variants + 3> specs{{
+    std::array<ProgramSpec, 3 + k_raymarch_variants + 4> specs{{
         {"slice2d", "fullscreen.vert", "slice2d.frag"},
         {"raymarch3d", "fullscreen.vert", "raymarch3d.frag"},
         {"slice2d_perturb", "fullscreen.vert", "slice2d_perturb.frag"},
@@ -125,13 +125,16 @@ constexpr auto programs() {
     specs[3 + k_raymarch_variants] = {"bloom_down", "fullscreen.vert", "bloom_down.frag"};
     specs[4 + k_raymarch_variants] = {"bloom_up", "fullscreen.vert", "bloom_up.frag"};
     specs[5 + k_raymarch_variants] = {"bloom_present", "fullscreen.vert", "bloom_present.frag"};
+    // The 2D slice in pairs of floats (core/perturbation.hpp, SlicePath::double_float):
+    specs[6 + k_raymarch_variants] = {"slice2d_double", "fullscreen.vert", "slice2d.frag",
+                                      "MJ_DOUBLE_FLOAT 1"};
     return specs;
 }
 
 } // namespace detail
 
-// The renderer draws ViewState::slice_dim 2 with the first, or the third when deep (see
-// core/perturbation.hpp), and 3 with the second or one of its variants.
+// The renderer draws ViewState::slice_dim 2 with the first, slice2d_double or the third
+// (core/perturbation.hpp, slice_path), and 3 with the second or one of its variants.
 inline constexpr auto k_programs = detail::programs();
 
 // The complex function view's programs (gpu/function_renderer.*): the 2D phase portrait and

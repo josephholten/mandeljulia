@@ -33,7 +33,7 @@ struct Bounds {
 };
 
 inline constexpr std::string_view k_formula_names[] = {"complex_pair", "surface"};
-inline constexpr std::string_view k_precision_names[] = {"auto", "float", "perturbation"};
+inline constexpr std::string_view k_precision_names[] = {"auto", "float", "perturbation", "double"};
 inline constexpr std::string_view k_march_step_names[] = {"escape_count", "distance"};
 inline constexpr std::string_view k_hit_refine_names[] = {"none", "bisect"};
 inline constexpr std::string_view k_surface_normal_names[] = {"shading_limit", "escape"};

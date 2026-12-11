@@ -1,5 +1,6 @@
 // GPU render tests, run on Mesa llvmpipe (software) so results are reproducible:
 //   - the shader's escape values against the CPU oracle (core/formulas),
+//   - views in pairs of floats against the CPU in double,
 //   - deep scenes (perturbation) against the CPU twin and direct high-precision iteration,
 //   - each scene in scenes/ against its golden image in goldens/.
 // Actual and difference images are written to MJ_RENDER_OUT for inspection (CI uploads them).
@@ -138,6 +139,72 @@ TEST_CASE("shader escape values agree with the CPU oracle") {
         CHECK(percentile(0.5) < 1e-3);
         CHECK(percentile(0.95) < 0.02);
     }
+}
+
+TEST_CASE("pairs of floats agree with the CPU where fp32 cannot") {
+    Renderer renderer(shaders(), context().target(), RenderOutput::values);
+    constexpr int w = 96, h = 60;
+    int scenes_checked = 0;
+    for (const auto& scene : scenes()) {
+        CAPTURE(scene.filename());
+        ViewState state = load(scene);
+        if (slice_path(state) != SlicePath::double_float) continue;
+        ++scenes_checked;
+        // Pixels whose escape status or step count differs from double on the CPU. fp32 at the
+        // same view, for contrast: its sample points are off by many pixels.
+        auto mismatches = [&](const std::vector<float>& values, std::vector<double>* smooth) {
+            int status = 0, steps = 0;
+            for (int y = 0; y < h; ++y)
+                for (int x = 0; x < w; ++x) {
+                    const float* gpu = &values[4 * (static_cast<size_t>(y) * w + x)];
+                    const Escape cpu = escape_complex_pair(pixel_point(state.frame, w, h, x, y),
+                                                           state.max_iterations, state.bailout);
+                    const bool gpu_escaped = gpu[0] >= 0.0f;
+                    if (gpu_escaped != cpu.escaped)
+                        ++status;
+                    else if (!cpu.escaped)
+                        continue;
+                    else if (static_cast<int>(gpu[1]) != cpu.iterations)
+                        ++steps;
+                    else if (smooth)
+                        smooth->push_back(std::abs(gpu[0] - cpu.smooth()));
+                }
+            return std::pair{status, steps};
+        };
+        auto values = render_values(renderer, state, w, h);
+        REQUIRE_MESSAGE(values, (values ? "" : values.error().message));
+        REQUIRE(renderer.last_draw_mode() == DrawMode::double_float);
+        std::vector<double> smooth_differences;
+        const auto [status_mismatch, iteration_mismatch] =
+            mismatches(*values, &smooth_differences);
+        state.precision = Precision::float32;
+        auto float_values = render_values(renderer, state, w, h);
+        REQUIRE(float_values);
+        const auto [float_status, float_steps] = mismatches(*float_values, nullptr);
+
+        REQUIRE(smooth_differences.size() > 100);
+        std::ranges::sort(smooth_differences);
+        auto percentile = [&](double q) {
+            return smooth_differences[static_cast<size_t>(
+                q * static_cast<double>(smooth_differences.size() - 1))];
+        };
+        const double pixels = w * h;
+        MESSAGE(scene.filename().string()
+                << ": escape status differs " << status_mismatch << ", step count differs "
+                << iteration_mismatch << ", smooth difference median " << percentile(0.5)
+                << " p95 " << percentile(0.95) << "; in fp32 " << float_status << " and "
+                << float_steps);
+        // ~44 bits against double's 53: in the densest filaments, where orbits of several
+        // hundred steps amplify the difference past a pixel, step counts differ (as in the
+        // perturbation test's comparison with exact iteration, which allows 5%). Elsewhere
+        // the smooth values agree to fp32 precision.
+        CHECK(status_mismatch / pixels < 0.01);
+        CHECK(iteration_mismatch / pixels < 0.05);
+        CHECK(percentile(0.5) < 1e-4);
+        CHECK(percentile(0.95) < 0.01);
+        CHECK(float_status + float_steps > 10 * (status_mismatch + iteration_mismatch + 1));
+    }
+    if (k_have_double_float) CHECK(scenes_checked > 0);
 }
 
 TEST_CASE("perturbation values agree with the CPU at deep zoom") {

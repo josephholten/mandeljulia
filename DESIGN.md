@@ -683,12 +683,22 @@ Built: perturbation for the 2D slice, on any plane in C², down to a scale of ab
   δc 2⁻ᵉ is recomputed from δc whenever e changes; kept as a float it would flush to 0 while
   δ is large and be missing when a rebase makes δ small again. That bug drew minibrots
   below ~1e-76 as discs and is what `tests/render/scenes/deep_minibrot.json` guards.
-- **Mode.** `precision`: `auto` (perturbation below scale 1e-3; at 1e-4 a pixel of a
-  1080-line view is only ~3 fp32 ulps of a coordinate near 1, at 1e-3 it is ~30), `float`
-  or `perturbation`. Shallow perturbation images match the fp32 ones; the goldens did not
-  change.
+- **Mode.** `precision`: `auto`, `float`, `double` or `perturbation`. `auto` draws in
+  fp32 down to scale 1e-3 (at 1e-4 a pixel of a 1080-line view is only ~3 fp32 ulps of a
+  coordinate near 1, at 1e-3 it is ~30), then down to 1e-9 by direct iteration in pairs of
+  floats (`slice2d.frag` with `MJ_DOUBLE_FLOAT`: hi + lo, error-free sums and fma products,
+  ~44 bits), and with perturbation below. The pairs need `precise`, or the compiler folds
+  (a + b) − a into b and the image is fp32 again (llvmpipe does; the render test catches
+  it). WebGL 2 has neither `precise` nor fma, so the web build goes from fp32 straight to
+  perturbation at 1e-3. Pairs are ~4× the cost of fp32 per iteration, half of perturbation
+  with BLA, and need no reference orbit; 1e-9 is the fp32 threshold scaled by the 2⁻²⁰
+  between their precisions, and in images against perturbation they match fp32's agreement
+  at 1e-3 only at 1e-10. Measurements: [docs/flags.md](docs/flags.md). Shallow
+  perturbation images match the fp32 ones; the goldens did not change.
 - **Viewer.** `app/reference_job.*` computes references on a background thread whenever the
   current one is not `exact`, and the renderer keeps drawing with a `usable` one meanwhile.
+  Until the first one arrives, pairs of floats draw (fp32 on the web), which just past 1e-9
+  are still close to exact.
   A running job whose result would not fit at all is cancelled and left to wind down. The
   overlay's status section has two fixed lines: mode, reference length and time, then the
   arithmetic, progress or a warning. Offscreen rendering computes references synchronously.

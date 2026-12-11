@@ -296,9 +296,11 @@ in MandelJulia.py):
 
 ### Deep zoom
 
-In the 2D slice, keep zooming: below a scale of 1e-3 mj switches to perturbation. A
-reference orbit at the view's centre is computed in high precision on a background thread,
-and the GPU iterates each pixel as a small offset from it. The overlay's status section
+In the 2D slice, keep zooming: below a scale of 1e-3 mj iterates in pairs of floats (about
+44 bits; the web build has no such path and goes straight on to perturbation), and below
+1e-9 it switches to perturbation. A reference orbit at the view's centre is computed in high
+precision on a background thread, and the GPU iterates each pixel as a small offset from
+it. The overlay's status section
 shows the mode in one line, e.g. `precision: perturbation, ref 3605 it, 1.2 ms`, and below
 it the arithmetic (double, double-double or MPFR with its bits) or the progress of a new
 reference. While a new reference is computed, the previous one keeps drawing.
@@ -312,7 +314,8 @@ reference. While a new reference is computed, the previous one keeps drawing.
 
 The view's origin is stored as exact decimal strings, as many digits as the depth needs, so
 state files, PNG metadata and paths keep deep views exactly. `"precision"` in a state file
-is `"auto"` (the default), `"float"` (never perturbation) or `"perturbation"` (always, in 2D).
+is `"auto"` (the default), `"float"` (fp32 only), `"double"` (pairs of floats; perturbation
+where the GPU lacks them) or `"perturbation"` (always, in 2D).
 `"bla": false` turns off the bilinear approximation, which skips the iterations where the
 offsets stay linear (about 3× faster at 1e-50, 6× at 1e-100); it is on by default.
 

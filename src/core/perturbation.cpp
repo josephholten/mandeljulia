@@ -195,17 +195,27 @@ bool append_orbit_mpfr(const Decimal& z_re, const Decimal& z_im, const Point4& p
 
 } // namespace
 
-bool use_perturbation(const ViewState& state) {
-    if (state.slice_dim != 2 || state.formula != Formula::complex_pair) return false;
+SlicePath slice_path(const ViewState& state, bool have_double_float) {
+    if (state.slice_dim != 2 || state.formula != Formula::complex_pair) return SlicePath::float32;
+    const SlicePath double_float =
+        have_double_float ? SlicePath::double_float : SlicePath::perturbation;
     switch (state.precision) {
     case Precision::float32:
-        return false;
+        return SlicePath::float32;
+    case Precision::double_float:
+        return double_float;
     case Precision::perturbation:
-        return true;
+        return SlicePath::perturbation;
     case Precision::automatic:
         break;
     }
-    return state.frame.scale < k_perturbation_scale;
+    const double scale = state.frame.scale;
+    if (scale >= k_perturbation_scale) return SlicePath::float32;
+    return scale >= k_double_float_scale ? double_float : SlicePath::perturbation;
+}
+
+bool use_perturbation(const ViewState& state) {
+    return slice_path(state) == SlicePath::perturbation;
 }
 
 int reference_bits(double scale) {

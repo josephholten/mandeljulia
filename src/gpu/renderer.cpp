@@ -12,6 +12,7 @@
 namespace mj {
 namespace {
 
+// clang-format off
 constexpr const char* k_uniform_names[] = {
     "u_origin",         "u_eye",
     "u_axes",           "u_scale",
@@ -52,12 +53,17 @@ constexpr const char* k_uniform_names[] = {
     "u_texel",          "u_bloom_image",
     "u_bla",            "u_bla_tree",
     "u_bla_min_level",  "u_coarse",
+    "u_origin_low",
 };
+// clang-format on
 static_assert(std::size(k_uniform_names) == Renderer::uniform_count);
 
 // Iteration steps per GPU submission at most, counting every pixel as iterating to the limit:
 // ~0.1 s on a Radeon 780M, so a GPU ten times slower still stays below the timeouts.
 constexpr double k_band_steps = 4e9;
+
+constexpr int k_slice2d_double = program_index("slice2d_double");
+static_assert(k_slice2d_double > 2);
 
 // Bits of u_flags in raymarch3d.frag.
 constexpr int k_flag_distance = 1, k_flag_bisect = 2, k_flag_mid_guard = 4,
@@ -282,6 +288,9 @@ void Renderer::request(int index) {
 void Renderer::prepare(const ViewState& state) {
     if (state.formula == Formula::surface) return function_->prepare(state);
     if (state.slice_dim == 3) request(raymarch_program(state));
+    // Every 2D view of z^2 + c, so that zooming past k_perturbation_scale finds it built.
+    if (k_have_double_float && state.slice_dim == 2 && state.formula == Formula::complex_pair)
+        request(k_slice2d_double);
 }
 
 void Renderer::prewarm(const ViewState& state) {
@@ -378,7 +387,8 @@ void Renderer::draw(const ViewState& state, int width, int height, DrawOptions o
         glDisable(GL_SCISSOR_TEST);
         return;
     }
-    const bool deep = use_perturbation(state);
+    const SlicePath path = slice_path(state);
+    const bool deep = path == SlicePath::perturbation;
     const bool with_reference = deep && reference_ && orbit_uploaded_ &&
                                 reference_fit(*reference_, state) != ReferenceFit::none;
     int index = state.slice_dim == 3 ? 1 : 0;
@@ -386,8 +396,16 @@ void Renderer::draw(const ViewState& state, int width, int height, DrawOptions o
     prepare(state);
     if (state.slice_dim == 3 && programs_[raymarch_program(state)].id())
         index = raymarch_program(state); // else the plain one while it builds
-    last_mode_ =
-        index == 2 ? DrawMode::perturbation : (deep ? DrawMode::no_reference : DrawMode::float32);
+    // Pairs of floats, else fp32 while they build. They also stand in for perturbation until
+    // its reference arrives: just past k_double_float_scale, where the viewer starts one, they
+    // are still close to exact, and fp32 would be blocky.
+    if ((path == SlicePath::double_float || (deep && index != 2)) &&
+        programs_[k_slice2d_double].id())
+        index = k_slice2d_double;
+    last_mode_ = index == 2                  ? DrawMode::perturbation
+                 : deep                      ? DrawMode::no_reference
+                 : index == k_slice2d_double ? DrawMode::double_float
+                                             : DrawMode::float32;
     const Program& program = programs_[index];
     last_empty_ = !program.id();
     if (last_empty_) return;
@@ -523,6 +541,14 @@ void Renderer::draw(const ViewState& state, int width, int height, DrawOptions o
     } else {
         glUniform1f(loc[u_bailout2], to_float(state.bailout * state.bailout));
         glUniform1i(loc[u_color_mode], static_cast<int>(state.surface.color_mode));
+        if (index == k_slice2d_double) {
+            // The origin as hi + lo floats: what float rounding left of the double.
+            const Vec4 origin = to_vec4(f.origin);
+            Vec4 low;
+            for (int i = 0; i < 4; ++i)
+                low[i] = origin[i] - static_cast<double>(static_cast<float>(origin[i]));
+            uniform(loc[u_origin_low], low);
+        }
     }
     {
         const Period& p = state.surface.period;

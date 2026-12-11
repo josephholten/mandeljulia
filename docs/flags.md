@@ -104,3 +104,95 @@ it rarely changes the image in these scenes.
 - Not measured yet: how the 3D frame time splits into march, hit sample, normal and shadow.
   The hit sample runs all 500 iterations because it is inside, so it is a likely large share.
   A per-pass breakdown (timer queries around shader variants) is the next benchmark to add.
+
+## `precision`: pairs of floats between 1e-3 and 1e-9
+
+Not one of Jan's heuristics (he had no deep zoom), but measured the same way. A 2D view of
+z² + c takes one of three paths by scale (`core/perturbation.hpp`, `slice_path`):
+
+| Scale | Before | Now (native) | Web | 3D |
+|---|---|---|---|---|
+| ≥ 1e-3 | fp32 | fp32 | fp32 | fp32 at every scale, never a reference |
+| 1e-9 … 1e-3 | perturbation + BLA, reference orbit in double-double on a thread | **pairs of floats**, no reference | perturbation + BLA, as before | |
+| < 1e-9 | perturbation + BLA | perturbation + BLA | perturbation + BLA | |
+
+Shallow views already drew in plain fp32 without a reference, so there was nothing to gain
+above 1e-3. Just below it every pixel paid for perturbation: ~9× fp32's cost per iteration
+(texture fetch, rebasing and rescaling tests, the BLA climb), where the precision needed is
+only ~2⁻⁴⁴. Pairs of floats (hi + lo, error-free sums and fma products) iterate z² + c
+directly at ~4× fp32.
+
+Measured: spiral at the `2d_deep_spiral` point (2000 it), needle at c = −1.7688 − 0.0017i
+(4000 it), and the tilted plane of `2d_tilted` at the spiral; median ms, two rounds.
+
+| View | it/px | perturbation (before) | pairs (now) | speedup |
+|---|---:|---:|---:|---:|
+| spiral 9e-4 | 84 | 47.9 | 22.6 | 2.1× |
+| spiral 1e-5 | 151 | 55.0 | 30.3 | 1.8× |
+| spiral 1e-6 | 188 | 63.6–66.0 | 36.7 | 1.7–1.8× |
+| spiral 1e-8 | 255 | 75.3–82.6 | 45.7 | 1.6–1.8× |
+| spiral 1e-9 | 279 | 76.7–88.2 | 47.1 | 1.6–1.9× |
+| needle 9e-4 (85% inside) | 3426 | 706–737 | 322–397 | 1.8–2.2× |
+| needle 1e-6 | 119 | 31.3–49.0 | 15.8 | 2.0–3.1× |
+| needle 1e-9 | 278 | 72.3 | 40.2 | 1.8× |
+| tilted 9e-4 | 87 | 49.0–49.8 | 23.2 | 2.1× |
+| tilted 1e-6 | 188 | 65.0–65.4 | 36.2 | 1.8× |
+| tilted 1e-9 | 257 | 66.6 | 43.4–46.5 | 1.4–1.5× |
+
+The alternatives, on the spiral (ms; fp32 is wrong below 1e-3 and only shows the floor):
+
+| Scale | fp32 | pairs | native fp64 | perturbation | perturbation, no BLA | perturbation, minimal¹ |
+|---|---:|---:|---:|---:|---:|---:|
+| 9e-4 | 5.3 | 22.5 | 55.1 | 47.9 | 44.0 | 17.3 |
+| 1e-5 | 5.8 | 30.0 | 76.1 | 55.2 | 50.0 | 20.2 |
+| 1e-8 | 5.2 | 44.4 | 111.0 | 75.6 | 69.3 | 27.9 |
+| 1e-10 | 5.1 | 52.5 | 129.5 | 81.4 | 79.1 | 31.6 |
+| 1e-12 | 5.2 | 59.9 | 146.0 | 79.0 | 88.8 | 34.9 |
+
+¹ A prototype: plain float deltas, no BLA, no rescaling, no tiny-Z branch; valid only where
+neither deltas nor their products underflow, and still needing a reference. Not committed.
+
+- Native fp64 (`dvec2`) runs at 1/16 rate on the 780M: slower than perturbation.
+- Pairs need `precise` on every error term. Without it Mesa folds (a + b) − a into b and the
+  image is fp32 again: on llvmpipe the render test then sees 4175 of 5760 step counts
+  differ instead of 154. WebGL 2 (GLSL ES 3.00) has neither `precise` nor fma, so the web
+  build keeps perturbation from 1e-3 on; its shaders and timings are unchanged.
+
+**Threshold.** Pairs carry ~44 bits with the cheap ("sloppy") addition, 20 more than fp32,
+so they resolve pixels at 1e-3 · 2⁻²⁰ ≈ 1e-9 as well as fp32 does at 1e-3. Measured against
+perturbation (% of pixels with a channel more than 8 levels off; after an 8×8 box filter,
+which averages out sub-pixel noise in the filaments, % more than 16 levels off):
+
+| Scale | fp32 | pairs |
+|---|---|---|
+| 1e-2 | 6.2 / 2.1 | 3.6 / 0.96 |
+| 1.1e-3 (fp32 used today) | 7.6 / 2.1 | 2.6 / 0.13 |
+| 1e-6 | 46.7 / 39.9 | 5.0 / 0.51 |
+| 1e-9 | 98.7 / 98.6 | 5.2 / 0.78 |
+| 1e-10 | | 8.4 / 1.9 |
+| 1e-11 | | 12.8 / 4.5 |
+| 1e-12 | | 20.2 / 8.4 |
+
+Pairs reach the agreement fp32 has at its own threshold only at 1e-10 (8.4 / 1.9 against
+7.6 / 2.1); switching at 1e-9 keeps a decade of margin. The differing pixels are all in the
+noisy filaments, where any two exact-ish computations differ (pairs against perturbation at
+1e-2, where both are far from their limits: 3.6%).
+
+**No jump at the switches.** Each view rendered at 1.0001 and 0.9999 times the switch scale
+with `auto` (which changes path in between), against the same pair with one path for both.
+A zoom step that small (a tenth of a pixel at the edges) already changes the noisy
+filaments; the switch adds nothing measurable:
+
+| View, switch | `auto` across it | one path | |
+|---|---|---|---|
+| spiral, 1e-9 | 13.76 / 5.04 | 13.76 / 4.97 | perturbation |
+| needle, 1e-9 | 9.23 / 2.11 | 9.24 / 2.07 | perturbation |
+| tilted, 1e-9 | 13.48 / 4.67 | 13.50 / 4.66 | perturbation |
+| spiral, 1e-3 | 12.56 / 4.35 | 12.45 / 4.41 | pairs |
+| needle, 1e-3 | 4.52 / 1.62 | 4.32 / 1.65 | pairs |
+| tilted, 1e-3 | 14.52 / 5.13 | 14.43 / 5.12 | pairs |
+
+At 1e-3 the fp32 side is as noisy as it was against perturbation before. In the viewer,
+zooming through 1e-9 shows no blocky frame: until the reference arrives, pairs draw instead of
+fp32. With `surface.color_mode: period`, the interior stays black below 1e-3, as it did with
+perturbation.

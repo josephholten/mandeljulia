@@ -1444,12 +1444,19 @@ void update_reference(App& app) {
 // The two fixed precision lines of the overlay.
 void precision_status(const App& app, OverlayInfo& info) {
     const auto& reference = app.renderer->reference();
+    const bool automatic = app.state.slice_dim == 2 && app.state.precision == Precision::automatic;
     if (app.renderer->last_draw_mode() == DrawMode::float32) {
         info.precision = "precision: float";
         info.precision_detail =
-            app.state.slice_dim == 2 && app.state.precision == Precision::automatic
-                ? mj::format("perturbation below scale {:g}", k_perturbation_scale)
-                : " ";
+            !automatic ? " "
+            : k_have_double_float
+                ? mj::format("float pairs below scale {:g}, perturbation below {:g}",
+                             k_perturbation_scale, k_double_float_scale)
+                : mj::format("perturbation below scale {:g}", k_perturbation_scale);
+    } else if (app.renderer->last_draw_mode() == DrawMode::double_float) {
+        info.precision = "precision: float pairs (~44 bits)";
+        info.precision_detail =
+            automatic ? mj::format("perturbation below scale {:g}", k_double_float_scale) : " ";
     } else if (app.renderer->last_draw_mode() == DrawMode::perturbation && reference) {
         const double seconds = reference->seconds;
         info.precision =
