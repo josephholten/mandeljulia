@@ -32,6 +32,10 @@ TEST_CASE("the action table: unique names, defaults as they were before settings
     CHECK(keys(s, Action::reset) == std::vector<std::string>{"R", "Home"});
     CHECK(keys(s, Action::autofocus) == std::vector<std::string>{"F"});
     CHECK(keys(s, Action::save) == std::vector<std::string>{"Ctrl+S"});
+    CHECK(keys(s, Action::approach) == std::vector<std::string>{"G"});
+    CHECK(keys(s, Action::upright) == std::vector<std::string>{"U"});
+    CHECK_FALSE(s.navigation.approach); // Jan's defaults: both off
+    CHECK_FALSE(s.navigation.upright);
     CHECK(buttons(s, Manipulator::pan) ==
           std::vector<std::string>{"Right", "Middle", "Shift+Left"});
     CHECK(buttons(s, Manipulator::zoom) == std::vector<std::string>{"Wheel"});
@@ -46,6 +50,7 @@ TEST_CASE("settings round-trip through JSON") {
     s.mouse.sensitivity = 0.375;
     s.mouse.invert_y = true;
     s.move_speed = 2.5;
+    s.navigation.upright = true;
     s.overlay = false;
     s.start = "tour/seahorse \"quoted\"";
     auto parsed = parse_settings(to_json(s));
@@ -56,11 +61,13 @@ TEST_CASE("settings round-trip through JSON") {
 }
 
 TEST_CASE("a partial file keeps the defaults of what it leaves out") {
-    auto parsed = parse_settings(R"({"keys": {"move_down": ["Left Shift"]}, "overlay": false})");
+    auto parsed = parse_settings(R"({"keys": {"move_down": ["Left Shift"]}, "overlay": false,
+                                     "navigation": {"approach": true}})");
     REQUIRE(parsed);
     Settings expected;
     keys(expected, Action::move_down) = {"Left Shift"};
     expected.overlay = false;
+    expected.navigation.approach = true;
     CHECK(parsed->settings == expected);
 }
 

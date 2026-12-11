@@ -41,6 +41,7 @@
 #include "core/embedded.hpp"
 #include "core/formulas.hpp"
 #include "core/image.hpp"
+#include "core/navigation.hpp"
 #include "core/path.hpp"
 #include "gpu/accumulator.hpp"
 #include "gpu/gl.hpp"
@@ -575,6 +576,29 @@ void check_mouse_look(App& app) {
     if (!captured) set_mouse_look(app, false);
 }
 
+constexpr std::string_view k_approach_message = "approach: stopped before the set";
+
+// After the navigation settings changed: the controls follow; switching upright on
+// straightens a 3D view (Jan's lock: a rolled or upside-down view comes upright).
+void apply_navigation(App& app) {
+    const NavigationSettings& navigation = app.settings.settings.navigation;
+    if (navigation.upright && !app.controls.upright && app.state.slice_dim == 3)
+        app.state.frame.axes = level_roll(app.state.frame.axes, true);
+    app.controls.approach = navigation.approach;
+    app.controls.upright = navigation.upright;
+}
+
+void apply_settings(App& app, bool force_save = false);
+
+// G and U: a navigation aid on or off, saved in the settings.
+void toggle_navigation(App& app, bool NavigationSettings::* aid, std::string_view name,
+                       std::string_view what) {
+    bool& on = app.settings.settings.navigation.*aid;
+    on = !on;
+    apply_settings(app);
+    app.message = on ? mj::format("{} on: {} (3D)", name, what) : mj::format("{} off", name);
+}
+
 // What key presses, the overlay's and the pad's buttons asked for.
 void run_actions(App& app, const ActionSet& fired) {
     if (fired.none()) return;
@@ -619,17 +643,23 @@ void run_actions(App& app, const ActionSet& fired) {
     if (has(fired, Action::autofocus)) autofocus(app);
     if (has(fired, Action::autofocus_lock)) lock_focus(app);
     if (has(fired, Action::mouse_look)) set_mouse_look(app, !app.mouse_look);
+    if (has(fired, Action::approach))
+        toggle_navigation(app, &NavigationSettings::approach, "approach",
+                          "moving stops before the set");
+    if (has(fired, Action::upright))
+        toggle_navigation(app, &NavigationSettings::upright, "upright", "world +y stays up");
 #ifdef MJ_HOT_RELOAD
     if (has(fired, Action::reload_code)) hot_host->reload_requested = true;
 #endif
 }
 
-// After the settings tab changed the settings: bindings, saving, the start speed.
-void apply_settings(App& app, bool force_save = false) {
+// After the settings tab changed the settings: bindings, saving, the start speed, navigation.
+void apply_settings(App& app, bool force_save) {
     settings_changed(app.settings, force_save);
     // A new start speed is also the speed from now on.
     if (app.settings.settings.move_speed != app.start_speed)
         app.controls.move_speed = app.start_speed = app.settings.settings.move_speed;
+    apply_navigation(app);
 }
 
 // macOS stops at OpenGL 4.1; everything else gets 4.6. The browser gives WebGL2 (ES 3.0).
@@ -748,6 +778,8 @@ SDL_AppResult SDL_AppInit(void** appstate, int argc, char** argv) {
     load_user_settings(app->settings, process_settings_environment(settings_file));
     const Settings& settings = app->settings.settings;
     app->controls.move_speed = app->start_speed = settings.move_speed;
+    app->controls.approach = settings.navigation.approach;
+    app->controls.upright = settings.navigation.upright;
     app->overlay_visible = settings.overlay;
 #ifdef __EMSCRIPTEN__
     const std::string link = web::state_from_link();
@@ -828,7 +860,7 @@ void drag_view(App& app, float dx, float dy, bool pan) {
         // Half a turn per height at sensitivity 1.
         const double radians_per_point =
             std::numbers::pi / h * app.settings.settings.mouse.sensitivity;
-        orbit(frame, dx * radians_per_point, dy * radians_per_point);
+        orbit(frame, dx * radians_per_point, dy * radians_per_point, app.controls.upright);
         return;
     }
     const double world_per_point = 2.0 * frame.scale / h;
@@ -837,13 +869,23 @@ void drag_view(App& app, float dx, float dy, bool pan) {
 
 // Zoom by `factor` (< 1: in) about window point (x, y), which stays put; in 3D a dolly
 // towards the focus point, or with `to_cursor` towards the point of the focus plane under
-// (x, y) (ParaView's zoom to mouse; the eye's distance goes with the scale).
+// (x, y) (ParaView's zoom to mouse; the eye's distance goes with the scale). With approach on,
+// the eye stops before the set as it does moving.
 void zoom_view(App& app, double factor, float x, float y, bool to_cursor = false) {
-    if (app.state.slice_dim == 3 && !to_cursor) {
+    const bool dolly = app.state.slice_dim == 3 && !to_cursor;
+    auto [u, v] = dolly ? std::pair{0.0, 0.0} : slice_coordinates(app.window, x, y);
+    if (app.state.slice_dim == 3 && app.controls.approach) {
+        const double limited = approach_zoom(app.state, factor, u, v);
+        if (limited != factor)
+            app.message = k_approach_message;
+        else if (app.message == k_approach_message)
+            app.message.clear();
+        factor = limited;
+    }
+    if (dolly) {
         app.state.frame.scale *= factor;
         return;
     }
-    const auto [u, v] = slice_coordinates(app.window, x, y);
     app.state.frame.zoom(factor, u, v);
 }
 
@@ -865,6 +907,10 @@ void manipulate(App& app, Manipulator manipulator, float dx, float dy, float x, 
         const double cx = 0.5 * w, cy = 0.5 * h;
         const double ax = x - dx - cx, ay = cy - (y - dy), bx = x - cx, by = cy - y;
         if (std::hypot(ax, ay) < 1.0 || std::hypot(bx, by) < 1.0) return;
+        if (app.controls.upright && app.state.slice_dim == 3) {
+            app.message = "upright: the view does not roll";
+            return;
+        }
         return roll(app.state.frame, std::atan2(ax * by - ay * bx, ax * bx + ay * by));
     }
     case Manipulator::zoom:
@@ -872,9 +918,9 @@ void manipulate(App& app, Manipulator manipulator, float dx, float dy, float x, 
     case Manipulator::zoom_to_mouse:
         return zoom_view(app, zoom, app.press_x, app.press_y, true);
     case Manipulator::rotate_4d_y:
-        return rotate_view(app.state, 1, 3, -dy * per_point);
+        return rotate_view(app.state, 1, 3, -dy * per_point, app.controls.upright);
     case Manipulator::rotate_4d_x:
-        return rotate_view(app.state, 0, 3, dx * per_point);
+        return rotate_view(app.state, 0, 3, dx * per_point, app.controls.upright);
     case Manipulator::light:
     case Manipulator::count:
         return;
@@ -890,9 +936,9 @@ void turn_wheel(App& app, Manipulator manipulator, double steps, float x, float 
         return zoom_view(app, std::pow(k_zoom_per_wheel_step, steps), x, y,
                          manipulator == Manipulator::zoom_to_mouse);
     case Manipulator::rotate_4d_y: // Jan's wheel: his apply_rotation(.., 1, 3, y * 0.04)
-        return rotate_view(app.state, 1, 3, steps * k_wheel_rotation);
+        return rotate_view(app.state, 1, 3, steps * k_wheel_rotation, app.controls.upright);
     case Manipulator::rotate_4d_x: // with his middle button held: (0, 3)
-        return rotate_view(app.state, 0, 3, steps * k_wheel_rotation);
+        return rotate_view(app.state, 0, 3, steps * k_wheel_rotation, app.controls.upright);
     default:
         return;
     }
@@ -1097,7 +1143,7 @@ SDL_AppResult SDL_AppEvent(void* appstate, SDL_Event* event) {
             if (app.playback && app.playback->running) break;
             const MouseSettings& mouse = app.settings.settings.mouse;
             const double k = k_look_per_point * mouse.sensitivity;
-            turn(app.state, m.xrel * k, (mouse.invert_y ? -k : k) * m.yrel);
+            turn(app.state, m.xrel * k, (mouse.invert_y ? -k : k) * m.yrel, app.controls.upright);
             break;
         }
         if (!io.WantCaptureMouse && m.state) drag(app, m);
@@ -1269,7 +1315,11 @@ SDL_AppResult SDL_AppIterate(void* appstate) {
         ActionSet held = app.pad.held;
         if (!ImGui::GetIO().WantCaptureKeyboard)
             held |= app.settings.bindings.held(SDL_GetKeyboardState(nullptr), SDL_GetModState());
-        apply_held_actions(app.state, app.controls, held, std::min(dt, 0.1));
+        const Movement moved = apply_held_actions(app.state, app.controls, held, std::min(dt, 0.1));
+        if (moved == Movement::stopped)
+            app.message = k_approach_message;
+        else if (moved == Movement::free && app.message == k_approach_message)
+            app.message.clear();
         // Jan's light grab: while L (or his right button) is held, the light rides in front
         // of the eye; it stays where it is on release.
         if (app.state.slice_dim == 3 && (has(held, Action::carry_light) || app.light_button))
@@ -1444,8 +1494,9 @@ std::string utf8(const std::filesystem::path& path) {
 }
 
 // What survives a reload, as JSON: the view, the state file and how it relates to the view,
-// the message, the overlay, mouse look, the speed, the open path and where it is, the file
-// dialog's event type, and ImGui's window sizes. The settings come from their file again.
+// the message, the overlay, mouse look, the speed, the navigation aids, the open path and where
+// it is, the file dialog's event type, and ImGui's window sizes. The settings come from their
+// file again.
 std::string save_app(const App& app) {
     yyjson_mut_doc* doc = yyjson_mut_doc_new(nullptr);
     yyjson_mut_val* root = yyjson_mut_obj(doc);
@@ -1463,6 +1514,8 @@ std::string save_app(const App& app) {
     yyjson_mut_obj_add_bool(doc, root, "overlay", app.overlay_visible);
     yyjson_mut_obj_add_bool(doc, root, "mouse_look", app.mouse_look);
     yyjson_mut_obj_add_real(doc, root, "move_speed", app.controls.move_speed);
+    yyjson_mut_obj_add_bool(doc, root, "approach", app.controls.approach);
+    yyjson_mut_obj_add_bool(doc, root, "upright", app.controls.upright);
     yyjson_mut_obj_add_uint(doc, root, "open_event", app.open_event);
     if (app.playback) {
         text("path_file", utf8(app.playback->file));
@@ -1510,6 +1563,13 @@ void restore_app(App& app, std::string_view saved) {
     app.message = text("message");
     app.overlay_visible = yyjson_get_bool(value("overlay"));
     app.controls.move_speed = yyjson_get_real(value("move_speed"));
+    // As the settings file says, unless saving them failed (a broken file is not saved over);
+    // code from before them saved neither.
+    NavigationSettings& navigation = app.settings.settings.navigation;
+    if (yyjson_val* v = value("approach"); yyjson_is_bool(v))
+        app.controls.approach = navigation.approach = yyjson_get_bool(v);
+    if (yyjson_val* v = value("upright"); yyjson_is_bool(v))
+        app.controls.upright = navigation.upright = yyjson_get_bool(v);
     app.open_event = static_cast<Uint32>(yyjson_get_uint(value("open_event")));
     if (const std::string file = text("path_file"); !file.empty()) {
         open_path(app, utf8_path(file));

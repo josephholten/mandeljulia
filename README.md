@@ -103,6 +103,8 @@ mouse binding can be changed in the overlay's *settings* tab or in `settings.jso
 | right, middle or Shift+drag | pan (3D: moves the focus point in its plane) |
 | Shift+wheel / Alt+wheel | rotate smoothly into the fourth axis: plane 13 (Jan's wheel) / plane 03 |
 | M (3D) | mouse look: the mouse turns the view about the eye, without a button; M or Esc leaves |
+| G (3D) | approach on/off: moving and the dolly stop just before the set (Jan's Shift+movement; see [Settings](#settings)) |
+| U (3D) | upright on/off: world +y stays up, the view never rolls (Jan's world-up lock) |
 | L (held, 3D) | carry the light 1.5 in front of the eye (Jan's right-button light) |
 | F (3D) | depth of field, focused on what the autofocus point shows, the centre unless picked (the overlay's *auto* by the focus slider) |
 | Shift+F (3D) | autofocus lock (`lens.autofocus`, Jan's autofocus): the focus follows the view (the overlay's *lock*; *pick point*, then a click, moves the point) |
@@ -163,7 +165,8 @@ face as a plane, and *period colours* colours it by the period of the attracting
 ### Settings
 
 mj keeps its own settings, apart from the state files: key and mouse bindings, mouse
-sensitivity, inverted mouse look, the movement speed and whether the overlay shows at start,
+sensitivity, inverted mouse look, the movement speed, the navigation aids (below), whether the
+overlay shows at start,
 and optionally a state to start with (`"start": "tour/seahorse"`, used when mj is started
 without a file). The overlay's *settings* tab edits them and saves every change; it shows the
 file it uses and offers *reset all*. Nothing is written until something is changed, and the
@@ -196,6 +199,7 @@ tab is told to replace it. Any field may be left out:
     "buttons": { "roll": ["Ctrl+Left"], "zoom_to_mouse": ["Ctrl+Wheel"] }
   },
   "move_speed": 0.5,
+  "navigation": { "approach": false, "upright": false },
   "overlay": true,
   "start": "jan_default"
 }
@@ -246,8 +250,24 @@ The *settings* tab's **presets** replace the key and mouse bindings and keep the
   mouse. ParaView's Shift+right (skybox rotation) has no counterpart and zooms. mj's
   Shift/Alt+wheel into the fourth axis stay.
 
-Not carried over from MandelJulia.py: Jan's Shift+movement, which approaches the surface
-without crossing it; mj has no such mode, and Shift is free for bindings.
+**Navigation aids** (3D; the *settings* tab's *navigation*, or G and U; both off by default, as
+in MandelJulia.py):
+
+- **approach** (`navigation.approach`): a movement stops just before the set instead of
+  flying into it, as Jan's Shift+movement does; in mj it is a switch, so Shift stays free for
+  bindings. Each frame a move key is held, mj marches one ray from the eye along the
+  movement, on the CPU at the view's full iterations (well under a millisecond), and stops
+  max(2 `raymarch.step`, 0.001 × distance) short of the first point of the set. The floor and
+  the light are no obstacles, a view whose eye is already inside the set moves freely, and
+  the wheel's dolly (and zoom to the mouse) stops the same way. The overlay says
+  "approach: stopped before the set" while it holds the view back.
+- **upright** (`navigation.upright`, Jan's world-up lock): world +y (Im z₀, Jan's Y) stays
+  up. The arrows, mouse look, orbiting and the keys 2 and 4 turn about world up and stop 1°
+  short of straight up or down; W/S stay level and Space/C go straight up and down; the view
+  never rolls, so the key 1 and the roll manipulator do nothing. Switching it on straightens
+  the view. Rotations into the fourth axis (3, 5, 6, Shift/Alt+wheel) keep working: each is
+  followed by the roll that puts up back up, which leaves the slice as the rotation chose it
+  (Jan's lock undoes them instead).
 
 ### Deep zoom
 
