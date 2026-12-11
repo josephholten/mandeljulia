@@ -1,5 +1,5 @@
 nv-codec-headers (https://github.com/FFmpeg/nv-codec-headers), the NVIDIA encoder interface
-in the Windows build of mjrender's FFmpeg (ffmpeg.txt).
+in the Windows and Linux builds of mjrender's FFmpeg (ffmpeg.txt).
 
 Copyright (c) 2010-2026 NVIDIA Corporation
 

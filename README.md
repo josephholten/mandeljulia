@@ -333,11 +333,21 @@ Press K in the viewer to collect keys, P to preview them, then render:
     --codec av1 --out-dir frames --video turntable.webm   # frames/ makes it resumable
 ```
 
-`--video` needs FFmpeg's libraries at build time (`pacman -S ffmpeg`, `brew install ffmpeg`).
-The released Windows exe has an LGPL-only FFmpeg with SVT-AV1 for AV1, and Media Foundation,
-NVENC and AMF for H.264, HEVC and AV1 where Windows or the graphics driver provides them; the
-`windows` preset builds a similar one with vcpkg when asked to
-(`-DVCPKG_MANIFEST_FEATURES=video`). Without them, `--out-dir` still writes PNG frames.
+`--video` needs FFmpeg's libraries at build time (`pacman -S ffmpeg`, `brew install ffmpeg`);
+such a build uses the encoders the system's FFmpeg has, x264 first. The releases have an
+LGPL-only FFmpeg built in, without x264 and x265, so H.264 and HEVC come from the operating
+system or the graphics driver. The first encoder that works wins:
+
+| | `--codec h264` (default), `hevc` | `--codec av1` |
+|---|---|---|
+| Windows exe | Media Foundation, NVENC, AMF | SVT-AV1 (software) |
+| Linux release | VAAPI (Intel, AMD), NVENC | SVT-AV1 (software) |
+
+Without a GPU encoder, `--codec av1` still works. `--encoder` names one instead, e.g.
+`av1_vaapi`, `av1_nvenc` or `av1_mf` for AV1 on the GPU. VAAPI takes the first GPU it has a
+driver for; `MJ_VAAPI_DEVICE=/dev/dri/renderD129` picks another. The `windows` preset builds
+an FFmpeg like the Windows exe's with vcpkg when asked to (`-DVCPKG_MANIFEST_FEATURES=video`).
+Without the libraries, `--out-dir` still writes PNG frames.
 
 ### 3D printing
 
@@ -507,7 +517,7 @@ viewer, `wine build/mingw/mjrender.exe ...` renders (wine's OpenGL is the host's
 #### The Linux release
 
 `mj-linux-x86_64` (about 8 MB) is the viewer alone, the same file as `bin/mj` in
-`mj-linux-x86_64.tar.gz` (about 6.5 MB), which unpacks into `mj-linux-x86_64/`:
+`mj-linux-x86_64.tar.gz` (about 12 MB), which unpacks into `mj-linux-x86_64/`:
 
 - `bin/`: `mj`, `mjrender`, `mjmesh` and `mjstate`
 - `share/mj/states/`: the example states
@@ -533,22 +543,37 @@ The programs are built on Ubuntu 22.04, so they run on glibc 2.35 and newer. Eve
 is linked in: SDL3, the C++ runtime (so the system's newer libstdc++ stays free for Mesa's
 drivers), {fmt}, GMP and MPFR. glibc stays a shared library because SDL loads X11, Wayland
 and the system's OpenGL (Mesa or the NVIDIA driver) at run time, and `mjrender` loads EGL;
-that needs glibc's dynamic loader. There is no FFmpeg: Ubuntu's is built with GPL encoders,
-so `mjrender --path` writes PNG frames (`--out-dir`) for an `ffmpeg` of your own instead of
-`--video`.
+that needs glibc's dynamic loader. `mjrender` has an LGPL-only FFmpeg linked in, with SVT-AV1,
+VAAPI and NVENC ([Animations and video](#animations-and-video)), and with libva and libdrm
+for VAAPI. The video driver is the system's: libva loads it (Mesa's `radeonsi_drv_video.so`,
+Intel's `iHD_drv_video.so`, …) from the first of `/usr/lib/x86_64-linux-gnu/dri` (Debian,
+Ubuntu), `/usr/lib64/dri` (Fedora, openSUSE), `/usr/lib/dri` (Arch), `/usr/lib64/va/drivers`
+(Gentoo) and `/run/opengl-driver/lib/dri` (NixOS) that has it. `LIBVA_DRIVERS_PATH` replaces
+that list, `LIBVA_DRIVER_NAME` names the driver. Drivers built for a newer libva than the
+release's work too (`packaging/linux/libva.patch`). Some distributions build Mesa without
+H.264 and HEVC encoding (Fedora, for one); AV1 on the GPU or SVT-AV1 then remains. NVENC needs
+the NVIDIA driver 550 or newer.
 
 CI's `linux-release` job builds them in an `ubuntu:22.04` container with
 `packaging/linux/build-release.sh`, which fails if a program needs a shared library other
 than glibc's, then smoke-tests the tarball under Xvfb: `mjrender` images compared with the
-Arch build's, a small mesh, `mjstate`, and `mj` started and screenshot (the job's artifacts).
-`linux-portable` runs the same test on Debian 12 and current Arch, with only Mesa and X
-installed. The same build locally, with podman (`build/linux-release/dist/` then holds both
-files):
+Arch build's, a short AV1 video (checked with `ffprobe`), a small mesh, `mjstate`, and `mj`
+started and screenshot (the job's artifacts). `linux-portable` runs the same test on Debian 12
+and current Arch, with only Mesa and X installed. The script first builds the static video
+libraries (libdrm, libva, nv-codec-headers, SVT-AV1 and FFmpeg, versions and hashes in
+`packaging/linux/build-deps.sh`) into `build/linux-deps`, once: about seven minutes on two
+cores (`CMAKE_BUILD_PARALLEL_LEVEL`), and CI caches them. That needs `meson nasm curl
+xz-utils bzip2` besides the usual build dependencies. The same build locally, with podman
+(`build/linux-release/dist/` then holds both files):
 
 ```sh
-podman run --rm -v "$PWD":/src:ro -v "$PWD/build":/out ubuntu:22.04 bash -c \
-  'sh /src/.github/scripts/apt-deps.sh && /src/packaging/linux/build-release.sh /out/linux-release'
+podman run --rm -v "$PWD":/src:ro -v "$PWD/build":/out -e MJ_LINUX_DEPS=/out/linux-deps \
+  ubuntu:22.04 bash -c 'sh /src/.github/scripts/apt-deps.sh meson nasm curl xz-utils bzip2 &&
+  /src/packaging/linux/build-release.sh /out/linux-release'
 ```
+
+`packaging/linux/build-deps.sh [PREFIX]` also runs on its own, on any distribution; a build of
+mj from source links its FFmpeg with `-DMJ_FFMPEG_PREFIX=PREFIX`.
 
 ## Licence
 
