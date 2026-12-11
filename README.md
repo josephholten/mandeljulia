@@ -30,6 +30,20 @@ projected along the view's fourth axis and drawn as a lit mesh, in 2D as a phase
 `states/function_*.json` are examples, and the tour's
 [Complex functions](docs/TOUR.md#complex-functions) section explains them.
 
+Jan's quaternion fractals are formulas too (`"formula": "quaternion_mandelbrot"` or
+`"quaternion_julia"`, with the fixed quaternion in `fixed.z0` or `fixed.c`): q ↦ q² + c with
+the world point as c or as the start. The tour's
+[Jan's quaternions](docs/TOUR.md#jans-quaternions) shows them. Other formulas on the same
+two patterns, each with its example in `states/`: higher powers z^n + c (`"power": 3`, on
+the complex pair's (z₀, c)), the Burning Ship and the Tricorn (`"formula": "burning_ship"`,
+`"tricorn"`, also with any power), and the bicomplex numbers (`"bicomplex_mandelbrot"`,
+`"bicomplex_julia"`, mapped as the quaternions), and the Bristorbrot
+(`"bristorbrot_mandelbrot"`, `"bristorbrot_julia"`; the fractal is Doug Bristor's,
+[bristorbrot.org](https://bristorbrot.org), credited as "Bristorbrot / Doug Bristor,
+bristorbrot.org"). See
+[Other formulas](docs/TOUR.md#other-formulas). Deep zoom is for the complex pair with power 2
+only.
+
 **Windows and macOS users: start with [docs/SETUP.md](docs/SETUP.md)**. It covers
 downloading the program, installing a compiler, and building.
 
@@ -116,6 +130,7 @@ mouse binding can be changed in the overlay's *settings* tab or in `settings.jso
 | Ctrl+O | open a state, path or PNG (a file dialog; also the overlay's *open* button) |
 | Ctrl+S / Ctrl+R | save to / reload from the state file |
 | F12 | screenshot next to the state file (2×2 supersampled), carrying its state |
+| Shift+F12 | open the overlay's *export image*; pressed again there, start the export |
 | K | append the view as a keyframe to `<state>.path.json` (or to the open path) |
 | P | play / pause / resume that path; `mj anim.path.json` or dropping one opens it |
 | with a path open: R, `,` / `.`, Esc | restart; step 1 s back / forward (Shift: one frame); leave |
@@ -140,8 +155,8 @@ copy a link and download the state, download a PNG), the examples menu and the l
 - *quick*: 2D/3D; in 2D, the Julia set of the c at the view's centre or at the last click or
   tap, and back to the Mandelbrot set; the offsets out of the slice (what W/S and E/Q
   change); buttons for the rotations 1–6, the views F1–F4 and R; *saved views* (below); the
-  common look settings;
-  the cut (divider and section mode, below); *export mesh* (3D, below); status.
+  common look settings; the cut (divider and section mode, below); *export mesh* (3D, below);
+  *export image*; status.
   The status shows the frame time, the resolution the view is drawn at and the samples
   averaged so far. A moving view is drawn with fewer pixels to keep near 30 frames a second;
   at rest the resolution climbs back to 100% and up to 64 samples refine it. A slow view gets
@@ -296,9 +311,9 @@ in MandelJulia.py):
 
 ### Deep zoom
 
-In the 2D slice, keep zooming: below a scale of 1e-3 mj iterates in pairs of floats (about
-44 bits; the web build has no such path and goes straight on to perturbation), and below
-1e-9 it switches to perturbation. A reference orbit at the view's centre is computed in high
+In the 2D slice of z² + c, keep zooming: below a scale of 1e-3 mj iterates in pairs of
+floats (about 44 bits; the web build has no such path and goes straight on to perturbation),
+and below 1e-9 it switches to perturbation (the other formulas stay in fp32). A reference orbit at the view's centre is computed in high
 precision on a background thread, and the GPU iterates each pixel as a small offset from
 it. The overlay's status section
 shows the mode in one line, e.g. `precision: perturbation, ref 3605 it, 1.2 ms`, and below
@@ -341,6 +356,26 @@ works over SSH and in CI:
 ./build/dev/mjrender -o big.png --size 7680x4320 some-screenshot.png   # re-render a view
 ```
 
+Images of any size are drawn in tiles and compressed into the PNG as the rows come, so
+neither the GPU nor memory limits them (bloom excepted: it blurs the whole image and is left
+out, with a note on stderr, above 50 megapixels drawn, supersampling included).
+
+### Image export
+
+The overlay's *export image* (*quick* tab; Shift+F12 opens it, and starts the export when it
+is open) renders the view as a large PNG next to the state file, named as F12's screenshots,
+while the viewer keeps running: a few milliseconds of each frame go to it, the section shows
+its progress, and *cancel* (or a code reload) drops it with its half-written file. By
+default it makes Jan's 8000×6000 at 2×2 samples per pixel; the size can be set in pixels or
+as a scale of the window (presets: the window ×1, ×2, ×4, 4K, 8000×6000). An image of
+another shape than the window either *fits* (all of the view, more of the scene beside or
+above it; Jan's screenshot does this) or *fills* (the middle of the view, cropped). *quality*
+overrides, for the export only, the iterations and in 3D the march steps, step and shadow
+steps; *Jan's screenshot quality* sets his 5000, 5000, 0.0005 and 1000. The PNG carries the
+view's state as F12's does, without the export's size or quality. While it runs, the view
+stops refining after its first sample. On the web the PNG is downloaded, up to 48 megapixels
+(8000×6000) and 16384 pixels per side; natively up to 1000 megapixels and 32768 per side.
+
 `mjstate` prints the state a PNG carries as JSON, or writes it to a file that the tools
 open like any state file; it does the same for a built-in example or look:
 
@@ -362,11 +397,21 @@ Press K in the viewer to collect keys, P to preview them, then render:
     --codec av1 --out-dir frames --video turntable.webm   # frames/ makes it resumable
 ```
 
-`--video` needs FFmpeg's libraries at build time (`pacman -S ffmpeg`, `brew install ffmpeg`).
-The released Windows exe has an LGPL-only FFmpeg with SVT-AV1 for AV1, and Media Foundation,
-NVENC and AMF for H.264, HEVC and AV1 where Windows or the graphics driver provides them; the
-`windows` preset builds a similar one with vcpkg when asked to
-(`-DVCPKG_MANIFEST_FEATURES=video`). Without them, `--out-dir` still writes PNG frames.
+`--video` needs FFmpeg's libraries at build time (`pacman -S ffmpeg`, `brew install ffmpeg`);
+such a build uses the encoders the system's FFmpeg has, x264 first. The releases have an
+LGPL-only FFmpeg built in, without x264 and x265, so H.264 and HEVC come from the operating
+system or the graphics driver. The first encoder that works wins:
+
+| | `--codec h264` (default), `hevc` | `--codec av1` |
+|---|---|---|
+| Windows exe | Media Foundation, NVENC, AMF | SVT-AV1 (software) |
+| Linux release | VAAPI (Intel, AMD), NVENC | SVT-AV1 (software) |
+
+Without a GPU encoder, `--codec av1` still works. `--encoder` names one instead, e.g.
+`av1_vaapi`, `av1_nvenc` or `av1_mf` for AV1 on the GPU. VAAPI takes the first GPU it has a
+driver for; `MJ_VAAPI_DEVICE=/dev/dri/renderD129` picks another. The `windows` preset builds
+an FFmpeg like the Windows exe's with vcpkg when asked to (`-DVCPKG_MANIFEST_FEATURES=video`).
+Without the libraries, `--out-dir` still writes PNG frames.
 
 ### 3D printing
 
@@ -403,10 +448,10 @@ in every scene, which is how the behaviour flags were compared
 ./build/release/mjbench --adapt --against 10 bench/2d_*.json  # adaptive iterations against fixed
 ```
 
-`"iterations_mode": "adaptive"` in a 2D state lets the viewer choose `iterations` from what the
-view shows, raising it as you zoom (and the frame time with it); the default `"fixed"` keeps
-the state's count. The count the viewer arrives at is saved with the state, so mjrender
-renders the same image. See [docs/flags.md](docs/flags.md) for why it is not the default.
+`"iterations_mode": "adaptive"` in a 2D state of z² + c lets the viewer choose `iterations`
+from what the view shows, raising it as you zoom (and the frame time with it); the default
+`"fixed"` keeps the state's count. The count the viewer arrives at is saved with the state, so
+mjrender renders the same image. See [docs/flags.md](docs/flags.md) for why it is not the default.
 
 `mjrender` takes the same `--set` options. In the viewer, `MJ_FRAME_LOG=1 ./build/dev/mj`
 (on the web `?frame_log=1`, in the browser console) logs every frame: its time, the seconds
@@ -543,7 +588,7 @@ viewer, `wine build/mingw/mjrender.exe ...` renders (wine's OpenGL is the host's
 #### The Linux release
 
 `mj-linux-x86_64` (about 8 MB) is the viewer alone, the same file as `bin/mj` in
-`mj-linux-x86_64.tar.gz` (about 6.5 MB), which unpacks into `mj-linux-x86_64/`:
+`mj-linux-x86_64.tar.gz` (about 12 MB), which unpacks into `mj-linux-x86_64/`:
 
 - `bin/`: `mj`, `mjrender`, `mjmesh` and `mjstate`
 - `share/mj/states/`: the example states
@@ -569,22 +614,37 @@ The programs are built on Ubuntu 22.04, so they run on glibc 2.35 and newer. Eve
 is linked in: SDL3, the C++ runtime (so the system's newer libstdc++ stays free for Mesa's
 drivers), {fmt}, GMP and MPFR. glibc stays a shared library because SDL loads X11, Wayland
 and the system's OpenGL (Mesa or the NVIDIA driver) at run time, and `mjrender` loads EGL;
-that needs glibc's dynamic loader. There is no FFmpeg: Ubuntu's is built with GPL encoders,
-so `mjrender --path` writes PNG frames (`--out-dir`) for an `ffmpeg` of your own instead of
-`--video`.
+that needs glibc's dynamic loader. `mjrender` has an LGPL-only FFmpeg linked in, with SVT-AV1,
+VAAPI and NVENC ([Animations and video](#animations-and-video)), and with libva and libdrm
+for VAAPI. The video driver is the system's: libva loads it (Mesa's `radeonsi_drv_video.so`,
+Intel's `iHD_drv_video.so`, …) from the first of `/usr/lib/x86_64-linux-gnu/dri` (Debian,
+Ubuntu), `/usr/lib64/dri` (Fedora, openSUSE), `/usr/lib/dri` (Arch), `/usr/lib64/va/drivers`
+(Gentoo) and `/run/opengl-driver/lib/dri` (NixOS) that has it. `LIBVA_DRIVERS_PATH` replaces
+that list, `LIBVA_DRIVER_NAME` names the driver. Drivers built for a newer libva than the
+release's work too (`packaging/linux/libva.patch`). Some distributions build Mesa without
+H.264 and HEVC encoding (Fedora, for one); AV1 on the GPU or SVT-AV1 then remains. NVENC needs
+the NVIDIA driver 550 or newer.
 
 CI's `linux-release` job builds them in an `ubuntu:22.04` container with
 `packaging/linux/build-release.sh`, which fails if a program needs a shared library other
 than glibc's, then smoke-tests the tarball under Xvfb: `mjrender` images compared with the
-Arch build's, a small mesh, `mjstate`, and `mj` started and screenshot (the job's artifacts).
-`linux-portable` runs the same test on Debian 12 and current Arch, with only Mesa and X
-installed. The same build locally, with podman (`build/linux-release/dist/` then holds both
-files):
+Arch build's, a short AV1 video (checked with `ffprobe`), a small mesh, `mjstate`, and `mj`
+started and screenshot (the job's artifacts). `linux-portable` runs the same test on Debian 12
+and current Arch, with only Mesa and X installed. The script first builds the static video
+libraries (libdrm, libva, nv-codec-headers, SVT-AV1 and FFmpeg, versions and hashes in
+`packaging/linux/build-deps.sh`) into `build/linux-deps`, once: about seven minutes on two
+cores (`CMAKE_BUILD_PARALLEL_LEVEL`), and CI caches them. That needs `meson nasm curl
+xz-utils bzip2` besides the usual build dependencies. The same build locally, with podman
+(`build/linux-release/dist/` then holds both files):
 
 ```sh
-podman run --rm -v "$PWD":/src:ro -v "$PWD/build":/out ubuntu:22.04 bash -c \
-  'sh /src/.github/scripts/apt-deps.sh && /src/packaging/linux/build-release.sh /out/linux-release'
+podman run --rm -v "$PWD":/src:ro -v "$PWD/build":/out -e MJ_LINUX_DEPS=/out/linux-deps \
+  ubuntu:22.04 bash -c 'sh /src/.github/scripts/apt-deps.sh meson nasm curl xz-utils bzip2 &&
+  /src/packaging/linux/build-release.sh /out/linux-release'
 ```
+
+`packaging/linux/build-deps.sh [PREFIX]` also runs on its own, on any distribution; a build of
+mj from source links its FFmpeg with `-DMJ_FFMPEG_PREFIX=PREFIX`.
 
 ## Licence
 

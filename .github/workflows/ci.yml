@@ -168,8 +168,10 @@ jobs:
     # The Linux downloads (packaging/linux/build-release.sh), built on Ubuntu 22.04 so that they
     # run on glibc 2.35 and newer: mj-linux-x86_64 (the viewer alone) and mj-linux-x86_64.tar.gz
     # (all four programs, the example states, licences, desktop entry and icon). Everything but
-    # glibc is linked in; the script fails otherwise. Then the smoke test: mjrender images
-    # compared with the Arch build's, a small mesh, mjstate, and mj started under Xvfb.
+    # glibc is linked in, mjrender's static FFmpeg (packaging/linux/build-deps.sh) too; the
+    # script fails otherwise. The dependencies are built once per change to that script or its
+    # libva patch, and come from the cache otherwise. Then the smoke test: mjrender images
+    # compared with the Arch build's, an AV1 video, a small mesh, mjstate, and mj under Xvfb.
     needs: linux
     runs-on: ubuntu-24.04
     container: ubuntu:22.04
@@ -179,14 +181,32 @@ jobs:
       CCACHE_MAXSIZE: 500M
     steps:
       - uses: actions/checkout@v4
-      - name: Install toolchain, libraries and the smoke test's tools
-        run: sh .github/scripts/apt-deps.sh python3 xvfb xauth x11-apps imagemagick
+      - name: Install toolchain, libraries and the smoke test's tools (ffmpeg for ffprobe)
+        run: >
+          sh .github/scripts/apt-deps.sh meson nasm curl xz-utils bzip2
+          python3 xvfb xauth x11-apps imagemagick ffmpeg
       - name: Restore ccache
         uses: actions/cache@v4
         with:
           path: .ccache
           key: ccache-linux-release-${{ github.sha }}
           restore-keys: ccache-linux-release-
+      # Saved right after it is built, so that a failure further down does not lose it.
+      - name: Restore the video libraries
+        id: deps
+        uses: actions/cache/restore@v4
+        with:
+          path: build/linux-deps
+          key: linux-deps-ubuntu22.04-${{ hashFiles('packaging/linux/build-deps.sh', 'packaging/linux/libva.patch') }}
+      - name: Build the video libraries (libdrm, libva, SVT-AV1, FFmpeg)
+        if: steps.deps.outputs.cache-hit != 'true'
+        run: packaging/linux/build-deps.sh
+      - name: Save the video libraries
+        if: steps.deps.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: build/linux-deps
+          key: ${{ steps.deps.outputs.cache-primary-key }}
       - name: Build
         run: |
           export CCACHE_DIR=$PWD/.ccache
@@ -196,7 +216,7 @@ jobs:
         with:
           name: smoke-references
           path: smoke-references
-      - name: Smoke test (mjrender, mjmesh, mjstate, mj under Xvfb)
+      - name: Smoke test (mjrender, AV1 video, mjmesh, mjstate, mj under Xvfb)
         run: |
           mkdir unpacked && tar -C unpacked -xzf mj-linux-x86_64.tar.gz
           .github/scripts/linux-smoke.sh unpacked/mj-linux-x86_64 linux-smoke smoke-references
@@ -216,7 +236,8 @@ jobs:
 
   linux-portable:
     # The same smoke test of linux-release's programs on newer distributions than the one they
-    # were built on, with only Mesa and X installed: nothing else is needed.
+    # were built on, with only Mesa and X installed: nothing else is needed. The AV1 video is
+    # checked by its header here, as there is no ffprobe.
     name: linux-release on ${{ matrix.image }}
     needs: [linux, linux-release]
     runs-on: ubuntu-24.04

@@ -53,6 +53,8 @@ constexpr const char* k_uniform_names[] = {
     "u_texel",          "u_bloom_image",
     "u_bla",            "u_bla_tree",
     "u_bla_min_level",  "u_coarse",
+    "u_tile",           "u_fixed",
+    "u_julia",          "u_power",
     "u_origin_low",
 };
 // clang-format on
@@ -113,17 +115,29 @@ static_assert(k_raymarch_features[1].bit == k_variant_lens &&
 
 // Whether k_programs[index] is a raymarch3d variant with feature `bit`.
 bool has_variant(int index, int bit) {
-    return index >= 4 && ((index - 3) & bit) != 0;
+    const int variant = raymarch_variant(index);
+    return variant >= 0 && (variant & bit) != 0;
 }
 
-// The 3D program for `state`: k_programs index.
-int raymarch_program(const ViewState& state) {
-    const int variant = (needs_optics(state) ? k_variant_optics : 0) |
-                        (needs_lens(state) ? k_variant_lens : 0) |
-                        (state.surface.color_mode == ColorMode::ghost ? k_variant_ghost : 0) |
-                        (needs_ghost_rays(state) ? k_variant_ghost_rays : 0) |
-                        (needs_lighting(state) ? k_variant_lighting : 0);
-    return variant == 0 ? 1 : 3 + variant;
+// The block of programs of the state's formula (k_program_algebras; 0: the complex pair).
+int algebra_index(const ViewState& state) {
+    return static_cast<int>(algebra(state));
+}
+
+int raymarch_features(const ViewState& state) {
+    return (needs_optics(state) ? k_variant_optics : 0) | (needs_lens(state) ? k_variant_lens : 0) |
+           (state.surface.color_mode == ColorMode::ghost ? k_variant_ghost : 0) |
+           (needs_ghost_rays(state) ? k_variant_ghost_rays : 0) |
+           (needs_lighting(state) ? k_variant_lighting : 0);
+}
+
+// The program `state` is drawn with when everything is built, perturbation aside (it also
+// needs a reference): k_programs index.
+int wanted_program(const ViewState& state) {
+    if (state.slice_dim != 3 && slice_path(state) == SlicePath::double_float)
+        return k_slice2d_double;
+    return formula_program(algebra_index(state),
+                           state.slice_dim == 3 ? raymarch_features(state) : -1);
 }
 
 // Rays per pixel at most in one pass, relative to the plain 3D view.
@@ -287,20 +301,20 @@ void Renderer::request(int index) {
 
 void Renderer::prepare(const ViewState& state) {
     if (state.formula == Formula::surface) return function_->prepare(state);
-    if (state.slice_dim == 3) request(raymarch_program(state));
-    // Every 2D view of z^2 + c, so that zooming past k_perturbation_scale finds it built.
-    if (k_have_double_float && state.slice_dim == 2 && state.formula == Formula::complex_pair)
+    request(wanted_program(state));
+    // Every 2D view of z^2 + c, so that zooming past k_perturbation_scale finds it built and
+    // it can stand in for perturbation until a reference arrives.
+    if (k_have_double_float && state.slice_dim == 2 && algebra(state) == Algebra::none)
         request(k_slice2d_double);
 }
 
 void Renderer::prewarm(const ViewState& state) {
     if (!parallel_shader_compile() || building()) return;
     if (state.formula == Formula::surface || state.slice_dim != 3) return;
-    const int index = raymarch_program(state);
-    const int variant = index == 1 ? 0 : index - 3;
+    const int variant = raymarch_features(state);
     for (const ProgramFeature& feature : k_raymarch_features) {
         const int other = variant ^ feature.bit;
-        const int other_index = other == 0 ? 1 : 3 + other;
+        const int other_index = formula_program(algebra_index(state), other);
         if (wanted_[other_index]) continue;
         wanted_[other_index] = prewarmed_[other_index] = true;
         build_program(other_index);
@@ -324,6 +338,14 @@ std::string Renderer::wait_for_shaders() {
         if (building()) std::this_thread::sleep_for(std::chrono::milliseconds(1));
     }
     return error();
+}
+
+bool Renderer::ready(const ViewState& state) const {
+    if (state.formula == Formula::surface) return function_->ready(state);
+    const int index = state.slice_dim != 3 && slice_path(state) == SlicePath::perturbation
+                          ? 2
+                          : wanted_program(state);
+    return programs_[index].id() != 0 && !programs_[index].building();
 }
 
 bool Renderer::building() const {
@@ -376,6 +398,12 @@ void Renderer::draw(const ViewState& state, int width, int height, DrawOptions o
     const int row_end =
         options.row_end > 0 ? std::clamp(options.row_end, row_begin, height) : height;
     const int rows = row_end - row_begin;
+    const DrawOptions::Region region = options.region.value_or(
+        DrawOptions::Region{static_cast<double>(width),
+                            static_cast<double>(height),
+                            0.0,
+                            0.0,
+                            {0.0, 0.0, static_cast<double>(width), static_cast<double>(height)}});
     if (state.formula == Formula::surface) {
         last_mode_ = DrawMode::float32;
         last_empty_ = false;
@@ -383,7 +411,7 @@ void Renderer::draw(const ViewState& state, int width, int height, DrawOptions o
             glEnable(GL_SCISSOR_TEST); // the depth clear and the mesh, both on those rows only
             glScissor(0, row_begin, width, rows);
         }
-        function_->draw(state, width, height, options);
+        function_->draw(state, width, height, region, options);
         glDisable(GL_SCISSOR_TEST);
         return;
     }
@@ -391,17 +419,15 @@ void Renderer::draw(const ViewState& state, int width, int height, DrawOptions o
     const bool deep = path == SlicePath::perturbation;
     const bool with_reference = deep && reference_ && orbit_uploaded_ &&
                                 reference_fit(*reference_, state) != ReferenceFit::none;
-    int index = state.slice_dim == 3 ? 1 : 0;
+    // The formula's plain 2D or 3D program while the one wanted builds.
+    int index = formula_program(algebra_index(state), state.slice_dim == 3 ? 0 : -1);
     if (with_reference && programs_[2].id()) index = 2;
     prepare(state);
-    if (state.slice_dim == 3 && programs_[raymarch_program(state)].id())
-        index = raymarch_program(state); // else the plain one while it builds
-    // Pairs of floats, else fp32 while they build. They also stand in for perturbation until
-    // its reference arrives: just past k_double_float_scale, where the viewer starts one, they
-    // are still close to exact, and fp32 would be blocky.
-    if ((path == SlicePath::double_float || (deep && index != 2)) &&
-        programs_[k_slice2d_double].id())
-        index = k_slice2d_double;
+    if (programs_[wanted_program(state)].id() && index != 2) index = wanted_program(state);
+    // Pairs of floats also stand in for perturbation until its reference arrives: just past
+    // k_double_float_scale, where the viewer starts one, they are still close to exact, and
+    // fp32 would be blocky.
+    if (deep && index != 2 && programs_[k_slice2d_double].id()) index = k_slice2d_double;
     last_mode_ = index == 2                  ? DrawMode::perturbation
                  : deep                      ? DrawMode::no_reference
                  : index == k_slice2d_double ? DrawMode::double_float
@@ -422,10 +448,18 @@ void Renderer::draw(const ViewState& state, int width, int height, DrawOptions o
     uniform(loc[u_origin], to_vec4(f.origin));
     glUniformMatrix4fv(loc[u_axes], 1, GL_FALSE, axes);
     glUniform1f(loc[u_scale], to_float(f.scale));
-    glUniform2f(loc[u_resolution], static_cast<float>(width), static_cast<float>(height));
+    glUniform2f(loc[u_resolution], static_cast<float>(region.view_width),
+                static_cast<float>(region.view_height));
     glUniform2f(loc[u_jitter], options.jitter_x, options.jitter_y);
+    glUniform2f(loc[u_tile], static_cast<float>(region.x), static_cast<float>(region.y));
     glUniform1i(loc[u_max_iterations], state.max_iterations);
     glUniform2f(loc[u_palette], to_float(state.palette.frequency), to_float(state.palette.phase));
+    if (algebra(state) != Algebra::none) {
+        const bool julia = is_julia(state.formula);
+        uniform(loc[u_fixed], julia ? state.fixed.c : state.fixed.z0);
+        glUniform1i(loc[u_julia], julia ? 1 : 0);
+        glUniform1i(loc[u_power], state.power);
+    }
 
     const int lens_samples = !state.lens.depth_of_field ? 1
                              : options.lens_count > 0   ? options.lens_count
@@ -562,7 +596,14 @@ void Renderer::draw(const ViewState& state, int width, int height, DrawOptions o
         glUniform1f(loc[u_scale], static_cast<float>(mantissa));
         glUniform1i(loc[u_scale_exp], exponent - 1);
         uniform(loc[u_offset], (1.0 / f.scale) * difference(f.origin, reference_->point));
-        if (state.bla) update_bla(max_dc(*reference_, state, width, height)); // binds textures
+        if (state.bla) {
+            // The screen's extent over the whole image, plus half a pixel of jitter.
+            const auto [x0, y0, x1, y1] = region.image;
+            const double w = region.view_width, h = region.view_height;
+            const double u = (std::max(std::abs(2.0 * x0 - w), std::abs(2.0 * x1 - w)) + 1.0) / h;
+            const double v = (std::max(std::abs(2.0 * y0 - h), std::abs(2.0 * y1 - h)) + 1.0) / h;
+            update_bla(max_dc(*reference_, state, u, v)); // binds textures
+        }
         const bool bla = state.bla && bla_texture_ && bla_.entries() > 0;
         glActiveTexture(GL_TEXTURE1);
         glBindTexture(GL_TEXTURE_2D, bla ? bla_texture_ : orbit_texture_);
@@ -609,7 +650,8 @@ void Renderer::draw(const ViewState& state, int width, int height, DrawOptions o
     // channel, from a sample shifted by Jan's chromatic_aberration * min(width, height)
     // pixels (red outwards, blue inwards), and several lens samples blend into a running
     // mean (the viewer's accumulator instead draws one per frame).
-    const double shift = state.lens.chromatic_aberration * std::min(width, height);
+    const double shift =
+        state.lens.chromatic_aberration * std::min(region.view_width, region.view_height);
     const bool lens_program = has_variant(index, k_variant_lens);
     const bool single = output_ == RenderOutput::values || !lens_program;
     const int passes = shift > 0.0 && !single ? 3 : 1;

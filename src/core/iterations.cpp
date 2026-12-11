@@ -7,7 +7,7 @@ namespace mj {
 
 bool adapts_iterations(const ViewState& state) {
     return state.iterations_mode == IterationMode::adaptive && state.slice_dim == 2 &&
-           state.formula == Formula::complex_pair;
+           state.formula == Formula::complex_pair && state.power == 2;
 }
 
 int probe_iterations(int iterations) {

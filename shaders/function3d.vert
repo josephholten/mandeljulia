@@ -118,4 +118,7 @@ void main() {
     gl_Position = vec4(q.x / (u_tan_half_fov * aspect), q.y / u_tan_half_fov,
                        (depth * (far + near) - 2.0 * far * near) / (far - near), depth);
     gl_Position.xy += 2.0 * u_jitter / u_resolution * gl_Position.w;
+    // A tile of a larger image (u_tile): from the image's device coordinates to the tile's.
+    gl_Position.xy = (gl_Position.xy + gl_Position.w) * (u_resolution / u_tile.zw) -
+                     (2.0 * u_tile.xy / u_tile.zw + 1.0) * gl_Position.w;
 }

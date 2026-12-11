@@ -1,0 +1,45 @@
+{
+  "schema": 1,
+  "formula": "complex_pair",
+  "slice": 3,
+  "frame": {
+    "origin": [
+      "0",
+      "0",
+      "0",
+      "0"
+    ],
+    "axes": [
+      [
+        1,
+        0,
+        0,
+        0
+      ],
+      [
+        0,
+        1,
+        0,
+        0
+      ],
+      [
+        0,
+        0,
+        1,
+        0
+      ],
+      [
+        0,
+        0,
+        0,
+        1
+      ]
+    ],
+    "scale": "1.7320508075688772"
+  },
+  "iterations": 200,
+  "power": 3,
+  "raymarch": {
+    "march": "distance"
+  }
+}

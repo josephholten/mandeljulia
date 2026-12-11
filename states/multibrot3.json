@@ -1,0 +1,47 @@
+{
+  "schema": 1,
+  "formula": "complex_pair",
+  "power": 3,
+  "slice": 2,
+  "frame": {
+    "origin": [
+      "0",
+      "0",
+      "0",
+      "0"
+    ],
+    "axes": [
+      [
+        0,
+        0,
+        1,
+        0
+      ],
+      [
+        0,
+        0,
+        0,
+        1
+      ],
+      [
+        1,
+        0,
+        0,
+        0
+      ],
+      [
+        0,
+        1,
+        0,
+        0
+      ]
+    ],
+    "scale": "1.2"
+  },
+  "iterations": 500,
+  "bailout": 256,
+  "palette": {
+    "frequency": 0.03,
+    "phase": 0
+  }
+}

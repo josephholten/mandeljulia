@@ -37,6 +37,8 @@ public:
     bool draw(Renderer& renderer, const ViewState& state, int width, int height, double scale = 1.0,
               bool preview = false, double slice = 1.0);
     int samples() const { return samples_; } // complete ones
+    // Holding, a resting view gets no samples beyond its first (while an export draws).
+    void hold(bool on) { hold_ = on; }
     // The share of the next sample drawn so far, and the share of a sample the last draw()
     // drew (0 if none).
     double progress() const { return height_ > 0 ? static_cast<double>(row_) / height_ : 0.0; }
@@ -52,7 +54,8 @@ private:
     int depth_width_ = 0, depth_height_ = 0;
     bool complete_ = false;
     int samples_ = 0;
-    int row_ = 0;        // the next sample's rows below this one are drawn
+    int row_ = 0; // the next sample's rows below this one are drawn
+    bool hold_ = false;
     double drawn_ = 0.0; // see drawn()
     // What the mean was drawn from; it restarts when any of these changes.
     ViewState state_;

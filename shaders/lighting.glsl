@@ -109,7 +109,8 @@ uvec3 pcg3d(uvec3 v) {
 // This sample's point in [0, 1)^2: the R2 sequence over the samples, shifted per pixel, so
 // each pixel's samples spread evenly while neighbours differ.
 vec2 gi_random() {
-    uvec3 h = pcg3d(uvec3(uvec2(gl_FragCoord.xy), 40503u));
+    // An export framed wider than the view has pixels left of and below the view's (0, 0).
+    uvec3 h = pcg3d(uvec3(uvec2(ivec2(floor(gl_FragCoord.xy + u_tile))), 40503u));
     vec2 shift = vec2(h.xy >> 8u) * (1.0 / 16777216.0);
     return fract(shift + float(u_gi_sample.x) * vec2(0.7548776662, 0.5698402910));
 }
@@ -135,7 +136,7 @@ vec3 sky(vec4 d) {
 // steps: the hit's t, or -1. `normal` is the gradient at the last escaping sample.
 float trace_bounce(vec4 origin, vec4 direction, float t, float t_end, out vec4 normal) {
     int limit = lighting_limit();
-    Orbit outside = Orbit(-1, vec2(0.0), vec2(0.0), vec2(0.0), 0);
+    Orbit outside = no_orbit();
     normal = vec4(0.0);
     for (int i = 0; i < 96 && t <= t_end; ++i) {
         Orbit orbit = orbit_with_derivatives(origin + t * direction, limit);

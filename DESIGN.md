@@ -270,7 +270,28 @@ Deviations, deliberate:
   8: his slider goes to 32, but his shader traces at most 8 per side while still dividing
   the weights by the larger count.
 
-Not yet: quaternion formulas.
+- **Quaternion formulas** (his FRACTAL_TYPE): `formula: quaternion_mandelbrot` (the world
+  point is c, q₀ = `fixed.z0`) and `quaternion_julia` (the point is q₀, c = `fixed.c`), q =
+  (x, y, z, w) with w the real part as his. His iteration, escape test, distance estimate
+  (Frobenius norm of the 4×4 Jacobian, `de_norm` above), normals and smooth colouring, so his
+  reference scenes match side by side. They are one case of the R⁴ formulas z ← z² + c with
+  an algebra's product: `shaders/orbit4.glsl` holds the orbit, Jacobian, distance estimate and
+  gradient once, an algebra file (`algebra_quaternion.glsl`) only z², its derivative and a
+  complex stand-in for the trap and period colourings; the CPU twin is `Formula4`. Each
+  algebra gets its own block of programs (`k_program_algebras`), so the complex pair's
+  shaders stay as they were. No perturbation: in 2D they draw in fp32 at every depth.
+- **More orbit maps in the same slot** (not Jan's): bicomplex numbers as another R⁴ algebra,
+  and the complex pair variants on (z₀, c), z ∈ C: zⁿ + c (`power`, complex_pair with power
+  ≠ 2), the Burning Ship and the Tricorn (any power). `orbit4.glsl` is written over the
+  types ZVEC and ZMAT (vec4 and mat4, or vec2 and the 2×4 Jacobian mat4x2 with MJ_PAIR), so
+  an algebra file supplies f, its derivative and the degree n for the smooth count. The pair
+  variants' distance estimate divides by the largest singular value of the 2×4 Jacobian,
+  which for holomorphic f is the complex pair's √(|dz/dz₀|² + |dz/dc|²); the norms are taken
+  of the Jacobian divided by its largest entry, as their squares overflow fp32. (Mesa puts a
+  1 into column 3 of `mat4x2(1.0)`; the initial Jacobian is spelled out.) Programs are built
+  lazily, so each block costs only shader-validation time (the `shaders` test: ~2 min).
+  The Bristorbrot (Bristorbrot / Doug Bristor, bristorbrot.org) is an R⁴ "algebra" too: its
+  3D polynomial map on (x, y, z) with w ↦ 0, as widely quoted; not checked against his site.
 
 Deliberate deviations from Jan that are not flags, because they fix precision rather than change the method:
 
@@ -500,8 +521,46 @@ Jan's MandelJulia has a complex-function-graph mode: the graph {(z, f(z))} ⊂ �
 - **Linux:** EGL with `EGL_MESA_platform_surfaceless` (or `EGL_EXT_platform_device` on NVIDIA), a GL 4.6 core context, rendering into an FBO. Works on the laptop's radeonsi and on Mesa llvmpipe in CI.
 - **Windows:** WGL needs a device context, so a never-shown 1×1 window. No interaction, works in a service or CI session. Without a GPU, Mesa llvmpipe from mesa-dist-win (an `opengl32.dll` next to the exe).
 - A small context abstraction: `gpu/context_egl.cpp`, `gpu/context_wgl.cpp`. The interactive app keeps using SDL's context.
-- Tiled rendering and row-streamed PNG writing, so the output size is bounded by time, not by VRAM or RAM.
+- Tiled rendering and row-streamed PNG writing, so the output size is bounded by time, not by VRAM or RAM (below).
 - Output: PNG with the state in iTXt, plus timings and stats (march steps, iterations) as JSON.
+
+## Large images: tiles, framing, streaming PNG
+
+`gpu/tiled` draws an image of any size in parts, for `mjrender` and for the viewer's image
+export (`app/image_export`, which works a slice of each frame). The shaders take the view's
+size as `u_resolution` and the image pixel at the framebuffer's corner as `u_tile`, and use
+`gl_FragCoord + u_tile` wherever they used the pixel: for the ray or point, the jitter, and
+the hashes of the lens and bounce samples (`floor(gl_FragCoord + u_tile)`, so a pixel draws
+the same random numbers in any tile). The function mesh, rasterised rather than ray-cast,
+maps its clip coordinates onto the tile in the vertex shader. A tiled image equals one drawn
+whole bit for bit (render test *tiled images match whole ones*; the mesh up to its edges).
+
+- **Parts:** bands of rows, each drawn in tiles at most 2048 (web 1024) pixels square, sized
+  from the measured time per pixel to take about `part_seconds`; read back, averaged down
+  from the supersampling (in linear light) and handed out as finished rows. At most 16 MB of
+  rows wait for the writer.
+- **Framing** (`core/export_settings`) is only an offset: the image is a window onto the view
+  drawn at a larger size. *Fit* scales the view by `min(W/w, H/h)` and centres it, so the
+  image shows all of it and more of the scene beside or above (Jan's `screenshot_framing`,
+  whose `frame_scale = out_h / (win_h fit)` is the same thing); *fill* scales by the `max`
+  and crops. Because it is a pixel offset, every projection, distortion, line width and
+  vignette continues past the view's edge as it would on a larger window.
+- **Deep zoom:** the BLA table's validity radius comes from the extent of the whole image
+  (`max_dc(ref, state, u, v)`), so every tile uses the same table. The export waits for an
+  exact reference (computed by the viewer's reference job, with the export's iterations),
+  keeps it, and lends it to the renderer for its draws while the view moves on.
+- **Bloom** is a screen-space blur, so tiles cannot have it. An image with bloom is drawn
+  whole into one half-float target (still in bands of rows, a band per slice), blurred by
+  `gpu/bloom`, and read back in bands. That needs the image on the GPU: up to 50 (web 16)
+  megapixels drawn and the maximum texture size per side. Larger images are drawn without
+  bloom, and `mjrender` and the export say so.
+- **PNG** (`core/image`'s `PngWriter`): rows in, compressed as they come, with the state in
+  iTXt. Filters chosen per row (the least sum of absolute values, as stb does), a small
+  fixed-Huffman LZ77 deflate of our own (greedy, 32 KB window), IDAT chunks of 256 KB.
+  The files of the examples came out 5-10% smaller than `stb_image_write`'s; memory stays
+  bounded.
+- **Web:** the PNG is written to the in-memory file system and downloaded, so it is capped at
+  48 megapixels (8000×6000) and 16384 pixels per side.
 
 ## CI
 
@@ -827,8 +886,10 @@ Examples in `paths/`.
 - **Video encoding** (`video/*`) uses FFmpeg's libraries, linked (`MJ_FFMPEG=AUTO|ON|OFF`,
   default AUTO: used when found): libavcodec + libavformat + libswscale. RGBA becomes
   BT.709 limited-range YUV 4:2:0 in swscale, tagged as such. Sources: `pacman -S ffmpeg` /
-  `brew install ffmpeg`, and the vcpkg feature `video` on Windows (static, like the rest). So
-  `mjrender.exe` writes MP4 with nothing else installed.
+  `brew install ffmpeg`, the vcpkg feature `video` on Windows (static, like the rest), and for
+  the releases `cmake/mingw/build-deps.sh` and `packaging/linux/build-deps.sh` (static, linked
+  with `MJ_FFMPEG_PREFIX` on Linux). So the released `mjrender` writes MP4 with nothing else
+  installed.
 
   Without the libraries, `--video` is unavailable and `--out-dir` writes PNG frames, from
   which `ffmpeg -framerate 30 -i frame_%05d.png -pix_fmt yuv420p out.mp4` makes a video.
@@ -836,28 +897,32 @@ Examples in `paths/`.
   platform has the libraries, and the process only added shell quoting and pipe handling.
 
   Encoders are tried best first, and the first that opens wins: software (`libx264`,
-  `libsvtav1`, …), then the OS encoders (`*_videotoolbox`, `*_mf`), then the GPU vendors'
-  (`*_nvenc`, `*_amf`, `*_qsv`). VAAPI and Vulkan encoders are not used, since they need
-  frames uploaded to GPU surfaces. `--encoder` picks one, and `--crf` / `--bitrate` set the
-  quality. The default CRF is 18 for x264 and 30 for SVT-AV1; encoders without a CRF get
-  0.2 bits per pixel.
+  `libsvtav1`, …), then the OS encoders (`*_videotoolbox`, `*_mf`, `*_vaapi`), then the GPU
+  vendors' (`*_nvenc`, `*_amf`, `*_qsv`). VAAPI encoders take only GPU surfaces: they get a
+  pool of NV12 surfaces on the first render node that works (or `$MJ_VAAPI_DEVICE`), and each
+  frame is converted in memory and uploaded (`av_hwframe_transfer_data`). Probing a device
+  that is not there, or a driver without an encoder for the codec, fails quietly like any
+  encoder that does not open. Vulkan encoders are not used. `--encoder` picks one, and
+  `--crf` / `--bitrate` set the quality. The default CRF is 18 for x264 and 30 for SVT-AV1;
+  encoders without a CRF get 0.2 bits per pixel (VBR on VAAPI).
 
   **Licence: LGPL-only FFmpeg in what we distribute.** Enabling `gpl` (x264, x265) would make
   the distributed binary GPL, so the vcpkg feature asks only for LGPL/BSD parts:
 
   | Codec | Encoder | Licence / note |
   |---|---|---|
-  | H.264 / HEVC | `h264_mf`/`hevc_mf` (Windows Media Foundation), `*_videotoolbox` (macOS), `*_nvenc`/`*_amf` | the OS's or GPU vendor's encoder: no codec library shipped; the H.264/HEVC patent licence is the OS or driver vendor's |
+  | H.264 / HEVC | `h264_mf`/`hevc_mf` (Windows Media Foundation), `*_videotoolbox` (macOS), `*_vaapi` (Linux: Mesa, Intel's driver), `*_nvenc`/`*_amf` | the OS's or GPU vendor's encoder: no codec library shipped; the H.264/HEVC patent licence is the OS or driver vendor's |
   | AV1 | `libsvtav1` (BSD) | best quality per bit, royalty-free; x86-64/ARM64 |
   | VP9 | `libvpx` (BSD) | not in the vcpkg feature yet; for WebM |
   | H.264 | `libopenh264` (Cisco, BSD) | left out: Cisco's patent coverage applies only to Cisco's prebuilt binary, not to one we compile and ship |
 
-  A Linux or macOS build links the system's FFmpeg dynamically, with whatever that has (x264
-  included). That is the user's own combination and does not touch mj's licence. Statically
-  linking LGPL code into the Windows executable is fine as long as users can relink it: mj's
-  source is public and builds against any libav\*. FFmpeg's notice (with the IJG credit its
-  LICENSE.md asks for), SVT-AV1's, the NVIDIA/AMD headers' and the LGPL 2.1 text are in
-  `third_party/licenses/`, on the licence page and in the package's `licenses/`. Not yet:
+  A Linux or macOS build from source links the system's FFmpeg dynamically, with whatever
+  that has (x264 included). That is the user's own combination and does not touch mj's
+  licence. Statically linking LGPL code into the released executables is fine as long as
+  users can relink them: mj's source is public and builds against any libav\*. FFmpeg's notice
+  (with the IJG credit its LICENSE.md asks for), SVT-AV1's, the NVIDIA/AMD headers', libva's
+  and libdrm's (both MIT, Linux only) and the LGPL 2.1 text are in `third_party/licenses/`, on
+  the licence page and in the package's `licenses/`. Not yet:
   printing the exact FFmpeg configure line (`avcodec_configuration()`) somewhere.
 - **In the viewer:** K appends the current view as a key, 3 s after the last one, to
   `<state file>.path.json` (or to the open path), creating it if needed. P opens that file
@@ -965,7 +1030,8 @@ Open points:
   resolution stops at 1024³ there (470 MB of the 2 GB heap for jan_default); natively,
   running out of memory is reported.
 - Mesh settings are not state fields; `mesh.*` fields would let a state file carry them.
-- The orbit code is a copy of the one in `raymarch3d.frag`; share it as `shaders/orbit.glsl`.
+- The complex pair's orbit code is a copy of the one in `raymarch3d.frag`; share it as
+  `shaders/orbit.glsl` (the R⁴ formulas share `orbit4.glsl` already).
 - fp32 field, so zoom depth is limited as in the renderer; 32-bit indices; no decimation
   (MeshLab or Blender).
 
@@ -979,6 +1045,6 @@ Open points:
 4. Benchmarks, then flip flags one at a time.
    Animation paths and video (`core/path`, `mjrender --path`, `--video` via linked libav*): done.
 5. Emscripten build.
-6. Quaternion formulas, then Jan's extras as needed.
+6. Quaternion formulas: done. Then Jan's extras as needed.
 7. Tan Lei; perturbation (2D deep zoom and BLA: done; 3D not yet).
 8. `mjmesh`: 3D slice to STL/PLY for 3D printing: done (hybrid GPU field + CPU cleanup).

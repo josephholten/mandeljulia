@@ -26,7 +26,8 @@ inline constexpr int k_adaptive_min = 100;
 inline constexpr int k_adaptive_max = 1'000'000;
 inline constexpr int k_adaptive_probe_factor = 4;
 
-// Whether `state` adapts its iterations: iterations_mode adaptive, a 2D slice of z^2 + c.
+// Whether `state` adapts its iterations: iterations_mode adaptive, a 2D slice of z^2 + c
+// (power 2; k_adaptive_share was measured on it).
 bool adapts_iterations(const ViewState& state);
 
 // The iteration limit of a probe for a view drawn with `iterations`.

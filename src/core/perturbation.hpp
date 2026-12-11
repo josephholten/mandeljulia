@@ -42,7 +42,8 @@
 
 namespace mj {
 
-// How the GPU computes a 2D slice of z^2 + c, by scale (Precision::automatic):
+// How the GPU computes a 2D slice of z^2 + c (complex_pair, power 2), by scale
+// (Precision::automatic). Every other formula stays in fp32 at any scale and precision.
 //
 //   scale >= 1e-3          float32       slice2d.frag, plain fp32
 //   1e-9 <= scale < 1e-3   double_float  slice2d.frag with MJ_DOUBLE_FLOAT: the same direct
@@ -158,6 +159,9 @@ struct BlaTable {
 
 // The largest |dc| over a view of width x height pixels (the jittered samples included).
 double max_dc(const ReferenceOrbit& reference, const ViewState& state, int width, int height);
+// The same over the screen [-u, u] x [-v, v] (in units of frame.scale; the view above is
+// u = (width + 1) / height, v = (height + 1) / height).
+double max_dc(const ReferenceOrbit& reference, const ViewState& state, double u, double v);
 BlaTable build_bla(const ReferenceOrbit& reference, double max_dc);
 
 // The pixel at reference.point + delta, iterated by perturbation with the rebasing rule

@@ -23,6 +23,12 @@ TEST_CASE("adaptive iterations: which views, and the probe's limit") {
     s.slice_dim = 2;
     s.formula = Formula::surface;
     CHECK_FALSE(adapts_iterations(s));
+    s.formula = Formula::complex_pair; // z^2 + c only: the probe's share is measured on it
+    s.power = 3;
+    CHECK_FALSE(adapts_iterations(s));
+    s.power = 2;
+    s.formula = Formula::burning_ship;
+    CHECK_FALSE(adapts_iterations(s));
 
     CHECK(probe_iterations(100) == 1000);
     CHECK(probe_iterations(2000) == 8000);

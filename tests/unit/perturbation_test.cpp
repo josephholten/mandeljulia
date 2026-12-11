@@ -158,6 +158,19 @@ TEST_CASE("perturbation: the path of a 2D slice by scale") {
     s.slice_dim = 2;
     s.formula = Formula::surface;
     CHECK(path(1e-6) == SlicePath::float32);
+    // The other formulas keep fp32 and its zoom limit, also when a deep path is asked for.
+    s.formula = Formula::complex_pair;
+    s.power = 3;
+    CHECK(path(1e-6) == SlicePath::float32);
+    s.power = 2;
+    for (const Formula formula : {Formula::burning_ship, Formula::tricorn,
+                                  Formula::quaternion_mandelbrot, Formula::bicomplex_julia}) {
+        s.formula = formula;
+        s.precision = Precision::automatic;
+        CHECK(path(1e-6) == SlicePath::float32);
+        s.precision = Precision::double_float;
+        CHECK(path(1e-6) == SlicePath::float32);
+    }
 }
 
 TEST_CASE("perturbation: the reference orbit and when it is used") {

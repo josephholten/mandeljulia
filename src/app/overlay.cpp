@@ -248,6 +248,24 @@ bool section_edit(ViewState& state, const Bindings& bindings, const OverlayInfo&
         ImGui::PopItemWidth();
         return edited;
     }
+    if (has_power(state.formula)) {
+        edited |= ImGui::SliderInt("power", &state.power, 2, 16);
+        if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal))
+            ImGui::SetTooltip("z <- z^power + c; deep zoom only for 2");
+    }
+    if (algebra(state) != Algebra::none && !is_pair(algebra(state))) {
+        // The fixed quaternion (Jan's sliders); the view's point supplies the other.
+        const bool julia = is_julia(state.formula);
+        const double min = -2.0, max = 2.0;
+        edited |= ImGui::SliderScalarN(julia ? "c" : "z0", ImGuiDataType_Double,
+                                       (julia ? state.fixed.c : state.fixed.z0).data(), 4, &min,
+                                       &max, "%.3f");
+        if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal))
+            ImGui::SetTooltip(julia ? "the fixed parameter c = (x, y, z, w);\n"
+                                      "the point in 4D supplies z0"
+                                    : "the fixed start z0 = (x, y, z, w);\n"
+                                      "the point in 4D supplies c");
+    }
     edited |= ImGui::SliderInt("iterations", &state.max_iterations, 16, 100000, "%d",
                                ImGuiSliderFlags_Logarithmic);
     float bailout = static_cast<float>(state.bailout);
@@ -510,11 +528,11 @@ bool section_cut(ViewState& state) {
         // Every ray hits where it starts, at the eye: a screen of one colour. The distance
         // march hits within raymarch.step of the set too.
         const Raymarch& r = state.raymarch;
-        const Orbit orbit = orbit_with_derivatives(camera_ray(state, 1, 1, 0, 0).origin,
-                                                   state.max_iterations, r.bailout * r.bailout);
+        const OrbitSample orbit =
+            orbit_sample(state, camera_ray(state, 1, 1, 0, 0).origin, state.max_iterations);
         const bool inside = orbit.escape < 0 || (r.march == MarchStep::distance &&
-                                                 orbit.distance() <= std::max(r.step, 1e-5));
-        if (state.formula == Formula::complex_pair && inside)
+                                                 orbit.distance <= std::max(r.step, 1e-5));
+        if (state.formula != Formula::surface && inside)
             colored(k_yellow, "the eye is inside the set: turn on section");
         return edited;
     }
@@ -715,15 +733,17 @@ bool draw_overlay(ViewState& state, UserSettings& settings, const OverlayInfo& i
         section_file(info);
         section_buttons(settings.bindings, requests);
         if (ImGui::BeginTabBar("tabs", ImGuiTabBarFlags_FittingPolicyScroll)) {
-            if (ImGui::BeginTabItem("quick")) {
+            if (ImGui::BeginTabItem("quick", nullptr,
+                                    export_image_wants_tab() ? ImGuiTabItemFlags_SetSelected : 0)) {
                 if (ImGui::BeginChild("quick")) {
                     edited |= section_view(state, info, settings.bindings, requests);
                     section_saved_views(info.views, requests.views);
                     edited |= section_edit(state, settings.bindings, info, requests);
-                    if (state.slice_dim == 3 && state.formula == Formula::complex_pair) {
+                    if (state.slice_dim == 3 && state.formula != Formula::surface) {
                         edited |= section_cut(state);
                         section_mesh(info, requests);
                     }
+                    section_export_image(state, info.image_export, requests.image_export);
                     section_status(info);
                 }
                 ImGui::EndChild();

@@ -196,7 +196,9 @@ bool append_orbit_mpfr(const Decimal& z_re, const Decimal& z_im, const Point4& p
 } // namespace
 
 SlicePath slice_path(const ViewState& state, bool have_double_float) {
-    if (state.slice_dim != 2 || state.formula != Formula::complex_pair) return SlicePath::float32;
+    // z^2 + c only, the map perturbation covers; the other formulas stay in fp32.
+    if (state.slice_dim != 2 || state.formula != Formula::complex_pair || state.power != 2)
+        return SlicePath::float32;
     const SlicePath double_float =
         have_double_float ? SlicePath::double_float : SlicePath::perturbation;
     switch (state.precision) {
@@ -443,9 +445,12 @@ int append_bla(const std::vector<double>& orbit, int offset, int length, double 
 } // namespace
 
 double max_dc(const ReferenceOrbit& reference, const ViewState& state, int width, int height) {
+    return max_dc(reference, state, (width + 1.0) / height, (height + 1.0) / height);
+}
+
+double max_dc(const ReferenceOrbit& reference, const ViewState& state, double u, double v) {
     const Frame& f = state.frame;
     const Vec4 offset = difference(f.origin, reference.point);
-    const double u = (width + 1.0) / height, v = (height + 1.0) / height;
     return std::hypot(offset[2], offset[3]) +
            f.scale * (u * std::hypot(f.axes[0][2], f.axes[0][3]) +
                       v * std::hypot(f.axes[1][2], f.axes[1][3]));

@@ -13,6 +13,7 @@
 //   focus lock                     the autofocus lock on or off, as Shift+F
 //   mesh [N] [stl|ply] [Nms]       the quick tab's mesh export, at N^3 voxels
 //   mesh cancel
+//   export [WxH] [ssN] [fit|fill] [jan], export cancel   the quick tab's image export
 //   clear, help
 
 #include "app/overlay.hpp"

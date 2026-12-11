@@ -36,6 +36,7 @@
 #include "app/console.hpp"
 #include "app/controls.hpp"
 #include "app/file_watch.hpp"
+#include "app/image_export.hpp"
 #include "app/mesh_export.hpp"
 #include "app/overlay.hpp"
 #include "app/reference_job.hpp"
@@ -130,6 +131,7 @@ struct App {
     std::unique_ptr<Accumulator> accumulator;
     ReferenceJob reference_job;
     MeshExport mesh_export;
+    ImageExport image_export;
     GlslTarget target = GlslTarget::gl460;
     FileWatch watch;
     Controls controls;
@@ -454,7 +456,7 @@ void screenshot(App& app) {
 // F: depth of field, focused on what the autofocus point (lens.focus_point, the centre unless
 // picked) of a 3D view shows (core/formulas.hpp).
 void autofocus(App& app) {
-    if (app.state.slice_dim != 3 || app.state.formula != Formula::complex_pair) return;
+    if (app.state.slice_dim != 3 || app.state.formula == Formula::surface) return;
     ViewState view = app.state;
     place_section(view); // as it will be drawn
     int width = 0, height = 0;
@@ -796,6 +798,10 @@ void run_actions(App& app, const ActionSet& fired) {
     if (has(fired, Action::overlay) || has(fired, Action::overlay_anywhere))
         app.overlay_visible = !app.overlay_visible;
     if (has(fired, Action::screenshot)) screenshot(app);
+    if (has(fired, Action::export_image)) {
+        app.overlay_visible = true;
+        export_image_key();
+    }
     if (has(fired, Action::fullscreen))
         SDL_SetWindowFullscreen(app.window,
                                 !(SDL_GetWindowFlags(app.window) & SDL_WINDOW_FULLSCREEN));
@@ -1440,9 +1446,19 @@ void update_resolution(App& app, double dt) {
 }
 
 // Deep 2D views: hands finished reference orbits to the renderer and asks for a new one when
-// the current one no longer fits the view exactly.
+// the current one no longer fits the view exactly. An image export waiting for one comes
+// first; its reference also serves the view if that stayed where it was.
 void update_reference(App& app) {
     if (auto finished = app.reference_job.take()) app.renderer->set_reference(std::move(finished));
+    if (const ViewState* exported = app.image_export.wants_reference()) {
+        ViewState wanted = *exported;
+        if (app.state.frame == exported->frame)
+            wanted.max_iterations = std::max(wanted.max_iterations, app.state.max_iterations);
+        const auto& reference = app.renderer->reference();
+        if (!reference || reference_fit(*reference, *exported) != ReferenceFit::exact)
+            app.reference_job.request(wanted);
+        return;
+    }
     app.reference_job.anticipate(app.state);
     if (!use_perturbation(app.state)) return;
     // With adaptive iterations, long enough for the probes too.
@@ -1508,6 +1524,13 @@ void precision_status(const App& app, OverlayInfo& info) {
                 ? mj::format("float pairs below scale {:g}, perturbation below {:g}",
                              k_perturbation_scale, k_double_float_scale)
                 : mj::format("perturbation below scale {:g}", k_perturbation_scale);
+        if (algebra(app.state) != Algebra::none) {
+            // Pairs of floats and perturbation are z^2 + c's only (core/perturbation.hpp).
+            const bool deep = app.state.frame.scale < k_perturbation_scale;
+            info.precision_detail = deep ? "no deep zoom for this formula: pixels below float"
+                                         : "no deep zoom for this formula";
+            info.precision_warning = deep;
+        }
     } else if (app.renderer->last_draw_mode() == DrawMode::double_float) {
         info.precision = "precision: float pairs (~44 bits)";
         info.precision_detail =
@@ -1614,6 +1637,7 @@ SDL_AppResult SDL_AppIterate(void* appstate) {
     if (changed) app.resolution.changed = now_seconds();
     app.resolution.still = changed ? 0 : app.resolution.still + 1;
     const bool preview = app.state.slice_dim == 3 && app.resolution.still < k_preview_frames;
+    app.accumulator->hold(app.image_export.busy()); // the GPU's time goes to the export
     app.accumulator->draw(*app.renderer, app.state, width, height, app.resolution.scale, preview,
                           app.resolution.slice);
     // The slice drawn ended where the next one starts, or at the top.
@@ -1623,7 +1647,9 @@ SDL_AppResult SDL_AppIterate(void* appstate) {
     if (app.resolution.drawn != app.state) app.resolution.drawn = app.state;
     // Variants a toggle away compile in the background, but only once the image is complete:
     // in a browser a big compile can still hold up the GPU process for a moment.
-    if (app.accumulator->samples() >= Accumulator::k_max_samples) app.renderer->prewarm(app.state);
+    if (app.accumulator->samples() >= Accumulator::k_max_samples && !app.image_export.busy())
+        app.renderer->prewarm(app.state);
+    if (app.image_export.update(*app.renderer)) app.message = app.image_export.status();
 
     ImGui_ImplOpenGL3_NewFrame();
     ImGui_ImplSDL3_NewFrame();
@@ -1663,6 +1689,13 @@ SDL_AppResult SDL_AppIterate(void* appstate) {
         info.mesh_progress = app.mesh_export.progress();
         info.mesh_stage = app.mesh_export.stage();
         info.views = app.views_info;
+        info.image_export = {width,
+                             height,
+                             app.image_export.busy(),
+                             app.image_export.failed(),
+                             app.image_export.progress(),
+                             std::string(app.image_export.stage()),
+                             app.image_export.status()};
         draw_overlay(app.state, app.settings, info, requests);
     }
     draw_view_buttons(app.overlay_visible, app.pad);
@@ -1679,6 +1712,10 @@ SDL_AppResult SDL_AppIterate(void* appstate) {
     if (requests.cancel_mesh) app.mesh_export.cancel();
     if (requests.export_mesh)
         app.mesh_export.start(app.state, *requests.export_mesh, dated_file(app, ".stl"));
+    if (requests.image_export.cancel) app.image_export.cancel();
+    if (requests.image_export.start)
+        app.image_export.start(app.state, width, height, *requests.image_export.start,
+                               dated_file(app, ".png"));
     run_actions(app, requests.actions);
     run_actions(app, app.pad.pressed);
     if (requests.settings_changed || requests.save_settings)
@@ -1709,6 +1746,7 @@ void close_app(App& app) {
     ImGui_ImplSDL3_Shutdown();
     ImGui::DestroyContext();
     app.mesh_export.shutdown(); // GL objects die while the context is alive
+    app.image_export.shutdown();
     app.accumulator.reset();
     app.renderer.reset();
 }

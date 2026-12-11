@@ -21,7 +21,7 @@ float camera_hash(vec2 p) {
 // (Jan's diskLensSample), so samples spread evenly while the viewer accumulates them.
 vec2 lens_sample(int index, int total) {
     float radius = sqrt((float(index) + 0.5) / float(max(total, 1)));
-    float angle = float(index) * 2.39996323 + camera_hash(floor(gl_FragCoord.xy)) * 6.28318531;
+    float angle = float(index) * 2.39996323 + camera_hash(floor(gl_FragCoord.xy + u_tile)) * 6.28318531;
     return radius * vec2(cos(angle), sin(angle));
 }
 
@@ -95,7 +95,7 @@ vec3 camera_sample(vec2 pixel, int lens_index) {
 // depth-of-field samples and the colour channels of chromatic aberration as passes of their
 // own (see Renderer::draw).
 vec3 lens_color() {
-    vec2 pixel = gl_FragCoord.xy + u_jitter;
+    vec2 pixel = gl_FragCoord.xy + u_tile + u_jitter;
     // Chromatic aberration as Jan's: red from a sample shifted outwards, blue inwards.
     vec2 radial = pixel - 0.5 * u_resolution;
     if (u_chromatic != 0.0 && dot(radial, radial) > 1e-12) pixel += normalize(radial) * u_chromatic;
