@@ -106,6 +106,7 @@ default is always Jan's behaviour. Measured comparisons with images: [docs/flags
 | `raymarch.refine` | `none`: the hit is the first bounded sample | `bisect`: bisection to half a pixel between the last escaping and the first bounded sample | Measured: +25–80% (inside tests run all iterations), little visible gain with `normal: escape` |
 | `raymarch.normal` | `shading_limit`: ∇\|z_N\| at the hit, N = min(iterations, 160) | `escape`: ∇\|z_n\| at the last escaping sample, n its escape count | Jan's hit is *inside*; for points in an attracting basin ∇\|z_N\| has no geometric meaning, and its sign depends on where z_N sits on the cycle. Measured: `escape` removes the dark blotches at no cost; recommended default |
 | `raymarch.mid_guard` | on: one extra orbit at the midpoint of steps > max(0.02, 4h) | off | In escape-count mode steps are ≤ 1/75 < 0.02, so it never fires there; in DE mode it costs one orbit per long step. Measure |
+| `iterations_mode` | `fixed`: the state's `iterations` | `adaptive` (2D slices of z² + c): the viewer sets `iterations` from a small probe of the view (`core/iterations.hpp`) and stores it in the state, so saved states and mjrender reproduce its image | Measured: fixes views whose count is too low (a minibrot at 1e-12 drawn at 500: 100% → 0.008% of pixels misclassified), at what they need (seahorse valley 8×, deep minibrot +30%); stays opt-in |
 
 Candidates not implemented yet:
 
@@ -468,7 +469,7 @@ cheap.
 - DE marching with a pixel-cone ε. Bounding-sphere clip, as Jan does.
 - Normal from the same orbit pass (Jacobian reuse — Jan already does this).
 - Progressive rendering: reduced resolution while moving, accumulate when still, cancel on input.
-- Adaptive iteration limit from zoom level.
+- Adaptive iteration limit: content-driven, opt-in (`iterations_mode: adaptive`, docs/flags.md); a depth formula cannot work, since views at the same depth need from 1300 (a spiral at 1e-10) to 60000 (a minibrot at 5e-21) iterations.
 - `bench/` scenes in CI-friendly form; every flag flip and optimisation comes with numbers.
 
 ## Shaders and compile times
@@ -742,12 +743,22 @@ Built: perturbation for the 2D slice, on any plane in C², down to a scale of ab
   δc 2⁻ᵉ is recomputed from δc whenever e changes; kept as a float it would flush to 0 while
   δ is large and be missing when a rebase makes δ small again. That bug drew minibrots
   below ~1e-76 as discs and is what `tests/render/scenes/deep_minibrot.json` guards.
-- **Mode.** `precision`: `auto` (perturbation below scale 1e-3; at 1e-4 a pixel of a
-  1080-line view is only ~3 fp32 ulps of a coordinate near 1, at 1e-3 it is ~30), `float`
-  or `perturbation`. Shallow perturbation images match the fp32 ones; the goldens did not
-  change.
+- **Mode.** `precision`: `auto`, `float`, `double` or `perturbation`. `auto` draws in
+  fp32 down to scale 1e-3 (at 1e-4 a pixel of a 1080-line view is only ~3 fp32 ulps of a
+  coordinate near 1, at 1e-3 it is ~30), then down to 1e-9 by direct iteration in pairs of
+  floats (`slice2d.frag` with `MJ_DOUBLE_FLOAT`: hi + lo, error-free sums and fma products,
+  ~44 bits), and with perturbation below. The pairs need `precise`, or the compiler folds
+  (a + b) − a into b and the image is fp32 again (llvmpipe does; the render test catches
+  it). WebGL 2 has neither `precise` nor fma, so the web build goes from fp32 straight to
+  perturbation at 1e-3. Pairs are ~4× the cost of fp32 per iteration, half of perturbation
+  with BLA, and need no reference orbit; 1e-9 is the fp32 threshold scaled by the 2⁻²⁰
+  between their precisions, and in images against perturbation they match fp32's agreement
+  at 1e-3 only at 1e-10. Measurements: [docs/flags.md](docs/flags.md). Shallow
+  perturbation images match the fp32 ones; the goldens did not change.
 - **Viewer.** `app/reference_job.*` computes references on a background thread whenever the
   current one is not `exact`, and the renderer keeps drawing with a `usable` one meanwhile.
+  Until the first one arrives, pairs of floats draw (fp32 on the web), which just past 1e-9
+  are still close to exact.
   A running job whose result would not fit at all is cancelled and left to wind down. The
   overlay's status section has two fixed lines: mode, reference length and time, then the
   arithmetic, progress or a warning. Offscreen rendering computes references synchronously.

@@ -45,6 +45,7 @@
 #include "core/embedded.hpp"
 #include "core/formulas.hpp"
 #include "core/image.hpp"
+#include "core/iterations.hpp"
 #include "core/looks.hpp"
 #include "core/navigation.hpp"
 #include "core/path.hpp"
@@ -201,6 +202,14 @@ struct App {
     Uint32 open_event = 0; // the native file dialog's choice (or error) comes back as this
     // F12 waits for the worker's reference orbit (web, deep zoom).
     bool screenshot_waiting = false;
+
+    // Adaptive iterations (core/iterations.hpp): a values renderer for the probes, built on
+    // first use, the view as last probed (with the count it kept) and when.
+    struct Adaptive {
+        std::unique_ptr<Renderer> probe;
+        ViewState probed;
+        double at = -1.0;
+    } adaptive;
 
     // An open path: P plays and pauses, R restarts, Esc leaves it. While paused the view can
     // be moved freely; playing overrides it.
@@ -1452,27 +1461,80 @@ void update_reference(App& app) {
     }
     app.reference_job.anticipate(app.state);
     if (!use_perturbation(app.state)) return;
+    // With adaptive iterations, long enough for the probes too.
+    ViewState target = app.state;
+    if (adapts_iterations(target)) target.max_iterations = probe_iterations(target.max_iterations);
     const auto& reference = app.renderer->reference();
-    if (!reference || reference_fit(*reference, app.state) != ReferenceFit::exact)
-        app.reference_job.request(app.state);
+    if (!reference || reference_fit(*reference, target) != ReferenceFit::exact)
+        app.reference_job.request(target);
+}
+
+// Adaptive iterations: once the view has changed, at most every k_probe_seconds, a small
+// probe of it sets app.state.max_iterations (core/iterations.hpp). Not while a path plays:
+// its keyframes set the count.
+void update_iterations(App& app, int width, int height) {
+    constexpr double k_probe_seconds = 0.15;
+    constexpr int k_probe_lines = 135;
+    if (!adapts_iterations(app.state) || (app.playback && app.playback->running)) return;
+    ViewState view = app.state;
+    view.max_iterations = app.adaptive.probed.max_iterations;
+    if (view == app.adaptive.probed && app.state.max_iterations == view.max_iterations) return;
+    const double now = now_seconds();
+    if (now - app.adaptive.at < k_probe_seconds) return;
+    ViewState probe = app.state;
+    probe.max_iterations = probe_iterations(app.state.max_iterations);
+    if (!app.adaptive.probe)
+        app.adaptive.probe = std::make_unique<Renderer>(app.renderer->shader_source(), app.target,
+                                                        RenderOutput::values);
+    Renderer& values = *app.adaptive.probe;
+    values.poll();
+    values.prepare(probe);
+    if (values.building()) return; // never wait for a compile in the frame loop
+    if (use_perturbation(probe)) { // the probe needs a reference that long (update_reference)
+        const auto& reference = app.renderer->reference();
+        if (!reference || reference_fit(*reference, probe) != ReferenceFit::exact) return;
+        values.set_reference(reference);
+    }
+    const int lines = std::min(k_probe_lines, std::max(1, height));
+    const int columns = std::max(
+        1, static_cast<int>(std::lround(lines * static_cast<double>(width) / std::max(1, height))));
+    app.adaptive.at = now;
+    auto adapted = probe_and_adapt(values, app.state, columns, lines);
+    if (!adapted) {
+        SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "adaptive iterations: %s",
+                     adapted.error().message.c_str());
+        app.adaptive.probed = app.state; // not again for this view
+        return;
+    }
+    // A count that stays ends the probing until the view changes; one that moved is checked
+    // by the next probe, which looks further.
+    if (*adapted == app.state.max_iterations) app.adaptive.probed = app.state;
+    app.state.max_iterations = *adapted;
 }
 
 // The two fixed precision lines of the overlay.
 void precision_status(const App& app, OverlayInfo& info) {
     const auto& reference = app.renderer->reference();
+    const bool automatic = app.state.slice_dim == 2 && app.state.precision == Precision::automatic;
     if (app.renderer->last_draw_mode() == DrawMode::float32) {
         info.precision = "precision: float";
         info.precision_detail =
-            app.state.slice_dim == 2 && app.state.precision == Precision::automatic
-                ? mj::format("perturbation below scale {:g}", k_perturbation_scale)
-                : " ";
+            !automatic ? " "
+            : k_have_double_float
+                ? mj::format("float pairs below scale {:g}, perturbation below {:g}",
+                             k_perturbation_scale, k_double_float_scale)
+                : mj::format("perturbation below scale {:g}", k_perturbation_scale);
         if (algebra(app.state) != Algebra::none) {
-            // Perturbation is the complex pair's only (core/perturbation.hpp).
+            // Pairs of floats and perturbation are z^2 + c's only (core/perturbation.hpp).
             const bool deep = app.state.frame.scale < k_perturbation_scale;
             info.precision_detail = deep ? "no deep zoom for this formula: pixels below float"
                                          : "no deep zoom for this formula";
             info.precision_warning = deep;
         }
+    } else if (app.renderer->last_draw_mode() == DrawMode::double_float) {
+        info.precision = "precision: float pairs (~44 bits)";
+        info.precision_detail =
+            automatic ? mj::format("perturbation below scale {:g}", k_double_float_scale) : " ";
     } else if (app.renderer->last_draw_mode() == DrawMode::perturbation && reference) {
         const double seconds = reference->seconds;
         info.precision =
@@ -1552,6 +1614,7 @@ SDL_AppResult SDL_AppIterate(void* appstate) {
             }
         } else {
             app.renderer->reload_shaders();
+            if (app.adaptive.probe) app.adaptive.probe->reload_shaders();
             watch_files(app); // includes may have changed
         }
     }
@@ -1567,6 +1630,7 @@ SDL_AppResult SDL_AppIterate(void* appstate) {
     SDL_GetWindowSizeInPixels(app.window, &width, &height);
     follow_focus(app, width, height);
     update_reference(app);
+    update_iterations(app, width, height);
     if (app.screenshot_waiting && !screenshot_needs_reference(app)) screenshot(app);
     update_resolution(app, dt);
     const bool changed = app.state != app.resolution.drawn;

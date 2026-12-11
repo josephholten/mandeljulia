@@ -138,7 +138,10 @@ constexpr VariantText variant_text(int algebra, int variant) {
 }
 
 inline constexpr int k_algebra_block = k_raymarch_variants + 1;
-inline constexpr int k_first_algebra_program = 3 + k_raymarch_variants + 3;
+// The complex pair's programs: slice2d, raymarch3d, slice2d_perturb, present, the raymarch3d
+// variants, three bloom passes and slice2d_double; then the algebras' blocks.
+inline constexpr int k_slice2d_double = 3 + k_raymarch_variants + 3;
+inline constexpr int k_first_algebra_program = k_slice2d_double + 1;
 
 constexpr auto variant_texts() {
     std::array<VariantText, k_first_algebra_program + (k_algebra_count - 1) * k_algebra_block>
@@ -167,6 +170,9 @@ constexpr auto programs() {
     specs[3 + k_raymarch_variants] = {"bloom_down", "fullscreen.vert", "bloom_down.frag"};
     specs[4 + k_raymarch_variants] = {"bloom_up", "fullscreen.vert", "bloom_up.frag"};
     specs[5 + k_raymarch_variants] = {"bloom_present", "fullscreen.vert", "bloom_present.frag"};
+    // The complex pair's 2D slice in pairs of floats (core/perturbation.hpp, slice_path):
+    specs[k_slice2d_double] = {"slice2d_double", "fullscreen.vert", "slice2d.frag",
+                               "MJ_DOUBLE_FLOAT 1"};
     for (int i = k_first_algebra_program; i < static_cast<int>(specs.size()); ++i) {
         const bool slice = (i - k_first_algebra_program) % k_algebra_block == 0;
         specs[i] = {k_variant_texts[i].name, "fullscreen.vert",
@@ -177,9 +183,9 @@ constexpr auto programs() {
 
 } // namespace detail
 
-// The renderer draws ViewState::slice_dim 2 with the first, or the third when deep (see
-// core/perturbation.hpp), and 3 with the second or one of its variants; an R^4 formula with
-// its algebra's block.
+// The renderer draws ViewState::slice_dim 2 of z^2 + c with the first, slice2d_double or the
+// third (core/perturbation.hpp, slice_path), and 3 with the second or one of its variants; any
+// other formula with its algebra's block.
 inline constexpr auto k_programs = detail::programs();
 
 // The k_programs index of algebra a's (0: the complex pair) slice2d program (variant -1) or of

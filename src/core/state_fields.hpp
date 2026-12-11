@@ -36,7 +36,8 @@ inline constexpr std::string_view k_formula_names[] = {
     "complex_pair",           "surface",          "quaternion_mandelbrot", "quaternion_julia",
     "burning_ship",           "tricorn",          "bicomplex_mandelbrot",  "bicomplex_julia",
     "bristorbrot_mandelbrot", "bristorbrot_julia"};
-inline constexpr std::string_view k_precision_names[] = {"auto", "float", "perturbation"};
+inline constexpr std::string_view k_precision_names[] = {"auto", "float", "perturbation", "double"};
+inline constexpr std::string_view k_iterations_mode_names[] = {"fixed", "adaptive"};
 inline constexpr std::string_view k_march_step_names[] = {"escape_count", "distance"};
 inline constexpr std::string_view k_hit_refine_names[] = {"none", "bisect"};
 inline constexpr std::string_view k_surface_normal_names[] = {"shading_limit", "escape"};
@@ -264,6 +265,7 @@ template <class V, same_or_const<ViewState> Self> void describe(V& v, Self& stat
     v.boolean("bla", state.bla);
     v.object("frame", state.frame);
     v.integer("iterations", state.max_iterations, 1, 100'000'000);
+    v.enumeration("iterations_mode", state.iterations_mode, k_iterations_mode_names);
     v.number("bailout", state.bailout, {2.0, 1e300});
     v.object("palette", state.palette);
     v.object("raymarch", state.raymarch);

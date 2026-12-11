@@ -113,6 +113,66 @@ void check_bla_agreement(const Agreement& a, double smooth_tolerance) {
 
 } // namespace
 
+TEST_CASE("perturbation: the path of a 2D slice by scale") {
+    ViewState s = seahorse(1.0);
+    auto path = [&](double scale, bool have_double_float = true) {
+        s.frame.scale = scale;
+        return slice_path(s, have_double_float);
+    };
+    // fp32 while a 1080-line pixel spans many fp32 ulps, pairs of floats while it spans as
+    // many of theirs (~2^20 times finer), perturbation below.
+    CHECK(k_perturbation_scale == 1e-3);
+    CHECK(k_double_float_scale == 1e-9);
+    CHECK(k_double_float_scale >= k_perturbation_scale * 0x1p-24); // a decade or more of margin
+    CHECK(path(1.25) == SlicePath::float32);
+    CHECK(path(1e-3) == SlicePath::float32);
+    CHECK(path(0.999e-3) == SlicePath::double_float);
+    CHECK(path(1e-6) == SlicePath::double_float);
+    CHECK(path(1e-9) == SlicePath::double_float);
+    CHECK(path(0.999e-9) == SlicePath::perturbation);
+    CHECK(path(1e-100) == SlicePath::perturbation);
+    // Without pairs of floats (WebGL), perturbation takes over at 1e-3, as before.
+    CHECK(path(1e-3, false) == SlicePath::float32);
+    CHECK(path(0.999e-3, false) == SlicePath::perturbation);
+    CHECK(path(1e-9, false) == SlicePath::perturbation);
+    // Only perturbation needs a reference orbit.
+    s.frame.scale = 1e-6;
+    CHECK(use_perturbation(s) == !k_have_double_float);
+    s.frame.scale = 1e-10;
+    CHECK(use_perturbation(s));
+
+    // Forced paths.
+    s.precision = Precision::float32;
+    CHECK(path(1e-20) == SlicePath::float32);
+    s.precision = Precision::double_float;
+    CHECK(path(1.0) == SlicePath::double_float);
+    CHECK(path(1e-20) == SlicePath::double_float);
+    CHECK(path(1e-20, false) == SlicePath::perturbation);
+    s.precision = Precision::perturbation;
+    CHECK(path(1.0) == SlicePath::perturbation);
+    // Only the 2D slice of z^2 + c has the deep paths.
+    s.precision = Precision::automatic;
+    s.slice_dim = 3;
+    CHECK(path(1e-6) == SlicePath::float32);
+    CHECK(path(1e-20) == SlicePath::float32);
+    s.slice_dim = 2;
+    s.formula = Formula::surface;
+    CHECK(path(1e-6) == SlicePath::float32);
+    // The other formulas keep fp32 and its zoom limit, also when a deep path is asked for.
+    s.formula = Formula::complex_pair;
+    s.power = 3;
+    CHECK(path(1e-6) == SlicePath::float32);
+    s.power = 2;
+    for (const Formula formula : {Formula::burning_ship, Formula::tricorn,
+                                  Formula::quaternion_mandelbrot, Formula::bicomplex_julia}) {
+        s.formula = formula;
+        s.precision = Precision::automatic;
+        CHECK(path(1e-6) == SlicePath::float32);
+        s.precision = Precision::double_float;
+        CHECK(path(1e-6) == SlicePath::float32);
+    }
+}
+
 TEST_CASE("perturbation: the reference orbit and when it is used") {
     ViewState s = rabbit_alpha(1e-20);
     CHECK(use_perturbation(s));

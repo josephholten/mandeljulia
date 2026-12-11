@@ -28,8 +28,10 @@ enum class RenderOutput {
 // How the last draw of a 2D slice was computed.
 enum class DrawMode {
     float32,      // absolute fp32 coordinates (slice2d.frag), or a 3D view
+    double_float, // absolute coordinates in pairs of floats (slice2d.frag, MJ_DOUBLE_FLOAT)
     perturbation, // with the current reference (slice2d_perturb.frag)
-    no_reference, // perturbation wanted, but no usable reference yet: drawn in fp32
+    no_reference, // perturbation wanted, but no usable reference yet: drawn in pairs of
+                  // floats where the GPU path has them, else in fp32
 };
 
 class Renderer {
@@ -204,6 +206,7 @@ public:
         u_fixed,
         u_julia,
         u_power,
+        u_origin_low,
         uniform_count
     };
 

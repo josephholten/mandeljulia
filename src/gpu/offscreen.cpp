@@ -1,6 +1,7 @@
 #include "gpu/offscreen.hpp"
 
 #include "core/compat.hpp"
+#include "core/iterations.hpp"
 #include "gpu/bloom.hpp"
 #include "gpu/function_renderer.hpp"
 
@@ -196,6 +197,19 @@ Result<std::vector<float>> render_values(Renderer& renderer, const ViewState& st
     glReadPixels(0, 0, width, height, GL_RGBA, GL_FLOAT, values.data());
     flip_rows(values, 4 * static_cast<size_t>(width), height);
     return values;
+}
+
+Result<int> probe_and_adapt(Renderer& values, const ViewState& state, int width, int height) {
+    ViewState probe = state;
+    probe.max_iterations = probe_iterations(state.max_iterations);
+    auto pixels = render_values(values, probe, width, height);
+    if (!pixels) return mj::unexpected(pixels.error());
+    IterationProbe result;
+    result.limit = probe.max_iterations;
+    result.pixels = width * height;
+    for (size_t i = 0; i < pixels->size(); i += 4)
+        if ((*pixels)[i] >= 0.0f) result.escapes.push_back(static_cast<int>((*pixels)[i + 1]));
+    return adapted_iterations(state.max_iterations, result);
 }
 
 } // namespace mj

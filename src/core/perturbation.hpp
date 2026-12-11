@@ -42,10 +42,36 @@
 
 namespace mj {
 
-// Below this scale, Precision::automatic switches to perturbation. At 1e-3 a pixel of a
-// 1080-line view spans ~30 fp32 ulps of a coordinate near 1; at 1e-4 it would be 3.
-inline constexpr double k_perturbation_scale = 1e-3;
+// How the GPU computes a 2D slice of z^2 + c (complex_pair, power 2), by scale
+// (Precision::automatic). Every other formula stays in fp32 at any scale and precision.
+//
+//   scale >= 1e-3          float32       slice2d.frag, plain fp32
+//   1e-9 <= scale < 1e-3   double_float  slice2d.frag with MJ_DOUBLE_FLOAT: the same direct
+//                                        iteration in pairs of floats (hi + lo, ~44 bits)
+//   scale < 1e-9           perturbation  slice2d_perturb.frag and a reference orbit (CPU)
+//
+// Only perturbation needs a reference orbit, so shallower views never start one. WebGL has
+// neither fma nor `precise`, without which the compiler may simplify the pair arithmetic
+// away, so there (k_have_double_float false) perturbation starts at 1e-3 as before.
+enum class SlicePath { float32, double_float, perturbation };
 
+// Below this scale fp32 no longer suffices. At 1e-3 a pixel of a 1080-line view spans ~30
+// fp32 ulps of a coordinate near 1 (u = 2^-24 relative); at 1e-4 it would be 3.
+inline constexpr double k_perturbation_scale = 1e-3;
+// Below this scale pairs of floats no longer suffice. Their sum carries ~44 bits (relative
+// error u_df ~ 2^-44 with the sloppy addition, 20 bits more than fp32), so pixels at 1e-3
+// u_df / u = 1e-3 * 2^-20 ~ 1e-9 have as many ulps as fp32 pixels at 1e-3 do. Measured
+// against perturbation (docs/flags.md), they match the fp32 image's agreement at 1e-3 only at
+// 1e-10: 1e-9 keeps a decade of margin.
+inline constexpr double k_double_float_scale = 1e-9;
+#ifdef __EMSCRIPTEN__
+inline constexpr bool k_have_double_float = false;
+#else
+inline constexpr bool k_have_double_float = true;
+#endif
+
+SlicePath slice_path(const ViewState& state, bool have_double_float = k_have_double_float);
+// slice_path(state) == SlicePath::perturbation: the view needs a reference orbit.
 bool use_perturbation(const ViewState& state);
 
 // Bits the reference orbit needs for a view at `scale`.

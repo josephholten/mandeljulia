@@ -311,9 +311,11 @@ in MandelJulia.py):
 
 ### Deep zoom
 
-In the 2D slice, keep zooming: below a scale of 1e-3 mj switches to perturbation. A
-reference orbit at the view's centre is computed in high precision on a background thread,
-and the GPU iterates each pixel as a small offset from it. The overlay's status section
+In the 2D slice of z² + c, keep zooming: below a scale of 1e-3 mj iterates in pairs of
+floats (about 44 bits; the web build has no such path and goes straight on to perturbation),
+and below 1e-9 it switches to perturbation (the other formulas stay in fp32). A reference orbit at the view's centre is computed in high
+precision on a background thread, and the GPU iterates each pixel as a small offset from
+it. The overlay's status section
 shows the mode in one line, e.g. `precision: perturbation, ref 3605 it, 1.2 ms`, and below
 it the arithmetic (double, double-double or MPFR with its bits) or the progress of a new
 reference. While a new reference is computed, the previous one keeps drawing.
@@ -327,7 +329,8 @@ reference. While a new reference is computed, the previous one keeps drawing.
 
 The view's origin is stored as exact decimal strings, as many digits as the depth needs, so
 state files, PNG metadata and paths keep deep views exactly. `"precision"` in a state file
-is `"auto"` (the default), `"float"` (never perturbation) or `"perturbation"` (always, in 2D).
+is `"auto"` (the default), `"float"` (fp32 only), `"double"` (pairs of floats; perturbation
+where the GPU lacks them) or `"perturbation"` (always, in 2D).
 `"bla": false` turns off the bilinear approximation, which skips the iterations where the
 offsets stay linear (about 3× faster at 1e-50, 6× at 1e-100); it is on by default.
 
@@ -441,7 +444,14 @@ in every scene, which is how the behaviour flags were compared
 ```sh
 ./build/release/mjbench bench/*.json
 ./build/release/mjbench --set raymarch.normal=escape bench/3d_*.json
+./build/release/mjbench --against 10 bench/2d_seahorse.json   # pixels that 10x iterations change
+./build/release/mjbench --adapt --against 10 bench/2d_*.json  # adaptive iterations against fixed
 ```
+
+`"iterations_mode": "adaptive"` in a 2D state of z² + c lets the viewer choose `iterations`
+from what the view shows, raising it as you zoom (and the frame time with it); the default
+`"fixed"` keeps the state's count. The count the viewer arrives at is saved with the state, so
+mjrender renders the same image. See [docs/flags.md](docs/flags.md) for why it is not the default.
 
 `mjrender` takes the same `--set` options. In the viewer, `MJ_FRAME_LOG=1 ./build/dev/mj`
 (on the web `?frame_log=1`, in the browser console) logs every frame: its time, the seconds

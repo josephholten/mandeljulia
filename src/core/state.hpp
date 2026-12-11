@@ -454,12 +454,19 @@ struct Atmosphere {
 };
 
 // Arithmetic of the 2D slice. `automatic` uses fp32 while the pixels are well above fp32's
-// resolution and perturbation below (see perturbation.hpp); goldens are rendered with it.
+// resolution, then pairs of floats while those resolve them, and perturbation below (see
+// perturbation.hpp, slice_path); goldens are rendered with it.
 enum class Precision {
     automatic,
     float32,      // absolute fp32 coordinates on the GPU: fastest, fine down to scale ~1e-3
     perturbation, // reference orbit in high precision (CPU), fp32 deltas with rescaling (GPU)
+    double_float, // absolute coordinates as pairs of floats (~44 bits), down to scale ~1e-9;
+                  // perturbation where the GPU path lacks them (WebGL)
 };
+
+// Where `iterations` comes from in the viewer: the state (Jan), or the view's content
+// (core/iterations.hpp; 2D slices of z^2 + c only).
+enum class IterationMode { fixed, adaptive };
 
 struct ViewState {
     Formula formula = Formula::complex_pair;
@@ -473,6 +480,7 @@ struct ViewState {
     bool bla = true;
     Frame frame;
     int max_iterations = 500;
+    IterationMode iterations_mode = IterationMode::fixed;
     double bailout = 256.0; // escape radius (2D)
     Palette palette;
     Raymarch raymarch;

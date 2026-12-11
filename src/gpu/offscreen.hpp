@@ -30,4 +30,10 @@ Result<std::vector<double>> time_frames(Renderer& renderer, const ViewState& sta
 Result<std::vector<float>> render_values(Renderer& renderer, const ViewState& state, int width,
                                          int height);
 
+// Adaptive iterations (core/iterations.hpp): probes `state` at width x height with
+// probe_iterations(state.max_iterations) on a RenderOutput::values renderer and returns the
+// count to draw it with. A view drawn by perturbation needs a reference at least as long as
+// the probe; one is computed here if the renderer's is not.
+Result<int> probe_and_adapt(Renderer& values, const ViewState& state, int width, int height);
+
 } // namespace mj
