@@ -1,0 +1,47 @@
+libva for the static Linux release (packaging/linux/build-deps.sh):
+- va/meson.build: libva and libva-drm as library(), so that -Ddefault_library=static builds
+  them static (upstream asks for shared_library() only).
+- va/va.c: also open drivers built against a newer libva, up to 16 minor versions newer. A
+  distribution newer than the release has those, and libva itself accepts only older ones.
+
+--- a/va/meson.build
++++ b/va/meson.build
+@@ -68,7 +68,7 @@
+
+ install_headers(libva_headers, subdir : 'va')
+
+-libva = shared_library(
++libva = library(
+   'va',
+   sources : libva_sources +
+             libva_headers +
+@@ -121,7 +121,7 @@
+
+   install_headers(libva_drm_headers, subdir : 'va')
+
+-  libva_drm = shared_library(
++  libva_drm = library(
+     'va-drm',
+     sources : libva_drm_sources +
+               libva_drm_headers +
+--- a/va/va.c
++++ b/va/va.c
+@@ -403,13 +403,15 @@
+             char init_func_s[256];
+             int i;
+
++            /* Also drivers built against a newer libva (up to 16 minor versions), which
++             * a statically linked libva meets on distributions newer than itself. */
+             struct {
+                 int major;
+                 int minor;
+-            } compatible_versions[VA_MINOR_VERSION + 2];
+-            for (i = 0; i <= VA_MINOR_VERSION; i ++) {
++            } compatible_versions[VA_MINOR_VERSION + 16 + 2];
++            for (i = 0; i <= VA_MINOR_VERSION + 16; i ++) {
+                 compatible_versions[i].major = VA_MAJOR_VERSION;
+-                compatible_versions[i].minor = VA_MINOR_VERSION - i;
++                compatible_versions[i].minor = VA_MINOR_VERSION + 16 - i;
+             }
+             compatible_versions[i].major = -1;
+             compatible_versions[i].minor = -1;

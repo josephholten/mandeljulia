@@ -816,8 +816,10 @@ Examples in `paths/`.
 - **Video encoding** (`video/*`) uses FFmpeg's libraries, linked (`MJ_FFMPEG=AUTO|ON|OFF`,
   default AUTO: used when found): libavcodec + libavformat + libswscale. RGBA becomes
   BT.709 limited-range YUV 4:2:0 in swscale, tagged as such. Sources: `pacman -S ffmpeg` /
-  `brew install ffmpeg`, and the vcpkg feature `video` on Windows (static, like the rest). So
-  `mjrender.exe` writes MP4 with nothing else installed.
+  `brew install ffmpeg`, the vcpkg feature `video` on Windows (static, like the rest), and for
+  the releases `cmake/mingw/build-deps.sh` and `packaging/linux/build-deps.sh` (static, linked
+  with `MJ_FFMPEG_PREFIX` on Linux). So the released `mjrender` writes MP4 with nothing else
+  installed.
 
   Without the libraries, `--video` is unavailable and `--out-dir` writes PNG frames, from
   which `ffmpeg -framerate 30 -i frame_%05d.png -pix_fmt yuv420p out.mp4` makes a video.
@@ -825,28 +827,32 @@ Examples in `paths/`.
   platform has the libraries, and the process only added shell quoting and pipe handling.
 
   Encoders are tried best first, and the first that opens wins: software (`libx264`,
-  `libsvtav1`, …), then the OS encoders (`*_videotoolbox`, `*_mf`), then the GPU vendors'
-  (`*_nvenc`, `*_amf`, `*_qsv`). VAAPI and Vulkan encoders are not used, since they need
-  frames uploaded to GPU surfaces. `--encoder` picks one, and `--crf` / `--bitrate` set the
-  quality. The default CRF is 18 for x264 and 30 for SVT-AV1; encoders without a CRF get
-  0.2 bits per pixel.
+  `libsvtav1`, …), then the OS encoders (`*_videotoolbox`, `*_mf`, `*_vaapi`), then the GPU
+  vendors' (`*_nvenc`, `*_amf`, `*_qsv`). VAAPI encoders take only GPU surfaces: they get a
+  pool of NV12 surfaces on the first render node that works (or `$MJ_VAAPI_DEVICE`), and each
+  frame is converted in memory and uploaded (`av_hwframe_transfer_data`). Probing a device
+  that is not there, or a driver without an encoder for the codec, fails quietly like any
+  encoder that does not open. Vulkan encoders are not used. `--encoder` picks one, and
+  `--crf` / `--bitrate` set the quality. The default CRF is 18 for x264 and 30 for SVT-AV1;
+  encoders without a CRF get 0.2 bits per pixel (VBR on VAAPI).
 
   **Licence: LGPL-only FFmpeg in what we distribute.** Enabling `gpl` (x264, x265) would make
   the distributed binary GPL, so the vcpkg feature asks only for LGPL/BSD parts:
 
   | Codec | Encoder | Licence / note |
   |---|---|---|
-  | H.264 / HEVC | `h264_mf`/`hevc_mf` (Windows Media Foundation), `*_videotoolbox` (macOS), `*_nvenc`/`*_amf` | the OS's or GPU vendor's encoder: no codec library shipped; the H.264/HEVC patent licence is the OS or driver vendor's |
+  | H.264 / HEVC | `h264_mf`/`hevc_mf` (Windows Media Foundation), `*_videotoolbox` (macOS), `*_vaapi` (Linux: Mesa, Intel's driver), `*_nvenc`/`*_amf` | the OS's or GPU vendor's encoder: no codec library shipped; the H.264/HEVC patent licence is the OS or driver vendor's |
   | AV1 | `libsvtav1` (BSD) | best quality per bit, royalty-free; x86-64/ARM64 |
   | VP9 | `libvpx` (BSD) | not in the vcpkg feature yet; for WebM |
   | H.264 | `libopenh264` (Cisco, BSD) | left out: Cisco's patent coverage applies only to Cisco's prebuilt binary, not to one we compile and ship |
 
-  A Linux or macOS build links the system's FFmpeg dynamically, with whatever that has (x264
-  included). That is the user's own combination and does not touch mj's licence. Statically
-  linking LGPL code into the Windows executable is fine as long as users can relink it: mj's
-  source is public and builds against any libav\*. FFmpeg's notice (with the IJG credit its
-  LICENSE.md asks for), SVT-AV1's, the NVIDIA/AMD headers' and the LGPL 2.1 text are in
-  `third_party/licenses/`, on the licence page and in the package's `licenses/`. Not yet:
+  A Linux or macOS build from source links the system's FFmpeg dynamically, with whatever
+  that has (x264 included). That is the user's own combination and does not touch mj's
+  licence. Statically linking LGPL code into the released executables is fine as long as
+  users can relink them: mj's source is public and builds against any libav\*. FFmpeg's notice
+  (with the IJG credit its LICENSE.md asks for), SVT-AV1's, the NVIDIA/AMD headers', libva's
+  and libdrm's (both MIT, Linux only) and the LGPL 2.1 text are in `third_party/licenses/`, on
+  the licence page and in the package's `licenses/`. Not yet:
   printing the exact FFmpeg configure line (`avcodec_configuration()`) somewhere.
 - **In the viewer:** K appends the current view as a key, 3 s after the last one, to
   `<state file>.path.json` (or to the open path), creating it if needed. P opens that file

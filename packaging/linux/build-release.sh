@@ -13,21 +13,27 @@
 # The programs run on distributions with the glibc of the one they were built on or newer, so
 # CI builds them in an ubuntu:22.04 container (glibc 2.35). Linked in: SDL3 (it loads X11,
 # Wayland and libGL/libEGL itself at run time, which is why glibc stays dynamic), libstdc++
-# and libgcc (so the system's newer ones stay free for Mesa's drivers), {fmt}, GMP and MPFR.
-# Without FFmpeg: Ubuntu's is built with GPL encoders, so mjrender writes PNG frames instead
-# of --video. Fails if a program needs any shared library besides glibc's.
+# and libgcc (so the system's newer ones stay free for Mesa's drivers), {fmt}, GMP and MPFR,
+# and for mjrender --video an LGPL-only FFmpeg with SVT-AV1, VAAPI (libva, libdrm) and NVENC,
+# built by packaging/linux/build-deps.sh into $MJ_LINUX_DEPS (default build/linux-deps) first,
+# unless it is there already. The GPU drivers are loaded at run time, the VA driver by libva.
+# Fails if a program needs any shared library besides glibc's.
 #
-# Needs the build dependencies of the README's Ubuntu 22.04 line (.github/scripts/apt-deps.sh).
+# Needs the build dependencies of the README's Ubuntu 22.04 line (.github/scripts/apt-deps.sh),
+# and build-deps.sh's: meson, nasm, curl, xz-utils, bzip2.
 set -euo pipefail
 
 repo=$(cd "$(dirname "$0")/../.." && pwd)
 build=$(realpath -m "${1:-$repo/build/linux-release}")
+deps=$(realpath -m "${MJ_LINUX_DEPS:-$repo/build/linux-deps}")
 name=mj-linux-x86_64
 stage=$build/stage/$name
 dist=$build/dist
 
+"$repo/packaging/linux/build-deps.sh" "$deps"
 cmake -S "$repo" -B "$build" -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr \
-    -DMJ_BUILD_TESTS=OFF -DMJ_SOURCE_SHADERS=OFF -DMJ_FFMPEG=OFF -DMJ_MPFR=ON -DMJ_STATIC_MPFR=ON \
+    -DMJ_BUILD_TESTS=OFF -DMJ_SOURCE_SHADERS=OFF -DMJ_FFMPEG=ON -DMJ_FFMPEG_PREFIX="$deps" \
+    -DMJ_MPFR=ON -DMJ_STATIC_MPFR=ON \
     -DSDL_SHARED=OFF -DSDL_STATIC=ON -DCMAKE_DISABLE_FIND_PACKAGE_fmt=ON \
     -DCMAKE_EXE_LINKER_FLAGS="-static-libstdc++ -static-libgcc"
 cmake --build "$build"

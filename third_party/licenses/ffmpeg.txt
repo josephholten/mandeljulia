@@ -17,15 +17,16 @@ This software uses code of FFmpeg licensed under the LGPL v2.1.
 This software is based in part on the work of the Independent JPEG Group (FFmpeg's
 libavcodec/jfdctfst.c, jfdctint_template.c and jrevdct.c are taken from libjpeg).
 
-On Linux and macOS mjrender links the system's FFmpeg dynamically; its licence is whatever
-that FFmpeg was built with. The Windows build links an LGPL-only FFmpeg (no --enable-gpl,
-no x264 or x265) statically, together with SVT-AV1 (svt-av1.txt) and the NVIDIA and AMD
-encoder headers (nv-codec-headers.txt, amf.txt). mj's complete source code and build
-instructions are published with it, so mjrender can be rebuilt and relinked against a
-modified FFmpeg.
+A Linux or macOS build from source links the system's FFmpeg dynamically; its licence is
+whatever that FFmpeg was built with. The released Windows and Linux builds link an LGPL-only
+FFmpeg (no --enable-gpl, no x264 or x265) statically, together with SVT-AV1 (svt-av1.txt) and
+the NVIDIA encoder headers (nv-codec-headers.txt); Windows' also with the AMD ones (amf.txt),
+Linux's with libva and libdrm for VAAPI (libva.txt, libdrm.txt). mj's complete source code
+and build instructions are published with them, so mjrender can be rebuilt and relinked
+against a modified FFmpeg.
 
 The released Windows build is cross-compiled with MinGW-w64 and takes FFmpeg from
-cmake/mingw/build-deps.sh, which names the version, its configuration and the address of its
-source code; a Windows build made with Visual Studio takes it from vcpkg, at the baseline
-pinned in mj's vcpkg.json. Every version's source code can be downloaded from
-https://ffmpeg.org/download.html.
+cmake/mingw/build-deps.sh, the Linux release from packaging/linux/build-deps.sh; each names
+the version, its configuration and the address of its source code. A Windows build made with
+Visual Studio takes it from vcpkg, at the baseline pinned in mj's vcpkg.json. Every version's
+source code can be downloaded from https://ffmpeg.org/download.html.

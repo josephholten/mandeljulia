@@ -5,6 +5,7 @@
 extern "C" {
 #include <libavcodec/avcodec.h>
 #include <libavformat/avformat.h>
+#include <libavutil/hwcontext.h>
 #include <libavutil/imgutils.h>
 #include <libavutil/opt.h>
 #include <libswscale/swscale.h>
@@ -31,17 +32,20 @@ std::string av_error(int code) {
 }
 
 // Best first. Software encoders give the best quality per bit; the operating system's and the
-// GPU vendors' encoders follow, because a static Windows or macOS build has no codec library.
-// VAAPI and Vulkan encoders are missing: they need frames uploaded to the GPU first.
+// GPU vendors' encoders follow, because the static releases have no H.264 or HEVC library.
+// Each platform has one of VideoToolbox, Media Foundation and VAAPI (Linux, Intel and AMD);
+// VAAPI comes before NVENC, which a machine with an NVIDIA GPU next to them still reaches.
+// Vulkan encoders are missing: their frames would need uploading like VAAPI's.
 std::span<const char* const> candidates(VideoCodec codec) {
-    static constexpr const char* h264[] = {"libx264", "libopenh264", "h264_videotoolbox",
-                                           "h264_mf", "h264_nvenc",  "h264_amf",
-                                           "h264_qsv"};
+    static constexpr const char* h264[] = {"libx264",  "libopenh264", "h264_videotoolbox",
+                                           "h264_mf",  "h264_vaapi",  "h264_nvenc",
+                                           "h264_amf", "h264_qsv"};
     static constexpr const char* hevc[] = {"libx265",    "hevc_videotoolbox", "hevc_mf",
-                                           "hevc_nvenc", "hevc_amf",          "hevc_qsv"};
-    static constexpr const char* av1[] = {"libsvtav1", "libaom-av1", "av1_nvenc",
+                                           "hevc_vaapi", "hevc_nvenc",        "hevc_amf",
+                                           "hevc_qsv"};
+    static constexpr const char* av1[] = {"libsvtav1", "libaom-av1", "av1_vaapi", "av1_nvenc",
                                           "av1_amf",   "av1_qsv",    "av1_mf"};
-    static constexpr const char* vp9[] = {"libvpx-vp9", "vp9_qsv"};
+    static constexpr const char* vp9[] = {"libvpx-vp9", "vp9_vaapi", "vp9_qsv"};
     switch (codec) {
     case VideoCodec::hevc:
         return hevc;
@@ -55,7 +59,8 @@ std::span<const char* const> candidates(VideoCodec codec) {
     return h264;
 }
 
-// yuv420p if the encoder takes it, else nv12 (hardware encoders), else nothing.
+// yuv420p if the encoder takes it, else nv12 (hardware encoders), else nothing (encoders that
+// take only GPU surfaces, see gpu_frames).
 AVPixelFormat pixel_format(const AVCodecContext* context, const AVCodec* codec) {
     const AVPixelFormat* formats = nullptr;
 #if LIBAVCODEC_VERSION_INT >= AV_VERSION_INT(61, 13, 100)
@@ -83,6 +88,7 @@ public:
     ~LibavWriter() override {
         sws_freeContext(scaler_);
         av_frame_free(&frame_);
+        av_frame_free(&gpu_frame_);
         av_packet_free(&packet_);
         avcodec_free_context(&encoder_);
         if (format_) {
@@ -98,8 +104,8 @@ public:
         int error = avformat_alloc_output_context2(&format_, nullptr, nullptr, file.c_str());
         if (error < 0 || !format_)
             return fail(mj::format("{}: no container for this extension (.mp4, .mkv, .webm, "
-                                    ".mov)",
-                                    file));
+                                   ".mov)",
+                                   file));
         if (auto opened = open_encoder(o); !opened) return opened;
 
         AVStream* stream = avformat_new_stream(format_, nullptr);
@@ -124,14 +130,20 @@ public:
         frame_ = av_frame_alloc();
         packet_ = av_packet_alloc();
         if (!frame_ || !packet_) return fail("out of memory");
-        frame_->format = encoder_->pix_fmt;
+        // Converted in memory; for GPU surfaces in their format (nv12), then uploaded.
+        AVPixelFormat format = encoder_->pix_fmt;
+        if (encoder_->hw_frames_ctx) {
+            format = reinterpret_cast<AVHWFramesContext*>(encoder_->hw_frames_ctx->data)->sw_format;
+            if (!(gpu_frame_ = av_frame_alloc())) return fail("out of memory");
+        }
+        frame_->format = format;
         frame_->width = width_;
         frame_->height = height_;
         if ((error = av_frame_get_buffer(frame_, 0)) < 0)
             return fail("frame buffer: " + av_error(error));
         // RGBA (full range, sRGB) to BT.709 limited-range YUV.
-        scaler_ = sws_getContext(width_, height_, AV_PIX_FMT_RGBA, width_, height_,
-                                 encoder_->pix_fmt, SWS_BICUBIC, nullptr, nullptr, nullptr);
+        scaler_ = sws_getContext(width_, height_, AV_PIX_FMT_RGBA, width_, height_, format,
+                                 SWS_BICUBIC, nullptr, nullptr, nullptr);
         if (!scaler_) return fail("no RGBA to YUV conversion");
         const int* bt709 = sws_getCoefficients(SWS_CS_ITU709);
         sws_setColorspaceDetails(scaler_, bt709, 1, bt709, 0, 0, 1 << 16, 1 << 16);
@@ -141,14 +153,21 @@ public:
     Result<void> write(const Image& image) override {
         if (image.width != width_ || image.height != height_)
             return fail(mj::format("frame is {}x{}, the video {}x{}", image.width, image.height,
-                                    width_, height_));
+                                   width_, height_));
         int error = av_frame_make_writable(frame_);
         if (error < 0) return fail("frame: " + av_error(error));
         const uint8_t* source[1] = {image.rgba.data()};
         const int stride[1] = {4 * width_};
         sws_scale(scaler_, source, stride, 0, height_, frame_->data, frame_->linesize);
         frame_->pts = next_pts_++;
-        return encode(frame_);
+        if (!gpu_frame_) return encode(frame_);
+        // A surface from the encoder's pool (the encoder keeps its own reference to the last).
+        av_frame_unref(gpu_frame_);
+        if ((error = av_hwframe_get_buffer(encoder_->hw_frames_ctx, gpu_frame_, 0)) < 0 ||
+            (error = av_hwframe_transfer_data(gpu_frame_, frame_, 0)) < 0 ||
+            (error = av_frame_copy_props(gpu_frame_, frame_)) < 0)
+            return fail("uploading a frame: " + av_error(error));
+        return encode(gpu_frame_);
     }
 
     Result<void> finish() override {
@@ -184,10 +203,15 @@ private:
             tried += tried.empty() ? name : std::string(", ") + name;
             AVCodecContext* context = avcodec_alloc_context3(codec);
             if (!context) break;
-            const AVPixelFormat format = pixel_format(context, codec);
+            AVPixelFormat format = pixel_format(context, codec);
             if (format == AV_PIX_FMT_NONE) {
-                avcodec_free_context(&context);
-                continue;
+                AVBufferRef* frames = gpu_frames(codec);
+                if (!frames) {
+                    avcodec_free_context(&context);
+                    continue;
+                }
+                context->hw_frames_ctx = frames;
+                format = reinterpret_cast<AVHWFramesContext*>(frames->data)->format;
             }
             configure(context, format, o, name);
             AVDictionary* encoder_options = nullptr;
@@ -207,7 +231,38 @@ private:
             return fail(o.encoder.empty()
                             ? "this FFmpeg has no encoder for the codec; try --codec av1 or vp9"
                             : mj::format("this FFmpeg has no encoder \"{}\"", o.encoder));
-        return fail(mj::format("no encoder would open (tried {})", tried));
+        // E.g. H.264 on a machine without a GPU encoder, in a build without libx264.
+        const bool software_av1 = o.encoder.empty() && o.codec != VideoCodec::av1 &&
+                                  avcodec_find_encoder_by_name("libsvtav1");
+        return fail(
+            mj::format("no encoder would open (tried {}){}", tried,
+                       software_av1 ? "; --codec av1 encodes in software (libsvtav1)" : ""));
+    }
+
+    // Encoders that take only GPU surfaces (VAAPI) get a pool of nv12 surfaces on the default
+    // device, the first render node that works, or on $MJ_VAAPI_DEVICE (e.g.
+    // /dev/dri/renderD129). Null if the encoder takes no such surfaces or there is no device.
+    AVBufferRef* gpu_frames(const AVCodec* codec) const {
+        for (int i = 0; const AVCodecHWConfig* config = avcodec_get_hw_config(codec, i); ++i) {
+            if (!(config->methods & AV_CODEC_HW_CONFIG_METHOD_HW_FRAMES_CTX) ||
+                config->device_type != AV_HWDEVICE_TYPE_VAAPI)
+                continue;
+            AVBufferRef* device = nullptr;
+            if (av_hwdevice_ctx_create(&device, config->device_type, std::getenv("MJ_VAAPI_DEVICE"),
+                                       nullptr, 0) < 0)
+                return nullptr;
+            AVBufferRef* frames = av_hwframe_ctx_alloc(device);
+            av_buffer_unref(&device); // the pool holds its own reference
+            if (!frames) return nullptr;
+            auto* pool = reinterpret_cast<AVHWFramesContext*>(frames->data);
+            pool->format = config->pix_fmt;
+            pool->sw_format = AV_PIX_FMT_NV12;
+            pool->width = width_;
+            pool->height = height_;
+            if (av_hwframe_ctx_init(frames) < 0) av_buffer_unref(&frames);
+            return frames;
+        }
+        return nullptr;
     }
 
     void configure(AVCodecContext* c, AVPixelFormat format, const VideoOptions& o,
@@ -249,6 +304,7 @@ private:
     AVCodecContext* encoder_ = nullptr;
     AVStream* stream_ = nullptr;
     AVFrame* frame_ = nullptr;
+    AVFrame* gpu_frame_ = nullptr; // frame_ uploaded, for encoders on GPU surfaces
     AVPacket* packet_ = nullptr;
     SwsContext* scaler_ = nullptr;
 };
