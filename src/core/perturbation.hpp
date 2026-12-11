@@ -133,6 +133,9 @@ struct BlaTable {
 
 // The largest |dc| over a view of width x height pixels (the jittered samples included).
 double max_dc(const ReferenceOrbit& reference, const ViewState& state, int width, int height);
+// The same over the screen [-u, u] x [-v, v] (in units of frame.scale; the view above is
+// u = (width + 1) / height, v = (height + 1) / height).
+double max_dc(const ReferenceOrbit& reference, const ViewState& state, double u, double v);
 BlaTable build_bla(const ReferenceOrbit& reference, double max_dc);
 
 // The pixel at reference.point + delta, iterated by perturbation with the rebasing rule

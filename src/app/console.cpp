@@ -104,8 +104,8 @@ const std::vector<std::string>& all_keys() {
     return keys;
 }
 
-constexpr std::string_view k_commands[] = {"clear", "focus", "get",  "help", "mesh",
-                                           "png",   "reset", "save", "set"};
+constexpr std::string_view k_commands[] = {"clear", "export", "focus", "get",  "help",
+                                           "mesh",  "png",    "reset", "save", "set"};
 
 void help() {
     for (const char* line : {
@@ -122,6 +122,9 @@ void help() {
              "                               working at least N ms per frame; the",
              "                               defaults are those of quick, export mesh",
              "mesh cancel                    stop a running export",
+             "export [WxH] [ssN] [fit|fill] [jan]",
+             "                               export a large image (quick, export image),",
+             "                               from that section's settings; export cancel",
              "clear, help",
              "Tab completes keys, Up/Down walk the history.",
          })
@@ -247,6 +250,9 @@ bool execute(ViewState& state, std::string_view command, OverlayRequests& reques
             add_line(Kind::error, "focus: expected nothing or lock");
     } else if (verb == "mesh") {
         mesh(rest, mesh_options, requests);
+    } else if (verb == "export") {
+        if (std::string error = export_image_command(rest, requests.image_export); !error.empty())
+            add_line(Kind::error, error);
     } else if (rest.empty() && command.find('=') != std::string_view::npos) {
         return set(state, command); // a bare KEY=VALUE, as mjrender --set takes it
     } else {

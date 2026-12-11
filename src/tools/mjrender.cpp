@@ -1,5 +1,7 @@
 // mjrender: render state files to PNG without a window (EGL on Linux: no display server).
-// Each PNG carries its state, so it can be dropped onto mj or rendered again here.
+// Each PNG carries its state, so it can be dropped onto mj or rendered again here. Images are
+// drawn in tiles and written as they come (gpu/tiled.hpp), so their size is not limited by the
+// GPU or by memory; the viewer's image export draws them the same way.
 // With --path, render an animation (core/path.hpp) to a video and/or numbered PNG frames.
 
 #include "core/compat.hpp"
@@ -9,6 +11,7 @@
 #include "core/path.hpp"
 #include "gpu/headless.hpp"
 #include "gpu/offscreen.hpp"
+#include "gpu/tiled.hpp"
 #include "video/video.hpp"
 
 #include <algorithm>
@@ -40,7 +43,7 @@ constexpr const char* k_usage = R"(usage: mjrender [options] INPUT...
 
   -o FILE         output file; only with a single INPUT
   --out-dir DIR   where outputs go, named after the inputs (default: current directory)
-  --size WxH      image size in pixels (default 1920x1080)
+  --size WxH      image size in pixels (default 1920x1080), any size: drawn in tiles
   --ss N          N x N samples per pixel (default 2)
   --set KEY=VALUE override a state field, e.g. --set raymarch.normal=escape (repeatable)
   --shaders DIR   read shaders from DIR (default: source tree in development builds, else built in)
@@ -346,11 +349,16 @@ int main(int argc, char** argv) {
             prepare(*state, o);
             warn_if_too_deep(*state, input.string());
         }
-        auto image = state ? render_image(renderer, *state, o.width, o.height, o.supersample)
-                           : mj::unexpected(state.error());
         const auto output = output_path(o, input);
-        auto written = image ? write_png(output, *image, to_json(*state))
-                             : Result<void>(mj::unexpected(image.error()));
+        std::string note; // what the image leaves out
+        TiledOptions tiled;
+        tiled.width = o.width;
+        tiled.height = o.height;
+        tiled.supersample = o.supersample;
+        auto written = state ? render_png(renderer, *state, tiled, output, to_json(*state), &note)
+                             : Result<void>(mj::unexpected(state.error()));
+        if (!note.empty())
+            std::fprintf(stderr, "mjrender: %s: %s\n", input.string().c_str(), note.c_str());
         if (!written) {
             std::fprintf(stderr, "mjrender: %s: %s\n", input.string().c_str(),
                          written.error().message.c_str());

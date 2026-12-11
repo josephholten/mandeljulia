@@ -11,7 +11,7 @@ uniform float u_scale; // half the view height in u
 layout(location = 0) out vec4 frag_color;
 
 void main() {
-    vec2 screen = (2.0 * (gl_FragCoord.xy + u_jitter) - u_resolution) / u_resolution.y;
+    vec2 screen = (2.0 * (gl_FragCoord.xy + u_tile.xy + u_jitter) - u_resolution) / u_resolution.y;
     vec2 u = u_center + u_scale * screen;
     vec2 w = function_w(u);
 #ifdef MJ_OUTPUT_VALUES

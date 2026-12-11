@@ -12,6 +12,7 @@
 namespace mj {
 namespace {
 
+// clang-format off
 constexpr const char* k_uniform_names[] = {
     "u_origin",         "u_eye",
     "u_axes",           "u_scale",
@@ -52,7 +53,9 @@ constexpr const char* k_uniform_names[] = {
     "u_texel",          "u_bloom_image",
     "u_bla",            "u_bla_tree",
     "u_bla_min_level",  "u_coarse",
+    "u_tile",
 };
+// clang-format on
 static_assert(std::size(k_uniform_names) == Renderer::uniform_count);
 
 // Iteration steps per GPU submission at most, counting every pixel as iterating to the limit:
@@ -317,6 +320,14 @@ std::string Renderer::wait_for_shaders() {
     return error();
 }
 
+bool Renderer::ready(const ViewState& state) const {
+    if (state.formula == Formula::surface) return function_->ready(state);
+    const int index = state.slice_dim == 3      ? raymarch_program(state)
+                      : use_perturbation(state) ? 2
+                                                : 0;
+    return programs_[index].id() != 0 && !programs_[index].building();
+}
+
 bool Renderer::building() const {
     return std::ranges::any_of(programs_, &Program::building) || function_->building();
 }
@@ -367,6 +378,12 @@ void Renderer::draw(const ViewState& state, int width, int height, DrawOptions o
     const int row_end =
         options.row_end > 0 ? std::clamp(options.row_end, row_begin, height) : height;
     const int rows = row_end - row_begin;
+    const DrawOptions::Region region = options.region.value_or(
+        DrawOptions::Region{static_cast<double>(width),
+                            static_cast<double>(height),
+                            0.0,
+                            0.0,
+                            {0.0, 0.0, static_cast<double>(width), static_cast<double>(height)}});
     if (state.formula == Formula::surface) {
         last_mode_ = DrawMode::float32;
         last_empty_ = false;
@@ -374,7 +391,7 @@ void Renderer::draw(const ViewState& state, int width, int height, DrawOptions o
             glEnable(GL_SCISSOR_TEST); // the depth clear and the mesh, both on those rows only
             glScissor(0, row_begin, width, rows);
         }
-        function_->draw(state, width, height, options);
+        function_->draw(state, width, height, region, options);
         glDisable(GL_SCISSOR_TEST);
         return;
     }
@@ -404,8 +421,10 @@ void Renderer::draw(const ViewState& state, int width, int height, DrawOptions o
     uniform(loc[u_origin], to_vec4(f.origin));
     glUniformMatrix4fv(loc[u_axes], 1, GL_FALSE, axes);
     glUniform1f(loc[u_scale], to_float(f.scale));
-    glUniform2f(loc[u_resolution], static_cast<float>(width), static_cast<float>(height));
+    glUniform2f(loc[u_resolution], static_cast<float>(region.view_width),
+                static_cast<float>(region.view_height));
     glUniform2f(loc[u_jitter], options.jitter_x, options.jitter_y);
+    glUniform2f(loc[u_tile], static_cast<float>(region.x), static_cast<float>(region.y));
     glUniform1i(loc[u_max_iterations], state.max_iterations);
     glUniform2f(loc[u_palette], to_float(state.palette.frequency), to_float(state.palette.phase));
 
@@ -536,7 +555,14 @@ void Renderer::draw(const ViewState& state, int width, int height, DrawOptions o
         glUniform1f(loc[u_scale], static_cast<float>(mantissa));
         glUniform1i(loc[u_scale_exp], exponent - 1);
         uniform(loc[u_offset], (1.0 / f.scale) * difference(f.origin, reference_->point));
-        if (state.bla) update_bla(max_dc(*reference_, state, width, height)); // binds textures
+        if (state.bla) {
+            // The screen's extent over the whole image, plus half a pixel of jitter.
+            const auto [x0, y0, x1, y1] = region.image;
+            const double w = region.view_width, h = region.view_height;
+            const double u = (std::max(std::abs(2.0 * x0 - w), std::abs(2.0 * x1 - w)) + 1.0) / h;
+            const double v = (std::max(std::abs(2.0 * y0 - h), std::abs(2.0 * y1 - h)) + 1.0) / h;
+            update_bla(max_dc(*reference_, state, u, v)); // binds textures
+        }
         const bool bla = state.bla && bla_texture_ && bla_.entries() > 0;
         glActiveTexture(GL_TEXTURE1);
         glBindTexture(GL_TEXTURE_2D, bla ? bla_texture_ : orbit_texture_);
@@ -583,7 +609,8 @@ void Renderer::draw(const ViewState& state, int width, int height, DrawOptions o
     // channel, from a sample shifted by Jan's chromatic_aberration * min(width, height)
     // pixels (red outwards, blue inwards), and several lens samples blend into a running
     // mean (the viewer's accumulator instead draws one per frame).
-    const double shift = state.lens.chromatic_aberration * std::min(width, height);
+    const double shift =
+        state.lens.chromatic_aberration * std::min(region.view_width, region.view_height);
     const bool lens_program = has_variant(index, k_variant_lens);
     const bool single = output_ == RenderOutput::values || !lens_program;
     const int passes = shift > 0.0 && !single ? 3 : 1;

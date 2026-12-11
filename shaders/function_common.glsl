@@ -7,6 +7,8 @@
 
 uniform vec2 u_resolution;
 uniform vec2 u_jitter; // sub-pixel sample offset, pixels (viewer accumulation)
+// Tiled exports: the image pixel at this framebuffer's (0, 0) and the framebuffer's size.
+uniform vec4 u_tile;
 uniform int u_target;  // FunctionTarget: 0 cartesian, 1 polar, 2 log_polar
 uniform float u_clip;  // 0: off
 uniform vec2 u_bands;  // (modulus bands on, number of phase bands)

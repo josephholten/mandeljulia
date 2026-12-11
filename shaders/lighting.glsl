@@ -109,7 +109,8 @@ uvec3 pcg3d(uvec3 v) {
 // This sample's point in [0, 1)^2: the R2 sequence over the samples, shifted per pixel, so
 // each pixel's samples spread evenly while neighbours differ.
 vec2 gi_random() {
-    uvec3 h = pcg3d(uvec3(uvec2(gl_FragCoord.xy), 40503u));
+    // An export framed wider than the view has pixels left of and below the view's (0, 0).
+    uvec3 h = pcg3d(uvec3(uvec2(ivec2(floor(gl_FragCoord.xy + u_tile))), 40503u));
     vec2 shift = vec2(h.xy >> 8u) * (1.0 / 16777216.0);
     return fract(shift + float(u_gi_sample.x) * vec2(0.7548776662, 0.5698402910));
 }

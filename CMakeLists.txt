@@ -71,6 +71,7 @@ endif()
 # --- core: pure C++, no GL, no SDL --------------------------------------------------------------
 add_library(mj_core STATIC
     src/core/decimal.cpp
+    src/core/export_settings.cpp
     src/core/expression.cpp
     src/core/formulas.cpp
     src/core/image.cpp
@@ -133,6 +134,7 @@ add_library(mj_gpu STATIC
     src/gpu/program.cpp
     src/gpu/renderer.cpp
     src/gpu/shader_source.cpp
+    src/gpu/tiled.cpp
 )
 target_link_libraries(mj_gpu PUBLIC mj_core mj_glad PRIVATE mj_warnings)
 file(GLOB shader_files CONFIGURE_DEPENDS ${PROJECT_SOURCE_DIR}/shaders/*)
@@ -191,9 +193,11 @@ if(MJ_BUILD_APP)
     set(app_sources
         src/app/console.cpp
         src/app/controls.cpp
+        src/app/export_overlay.cpp
         src/app/field_editor.cpp
         src/app/file_watch.cpp
         src/app/function_overlay.cpp
+        src/app/image_export.cpp
         src/app/main.cpp
         src/app/mesh_export.cpp
         src/app/overlay.cpp

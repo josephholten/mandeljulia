@@ -14,6 +14,7 @@
 #include "gpu/accumulator.hpp"
 #include "gpu/headless.hpp"
 #include "gpu/offscreen.hpp"
+#include "gpu/tiled.hpp"
 
 #include <doctest/doctest.h>
 
@@ -495,4 +496,99 @@ TEST_CASE("bloom in the viewer matches bloom offscreen") {
                           << " in the viewer at half resolution");
     CHECK(offscreen_gain > 1.0);
     CHECK(std::abs(viewer_gain - offscreen_gain) < 0.25 * offscreen_gain);
+}
+
+namespace {
+
+// The largest channel difference between two images and how many pixels differ at all;
+// writes `b` and the difference to MJ_RENDER_OUT.
+std::pair<int, int> compare(const Image& a, const Image& b, const std::string& name) {
+    REQUIRE(a.width == b.width);
+    REQUIRE(a.height == b.height);
+    int worst = 0, differing = 0;
+    Image diff{a.width, a.height, std::vector<std::uint8_t>(a.rgba.size(), 255)};
+    for (size_t i = 0; i < a.rgba.size(); i += 4) {
+        int delta = 0;
+        for (size_t c = 0; c < 4; ++c)
+            delta = std::max(delta, std::abs(a.rgba[i + c] - b.rgba[i + c]));
+        worst = std::max(worst, delta);
+        differing += delta > 0;
+        for (size_t c = 0; c < 3; ++c)
+            diff.rgba[i + c] = static_cast<std::uint8_t>(std::min(255, 8 * delta));
+    }
+    std::filesystem::create_directories(k_out);
+    REQUIRE(write_png(k_out / (name + ".tiled.png"), b, ""));
+    if (differing > 0) REQUIRE(write_png(k_out / (name + ".tiled.diff.png"), diff, ""));
+    MESSAGE(name << ": " << differing << " pixels differ from the whole image, worst " << worst);
+    return {worst, differing};
+}
+
+TiledOptions small_parts(int width, int height, int supersample) {
+    TiledOptions options;
+    options.width = width;
+    options.height = height;
+    options.supersample = supersample;
+    options.max_part = 90; // seams inside the image
+    options.part_seconds = 1e-4;
+    return options;
+}
+
+} // namespace
+
+// Exports draw large images in parts (gpu/tiled.hpp): every part must show its pixels as a
+// whole draw does, including the per-pixel lens and bounce samples, the deep view's
+// approximation table, and bloom (drawn whole, in bands of rows).
+TEST_CASE("tiled images match whole ones") {
+    Renderer renderer(shaders(), context().target());
+    for (const char* name : {"mandelbrot", "lens_3d", "deep_minibrot", "lighting_3d",
+                             "atmosphere_bloom_3d", "ghost_rays_3d", "function_gamma_3d"}) {
+        CAPTURE(name);
+        ViewState state = load(k_scenes / (std::string(name) + ".json"));
+        if (too_deep_for_build(state)) continue;
+        place_section(state);
+        auto whole = render_image(renderer, state, k_width, k_height, k_supersample);
+        REQUIRE_MESSAGE(whole, (whole ? "" : whole.error().message));
+        auto tiled = render_tiled(renderer, state, small_parts(k_width, k_height, k_supersample));
+        REQUIRE_MESSAGE(tiled, (tiled ? "" : tiled.error().message));
+        const auto [worst, differing] = compare(*whole, *tiled, name);
+        if (state.formula == Formula::surface) // a mesh: its edges may round differently
+            CHECK(differing < k_width * k_height / 200);
+        else
+            CHECK(worst == 0);
+    }
+}
+
+// Framing (core/export_settings.hpp): an image wider than the window, fitted, shows the
+// window's view in its middle and continues it to the sides; a narrower one, filled, crops it.
+TEST_CASE("fitted and filled exports frame the view") {
+    Renderer renderer(shaders(), context().target());
+    for (const char* name : {"seahorse_valley", "lens_3d"}) {
+        CAPTURE(name);
+        const ViewState state = load(k_scenes / (std::string(name) + ".json"));
+        constexpr int w = 120, h = 80;
+        auto view = render_image(renderer, state, w, h, 1);
+        REQUIRE(view);
+        TiledOptions options = small_parts(2 * w, h, 1);
+        options.frame = frame_image(w, h, options.width, options.height, Framing::fit);
+        auto wide = render_tiled(renderer, state, options);
+        REQUIRE(wide);
+        Image middle{w, h, {}};
+        for (int y = 0; y < h; ++y) {
+            const auto row =
+                wide->rgba.begin() + 4 * (static_cast<std::ptrdiff_t>(y) * 2 * w + w / 2);
+            middle.rgba.insert(middle.rgba.end(), row, row + 4 * w);
+        }
+        CHECK(compare(*view, middle, std::string(name) + ".fit").first == 0);
+
+        options = small_parts(w / 2, h, 1);
+        options.frame = frame_image(w, h, options.width, options.height, Framing::fill);
+        auto narrow = render_tiled(renderer, state, options);
+        REQUIRE(narrow);
+        Image cropped{w / 2, h, {}};
+        for (int y = 0; y < h; ++y) {
+            const auto row = view->rgba.begin() + 4 * (static_cast<std::ptrdiff_t>(y) * w + w / 4);
+            cropped.rgba.insert(cropped.rgba.end(), row, row + 2 * w);
+        }
+        CHECK(compare(cropped, *narrow, std::string(name) + ".fill").first == 0);
+    }
 }
