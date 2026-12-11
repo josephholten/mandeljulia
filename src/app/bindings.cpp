@@ -281,11 +281,20 @@ ActionSet Bindings::pressed(const SDL_KeyboardEvent& event) const {
 
 ActionSet Bindings::held(const bool* keys, SDL_Keymod mod) const {
     const SDL_Keymod plain = plain_modifiers(mod);
+    // Ctrl, Alt or GUI held besides a chord's own modifiers make it a shortcut (Ctrl+S must not
+    // also move back), unless that modifier key is itself bound to a held action (Minecraft's
+    // Left Shift down). Shift alone does not block.
+    SDL_Keymod blocking = SDL_KMOD_CTRL | SDL_KMOD_ALT | SDL_KMOD_GUI;
+    for (size_t i = 0; i < k_action_count; ++i)
+        if (k_actions[i].kind == ActionKind::held)
+            for (const KeyChord& chord : keys_[i])
+                blocking = static_cast<SDL_Keymod>(blocking & ~own_modifier(chord.scancode));
     ActionSet down;
     for (size_t i = 0; i < k_action_count; ++i) {
         if (k_actions[i].kind != ActionKind::held) continue;
         for (const KeyChord& chord : keys_[i])
-            if (keys[chord.scancode] && subset(chord.mods, plain)) {
+            if (keys[chord.scancode] && subset(chord.mods, plain) &&
+                (plain & ~chord.mods & blocking) == 0) {
                 down.set(i);
                 break;
             }

@@ -126,6 +126,11 @@ TEST_CASE("the defaults fire today's actions") {
     std::array<bool, SDL_SCANCODE_COUNT> keys{};
     keys[SDL_SCANCODE_W] = keys[SDL_SCANCODE_C] = keys[SDL_SCANCODE_F2] = true;
     CHECK(b.held(keys.data(), SDL_KMOD_NONE) == only({Action::move_forward, Action::move_down}));
+    // With Ctrl or Alt held the keys are shortcuts (Ctrl+S saves, it does not move back);
+    // Shift does not stop them.
+    CHECK(b.held(keys.data(), SDL_KMOD_LCTRL).none());
+    CHECK(b.held(keys.data(), SDL_KMOD_RALT).none());
+    CHECK(b.held(keys.data(), SDL_KMOD_LSHIFT) == only({Action::move_forward, Action::move_down}));
     CHECK(b.is_down(Action::face_y, keys.data()));
     CHECK(!b.is_down(Action::face_x, keys.data()));
 
@@ -147,6 +152,15 @@ TEST_CASE("Left Shift bound to move down: held, and Shift combinations still wor
     std::array<bool, SDL_SCANCODE_COUNT> keys{};
     keys[SDL_SCANCODE_LSHIFT] = true;
     CHECK(b.held(keys.data(), SDL_KMOD_LSHIFT) == only({Action::move_down}));
+    // A modifier bound to a held action does not block the others: Left Ctrl down, W forward.
+    s.keys[static_cast<size_t>(Action::move_down)] = {"Left Ctrl"};
+    const Bindings ctrl(s);
+    keys[SDL_SCANCODE_LSHIFT] = false;
+    keys[SDL_SCANCODE_LCTRL] = keys[SDL_SCANCODE_W] = true;
+    CHECK(ctrl.held(keys.data(), SDL_KMOD_LCTRL) ==
+          only({Action::move_forward, Action::move_down}));
+    keys[SDL_SCANCODE_LCTRL] = keys[SDL_SCANCODE_W] = false;
+    keys[SDL_SCANCODE_LSHIFT] = true;
     // Pressing Shift itself fires nothing; Shift+1 still rotates back.
     CHECK(b.pressed(press(SDLK_LSHIFT, SDL_SCANCODE_LSHIFT, SDL_KMOD_LSHIFT)).none());
     CHECK(b.pressed(press(SDLK_1, SDL_SCANCODE_1, SDL_KMOD_LSHIFT)) ==
