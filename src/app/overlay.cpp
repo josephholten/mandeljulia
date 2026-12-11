@@ -733,8 +733,13 @@ bool draw_overlay(ViewState& state, UserSettings& settings, const OverlayInfo& i
         section_file(info);
         section_buttons(settings.bindings, requests);
         if (ImGui::BeginTabBar("tabs", ImGuiTabBarFlags_FittingPolicyScroll)) {
+#ifdef MJ_VIDEO_EXPORT
+            const bool export_key = export_image_wants_tab() || export_video_wants_tab();
+#else
+            const bool export_key = export_image_wants_tab();
+#endif
             if (ImGui::BeginTabItem("quick", nullptr,
-                                    export_image_wants_tab() ? ImGuiTabItemFlags_SetSelected : 0)) {
+                                    export_key ? ImGuiTabItemFlags_SetSelected : 0)) {
                 if (ImGui::BeginChild("quick")) {
                     edited |= section_view(state, info, settings.bindings, requests);
                     section_saved_views(info.views, requests.views);
@@ -744,6 +749,9 @@ bool draw_overlay(ViewState& state, UserSettings& settings, const OverlayInfo& i
                         section_mesh(info, requests);
                     }
                     section_export_image(state, info.image_export, requests.image_export);
+#ifdef MJ_VIDEO_EXPORT
+                    section_export_video(state, info.video_export, requests.video_export);
+#endif
                     section_status(info);
                 }
                 ImGui::EndChild();

@@ -156,7 +156,7 @@ copy a link and download the state, download a PNG), the examples menu and the l
   tap, and back to the Mandelbrot set; the offsets out of the slice (what W/S and E/Q
   change); buttons for the rotations 1–6, the views F1–F4 and R; *saved views* (below); the
   common look settings; the cut (divider and section mode, below); *export mesh* (3D, below);
-  *export image*; status.
+  *export image*; *export video* (not on the web); status.
   The status shows the frame time, the resolution the view is drawn at and the samples
   averaged so far. A moving view is drawn with fewer pixels to keep near 30 frames a second;
   at rest the resolution climbs back to 100% and up to 64 samples refine it. A slow view gets
@@ -168,7 +168,8 @@ copy a link and download the state, download a PNG), the examples menu and the l
   console command.
 - *console*: `set KEY VALUE` or `set KEY=VALUE` (the syntax of `mjrender --set`), `get [KEY]`,
   `reset KEY`, `save`, `png`, `focus` (as F), `focus lock` (as Shift+F),
-  `mesh [N] [stl|ply] [Nms]`, `mesh cancel`,
+  `mesh [N] [stl|ply] [Nms]`, `mesh cancel`, `export [WxH] [ssN] [fit|fill] [jan]`,
+  `export video [...]` (below), `export cancel`, `export video cancel`,
   `help`; Tab completes keys, Up/Down walk the history. Below the commands is the log of errors, warnings and messages; the tab
   counts new problems.
 - *settings*: key and mouse bindings, presets, mouse sensitivity; see [Settings](#settings).
@@ -410,6 +411,28 @@ driver for; `MJ_VAAPI_DEVICE=/dev/dri/renderD129` picks another. The `windows` p
 an FFmpeg like the Windows exe's with vcpkg when asked to (`-DVCPKG_MANIFEST_FEATURES=video`).
 Without the libraries, `--out-dir` still writes PNG frames.
 
+**In the viewer**, the overlay's *export video* (*quick* tab, below *export image*) renders the
+path into a video while the viewer keeps running; its frames are those `mjrender --path` draws
+with the same settings, bit for bit. The path is the one open (`mj anim.path.json`, P), or else
+the keys K recorded into `<state>.path.json`; the section shows its duration and frame count.
+It has the size (the window, the window ×2, 720p, 1080p, 4K or any), the frame rate (the
+path's, 24, 30 or 60), supersampling, motion blur (`--shutter`), the quality overrides of the
+image export, the codec (h264, hevc, av1; the encoder is the first that opens, as above, or
+one named under *encoder*) and the container (.mp4, .mkv, .webm, .mov). The file goes next to
+the state file, dated as F12's screenshots. A few milliseconds of each frame draw a part of a
+video frame; finished frames go to the encoder on a thread of its own, and a deep path's
+reference orbits are computed on another, so the window keeps its frame rate (with
+`MJ_FRAME_LOG=1`: 16.7 ms median and 21.7 ms at most on a Radeon 780M, for a deep 640×360 zoom
+to 1e-30). The section shows the frame, the time left and the encoder; *cancel*, a failure or
+a code reload stops it and removes the partial file. The console's `export video` takes the
+settings as words: a size (`1280x720`, `720p`, `1080p`, `4k`, `window`, `x2`), a frame rate
+(`24`, `30`, `60`, `path`), `ssN`, `shutterN`, `h264`/`hevc`/`av1`, `mp4`/`mkv`/`webm`/`mov`,
+`encoder=NAME` (or `auto`), `frames` (PNG frames instead) and `jan` (Jan's screenshot
+quality), e.g. `export video 1080p 60 av1 webm`. The action `export_video` (no key by default;
+bind one in the *settings* tab) opens the section, and starts the export when it is open. A
+build without FFmpeg writes numbered PNG frames, carrying their states, into a dated folder
+instead, as `--out-dir` does; with FFmpeg that is the section's *PNG frames*.
+
 ### 3D printing
 
 `mjmesh` turns the 3D slice of a state into a watertight mesh. The GPU evaluates the
@@ -514,7 +537,8 @@ python -m http.server -d build/web 8000   # then open http://localhost:8000/mj.h
 packed into `mj.data`. Ctrl+S (or the overlay's button) puts the view into the URL as a
 link, copies it, and downloads the state file; F12 or the button downloads a PNG. Dropping a
 state, path or PNG onto the page, or choosing one with Ctrl+O or the *open* button, opens it. *Export mesh* downloads an STL or PLY of the 3D
-slice. Every field is reachable there through the overlay's *fields* and *console* tabs. On
+slice. There is no video export in the browser: it has no FFmpeg and the page no threads; the
+browser's own encoders (WebCodecs) could do it one day. Every field is reachable there through the overlay's *fields* and *console* tabs. On
 phones the overlay starts hidden and drops down from the top; touch gestures, the *controls*
 pad and the overlay's buttons stand in for mouse and keys.
 
@@ -604,9 +628,9 @@ The programs are built on Ubuntu 22.04, so they run on glibc 2.35 and newer. Eve
 is linked in: SDL3, the C++ runtime (so the system's newer libstdc++ stays free for Mesa's
 drivers), {fmt}, GMP and MPFR. glibc stays a shared library because SDL loads X11, Wayland
 and the system's OpenGL (Mesa or the NVIDIA driver) at run time, and `mjrender` loads EGL;
-that needs glibc's dynamic loader. `mjrender` has an LGPL-only FFmpeg linked in, with SVT-AV1,
-VAAPI and NVENC ([Animations and video](#animations-and-video)), and with libva and libdrm
-for VAAPI. The video driver is the system's: libva loads it (Mesa's `radeonsi_drv_video.so`,
+that needs glibc's dynamic loader. `mjrender` and `mj` (for its video export) have an
+LGPL-only FFmpeg linked in, with SVT-AV1, VAAPI and NVENC
+([Animations and video](#animations-and-video)), and with libva and libdrm for VAAPI. The video driver is the system's: libva loads it (Mesa's `radeonsi_drv_video.so`,
 Intel's `iHD_drv_video.so`, …) from the first of `/usr/lib/x86_64-linux-gnu/dri` (Debian,
 Ubuntu), `/usr/lib64/dri` (Fedora, openSUSE), `/usr/lib/dri` (Arch), `/usr/lib64/va/drivers`
 (Gentoo) and `/run/opengl-driver/lib/dri` (NixOS) that has it. `LIBVA_DRIVERS_PATH` replaces

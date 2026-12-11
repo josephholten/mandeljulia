@@ -29,6 +29,15 @@ struct ImageExportRequest {
 
 void section_export_image(const ViewState& state, const ImageExportInfo& info,
                           ImageExportRequest& request);
+
+// The quality overrides of an export (image or video): whether each is on, and its value.
+struct QualityOverrides {
+    bool iterations = false, max_steps = false, step = false, shadow_steps = false;
+    ExportQuality values = ExportQuality::jan();
+};
+// A "quality" tree node editing them, the values of `state` shown greyed where off. Returns
+// the overrides that apply to `state` (the march's only in 3D).
+ExportQuality edit_quality(const ViewState& state, QualityOverrides& overrides);
 // The export_image action: on the next frame the section opens, or, if it was shown in the
 // last frame, the export starts. Whether the quick tab must be selected for that.
 void export_image_key();

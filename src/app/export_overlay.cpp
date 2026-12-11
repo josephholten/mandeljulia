@@ -34,9 +34,7 @@ struct Dialog {
     bool relative = false;
 #endif
     float scale = 2.0f; // Jan's SCREENSHOT_RELATIVE_SCALE
-    // The quality overrides: whether each is on, and its value.
-    bool iterations = false, max_steps = false, step = false, shadow_steps = false;
-    ExportQuality values = ExportQuality::jan();
+    QualityOverrides quality;
     bool key = false;     // export_image_key() was pressed
     int shown_frame = -2; // the last frame the section was open
 };
@@ -106,6 +104,44 @@ void export_image_key() {
 
 bool export_image_wants_tab() {
     return dialog().key;
+}
+
+ExportQuality edit_quality(const ViewState& state, QualityOverrides& q) {
+    if (ImGui::TreeNode("quality")) {
+        const auto int_field = [](const char* id, int& value) {
+            return ImGui::InputInt(id, &value, 0, 0);
+        };
+        override_field("iterations", q.iterations, *q.values.iterations, state.max_iterations,
+                       int_field);
+        if (state.slice_dim == 3) {
+            const Raymarch& r = state.raymarch;
+            override_field("max steps", q.max_steps, *q.values.max_steps, r.max_steps, int_field);
+            override_field("step", q.step, *q.values.step, r.step,
+                           [](const char* id, double& value) {
+                               return ImGui::InputDouble(id, &value, 0.0, 0.0, "%.6g");
+                           });
+            override_field("shadow steps", q.shadow_steps, *q.values.shadow_steps, r.shadow_steps,
+                           int_field);
+        }
+        if (ImGui::SmallButton("Jan's screenshot quality")) {
+            q.values = ExportQuality::jan();
+            q.iterations = q.max_steps = q.step = q.shadow_steps = true;
+        }
+        if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal))
+            ImGui::SetTooltip("5000 iterations, 5000 steps, step 0.0005, 1000 shadow steps");
+        ImGui::SameLine();
+        if (ImGui::SmallButton("the view's"))
+            q.iterations = q.max_steps = q.step = q.shadow_steps = false;
+        ImGui::TreePop();
+    }
+    ExportQuality quality;
+    if (q.iterations) quality.iterations = q.values.iterations;
+    if (state.slice_dim == 3) {
+        if (q.max_steps) quality.max_steps = q.values.max_steps;
+        if (q.step) quality.step = q.values.step;
+        if (q.shadow_steps) quality.shadow_steps = q.values.shadow_steps;
+    }
+    return quality;
 }
 
 void section_export_image(const ViewState& state, const ImageExportInfo& info,
@@ -178,40 +214,7 @@ void section_export_image(const ViewState& state, const ImageExportInfo& info,
     ImGui::PopItemWidth();
 
     // Quality for the export only (Jan's SCREENSHOT_*).
-    if (ImGui::TreeNode("quality")) {
-        const auto int_field = [](const char* id, int& value) {
-            return ImGui::InputInt(id, &value, 0, 0);
-        };
-        override_field("iterations", d.iterations, *d.values.iterations, state.max_iterations,
-                       int_field);
-        if (state.slice_dim == 3) {
-            const Raymarch& r = state.raymarch;
-            override_field("max steps", d.max_steps, *d.values.max_steps, r.max_steps, int_field);
-            override_field("step", d.step, *d.values.step, r.step,
-                           [](const char* id, double& value) {
-                               return ImGui::InputDouble(id, &value, 0.0, 0.0, "%.6g");
-                           });
-            override_field("shadow steps", d.shadow_steps, *d.values.shadow_steps, r.shadow_steps,
-                           int_field);
-        }
-        if (ImGui::SmallButton("Jan's screenshot quality")) {
-            d.values = ExportQuality::jan();
-            d.iterations = d.max_steps = d.step = d.shadow_steps = true;
-        }
-        if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal))
-            ImGui::SetTooltip("5000 iterations, 5000 steps, step 0.0005, 1000 shadow steps");
-        ImGui::SameLine();
-        if (ImGui::SmallButton("the view's"))
-            d.iterations = d.max_steps = d.step = d.shadow_steps = false;
-        ImGui::TreePop();
-    }
-    o.quality = {};
-    if (d.iterations) o.quality.iterations = d.values.iterations;
-    if (state.slice_dim == 3) {
-        if (d.max_steps) o.quality.max_steps = d.values.max_steps;
-        if (d.step) o.quality.step = d.values.step;
-        if (d.shadow_steps) o.quality.shadow_steps = d.values.shadow_steps;
-    }
+    o.quality = edit_quality(state, d.quality);
 
     const double drawn = static_cast<double>(o.width) * o.height * o.supersample * o.supersample;
     colored(k_dim,

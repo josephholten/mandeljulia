@@ -125,6 +125,13 @@ void help() {
              "export [WxH] [ssN] [fit|fill] [jan]",
              "                               export a large image (quick, export image),",
              "                               from that section's settings; export cancel",
+#ifdef MJ_VIDEO_EXPORT
+             "export video [WxH|720p|1080p|4k|window|x2] [24|30|60|path] [ssN] [shutterN]",
+             "             [h264|hevc|av1] [mp4|mkv|webm|mov] [encoder=NAME|auto] [frames] [jan]",
+             "                               render the path into a video (quick, export",
+             "                               video), from that section's settings;",
+             "                               export video cancel",
+#endif
              "clear, help",
              "Tab completes keys, Up/Down walk the history.",
          })
@@ -250,6 +257,14 @@ bool execute(ViewState& state, std::string_view command, OverlayRequests& reques
             add_line(Kind::error, "focus: expected nothing or lock");
     } else if (verb == "mesh") {
         mesh(rest, mesh_options, requests);
+    } else if (verb == "export" && (rest == "video" || rest.starts_with("video "))) {
+#ifdef MJ_VIDEO_EXPORT
+        if (std::string error = export_video_command(trim(rest.substr(5)), requests.video_export);
+            !error.empty())
+            add_line(Kind::error, error);
+#else
+        add_line(Kind::error, "export video: not in the browser (no video encoder here)");
+#endif
     } else if (verb == "export") {
         if (std::string error = export_image_command(rest, requests.image_export); !error.empty())
             add_line(Kind::error, error);

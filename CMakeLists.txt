@@ -244,6 +244,13 @@ if(MJ_BUILD_APP)
         set(app_target mj)
     endif()
 
+    # The video export (app/video_export): natively, with or without FFmpeg.
+    if(TARGET mj_video)
+        target_sources(${app_target} PRIVATE src/app/video_export.cpp src/app/video_overlay.cpp)
+        target_link_libraries(${app_target} PRIVATE mj_video)
+        target_compile_definitions(${app_target} PRIVATE MJ_VIDEO_EXPORT)
+    endif()
+
     file(GLOB licenses CONFIGURE_DEPENDS ${PROJECT_SOURCE_DIR}/third_party/licenses/*.txt)
     mj_embed(${app_target} FUNCTION embedded_licenses FILES ${licenses})
     # No console window behind the viewer on Windows; errors go to a message box.

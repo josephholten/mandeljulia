@@ -54,8 +54,10 @@ mj/
                      never the native default)
       timer.*        GPU timer queries for frame/pass timings
     app/           # SDL3 + ImGui, thin
-      main.cpp  input.cpp  ui.cpp  hotreload.cpp
-    video/         video files through linked FFmpeg libraries (optional)
+      main.cpp  input.cpp  ui.cpp  hotreload.cpp  video_export.*  video_overlay.*
+    video/         video files through linked FFmpeg libraries (optional); path_video: a path
+                   drawn into frames (mjrender and the viewer's export), frame_queue: the
+                   encoder's thread
     cli/
       mjrender.cpp   state.json -> PNG, path.json -> video/frames, no window
       mjmesh.cpp     state.json -> STL/PLY of the 3D slice, for 3D printing
@@ -921,6 +923,35 @@ Examples in `paths/`.
   returns to the view from before. While paused, the view can be moved freely and appended
   with K. The path file is hot-reloaded and keeps the current time; a broken file keeps the
   last good path playing and shows its error. Not yet: a timeline strip in the overlay.
+- **Video export in the viewer** (`app/video_export`, `app/video_overlay`): the open path, or
+  the keys recorded with K, rendered into a video while the viewer runs. mjrender's loop and
+  the viewer's share `video/path_video`:
+  - `PathVideo` turns a path and the options (size, supersampling, shutter, fps, mjrender's
+    `--set`, the export's quality overrides) into frames. Each moment of a frame is drawn by
+    `gpu/tiled`, whose parts give the pixels of a whole draw whatever their size; a deep
+    view's reference stays while it fits the next moment exactly and is otherwise
+    `compute_reference(that moment)`. `prepare()` says what the next draw waits for (shaders,
+    a reference), the caller provides it: mjrender waits and computes here
+    (`render_next_frame`), the viewer's `PathVideoJob` polls the shader build and computes
+    references on a thread.
+  - The BLA table depends on the references and views drawn before (it is kept while it
+    covers the view), so the export draws with a `Renderer` of its own, which sees the path
+    alone from its first frame, as mjrender's does. Then the two make the same frames bit
+    for bit, and the same file with a deterministic encoder (test `path_video`: mpeg4 into
+    MP4, 2D with motion blur, deep zoom with a reference per frame, 3D with quality overrides,
+    the viewer's side in slices of 2 ms; and by hand on the 780M: libx264 files byte-identical
+    for a zoom to 1e-30).
+  - `video/frame_queue` encodes on a thread of its own, which opens the writer, writes and
+    finishes the file (VAAPI's device stays on it), fed through a queue of 1 to 4 frames
+    (about 100 MB at most). mjrender pushes and waits, the viewer only pushes when there is
+    room and otherwise keeps the frame and stops drawing. A cancel drops the queued frames,
+    and the thread removes the partial file once the writer is closed; the viewer does not
+    wait for that (a cancelled job winds down in the background, and is joined at exit or a
+    code reload).
+  - Time slices as the image export's: 12 ms per frame or more while the view itself draws
+    slowly, half of it per part. The view stops refining after its first sample meanwhile.
+  - Natively only: the web build has no FFmpeg and no threads. WebCodecs (`VideoEncoder`, with
+    a muxer in JavaScript) could encode in the browser one day.
 - **Limits for now:** 2D zoom videos go as deep as deep zoom does
   (`paths/deep_zoom.path.json` zooms 100 decades in 67 s); 3D stays fp32 (scale ≳ 1e-5).
   Frame-to-frame coherence is a later optimisation: reusing
