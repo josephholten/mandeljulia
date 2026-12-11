@@ -136,7 +136,16 @@ Result<void> DirectoryViewStore::rename(std::string_view from, std::string_view 
     if (!same_view_name(from, to) && find(to))
         return mj::unexpected(Error{mj::format("a view called \"{}\" exists already", to)});
     std::error_code ec;
-    fs::rename(file(*stored), file(to), ec);
+    // Only the case: through another name, as a case-insensitive file system (Windows, macOS,
+    // Wine) may take the direct rename for a no-op.
+    fs::path source = file(*stored);
+    if (same_view_name(*stored, to)) {
+        const fs::path between = directory_ / (fs::path(".renaming-") += source.filename());
+        fs::rename(source, between, ec);
+        if (ec) return mj::unexpected(Error{mj::format("{}: {}", between.string(), ec.message())});
+        source = between;
+    }
+    fs::rename(source, file(to), ec);
     if (ec) return mj::unexpected(Error{mj::format("{}: {}", file(to).string(), ec.message())});
     return {};
 }
