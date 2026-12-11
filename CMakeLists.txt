@@ -157,19 +157,27 @@ if(MJ_BUILD_TOOLS OR MJ_BUILD_APP)
     target_link_libraries(mj_mesh_gpu PUBLIC mj_mesh mj_gpu PRIVATE mj_warnings)
 endif()
 
+# --- video: paths drawn frame by frame, and encoded (mjrender --video, the viewer's export) -----
+# FFmpeg's libraries if found (MJ_FFMPEG); without them, PNG frames. Not on the web: no
+# FFmpeg there, and no threads (WebCodecs could encode there one day).
+if((MJ_BUILD_TOOLS OR MJ_BUILD_APP) AND NOT EMSCRIPTEN)
+    add_library(mj_video STATIC src/video/frame_queue.cpp src/video/path_video.cpp
+                                src/video/video.cpp src/video/video_settings.cpp)
+    find_package(Threads REQUIRED)
+    target_link_libraries(mj_video PUBLIC mj_gpu Threads::Threads PRIVATE mj_warnings)
+    if(TARGET mj_libav)
+        target_sources(mj_video PRIVATE src/video/libav.cpp)
+        target_link_libraries(mj_video PRIVATE mj_libav)
+        target_compile_definitions(mj_video PRIVATE MJ_HAVE_LIBAV)
+    endif()
+endif()
+
 # --- headless: mjrender and render tests -------------------------------------------------------
 if(MJ_BUILD_TOOLS)
     add_library(mj_headless STATIC src/gpu/headless.cpp)
     target_link_libraries(mj_headless PUBLIC mj_gpu PRIVATE mj_warnings)
     if(NOT CMAKE_SYSTEM_NAME STREQUAL Linux)
         target_link_libraries(mj_headless PRIVATE SDL3::SDL3) # hidden window
-    endif()
-    add_library(mj_video STATIC src/video/video.cpp)
-    target_link_libraries(mj_video PUBLIC mj_core PRIVATE mj_warnings)
-    if(TARGET mj_libav)
-        target_sources(mj_video PRIVATE src/video/libav.cpp)
-        target_link_libraries(mj_video PRIVATE mj_libav)
-        target_compile_definitions(mj_video PRIVATE MJ_HAVE_LIBAV)
     endif()
     add_executable(mjrender src/tools/mjrender.cpp)
     target_link_libraries(mjrender PRIVATE mj_headless mj_video mj_warnings)

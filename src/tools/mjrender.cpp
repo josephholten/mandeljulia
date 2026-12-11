@@ -12,6 +12,8 @@
 #include "gpu/headless.hpp"
 #include "gpu/offscreen.hpp"
 #include "gpu/tiled.hpp"
+#include "video/frame_queue.hpp"
+#include "video/path_video.hpp"
 #include "video/video.hpp"
 
 #include <algorithm>
@@ -220,43 +222,52 @@ int render_path(Renderer& renderer, const Options& o) {
         std::fprintf(stderr, "mjrender: %s\n", loaded.error().message.c_str());
         return 1;
     }
-    Path& path = *loaded;
-    for (const Keyframe& key : path.keys)
+    for (const Keyframe& key : loaded->keys)
         warn_if_too_deep(with_settings(key.state, o), mj::format("key at {:g} s", key.time));
-    if (o.fps > 0.0) path.fps = o.fps;
-    for (const auto& setting : o.settings) {
-        ViewState probe = path.keys.front().state;
-        if (auto applied = apply_setting(probe, setting); !applied) {
-            std::fprintf(stderr, "mjrender: %s\n", applied.error().message.c_str());
-            return 1;
-        }
+    // The frames as the viewer's video export draws them (video/path_video.hpp).
+    PathVideoOptions options;
+    options.width = o.width;
+    options.height = o.height;
+    options.supersample = o.supersample;
+    options.shutter = o.shutter;
+    options.fps = o.fps;
+    options.first_frame = o.first_frame;
+    options.end_frame = o.end_frame;
+    options.settings = o.settings;
+    auto created = PathVideo::create(std::move(*loaded), options);
+    if (!created) {
+        std::fprintf(stderr, "mjrender: %s\n", created.error().message.c_str());
+        return 1;
     }
-    const int total = path.frame_count();
-    const int first = std::min(o.first_frame, total);
-    const int end = o.end_frame < 0 ? total : std::min(o.end_frame, total);
+    PathVideo& video = **created;
+    const int first = video.first(), end = video.end();
 
-    std::unique_ptr<VideoWriter> video;
+    // Encoded on a thread of its own while the next frames are drawn.
+    std::unique_ptr<FrameQueue> queue;
     if (!o.video.empty()) {
         VideoOptions encoding = o.encoding;
         encoding.output = o.video;
         encoding.width = o.width;
         encoding.height = o.height;
-        encoding.fps = path.fps;
-        auto opened = open_video(encoding);
-        if (!opened) {
-            std::fprintf(stderr, "mjrender: %s\n", opened.error().message.c_str());
-            return 1;
-        }
-        video = std::move(*opened);
-        if (!o.quiet) std::printf("video: %s\n", video->description().c_str());
+        encoding.fps = video.path().fps;
+        queue = std::make_unique<FrameQueue>([encoding] { return open_video(encoding); }, 2);
     }
     std::error_code ec;
     if (o.out_dir_given) std::filesystem::create_directories(o.out_dir, ec);
+    const auto failed = [&](const std::string& message) {
+        std::fprintf(stderr, "\nmjrender: %s\n", message.c_str());
+        if (queue) {
+            queue.reset(); // stops the encoder
+            std::filesystem::remove(o.video, ec);
+        }
+        return 1;
+    };
 
     const auto start = std::chrono::steady_clock::now();
     int rendered = 0, reused = 0;
+    bool described = false;
     for (int frame = first; frame < end; ++frame) {
-        const auto file = o.out_dir / mj::format("frame_{:05}.png", frame);
+        const auto file = png_frame_file(o.out_dir, frame);
         Result<Image> image = mj::unexpected(Error{});
         if (o.out_dir_given && std::filesystem::exists(file)) {
             image = read_png(file);
@@ -264,34 +275,23 @@ int render_path(Renderer& renderer, const Options& o) {
                 image = mj::unexpected(Error{
                     mj::format("{}: is {}x{}, not {}x{}; delete it or change --size", file.string(),
                                image->width, image->height, o.width, o.height)});
+            video.skip();
             ++reused;
         } else {
-            // Moments spread evenly over the frame's interval, centred on the frame time.
-            std::vector<Image> moments;
-            for (int k = 0; k < o.shutter; ++k) {
-                const double t = path.frame_time(frame) + ((k + 0.5) / o.shutter - 0.5) / path.fps;
-                auto moment = render_image(renderer, with_settings(state_at(path, t), o), o.width,
-                                           o.height, o.supersample);
-                if (!moment) {
-                    image = mj::unexpected(moment.error());
-                    break;
-                }
-                moments.push_back(std::move(*moment));
-            }
-            if (moments.size() == static_cast<size_t>(o.shutter)) image = average(moments);
-            if (image && o.out_dir_given) {
-                const ViewState state = with_settings(state_at(path, path.frame_time(frame)), o);
-                if (auto written = write_png(file, *image, to_json(state)); !written)
+            image = render_next_frame(renderer, video);
+            if (image && o.out_dir_given)
+                if (auto written = write_png(file, *image, to_json(video.frame_state(frame)));
+                    !written)
                     image = mj::unexpected(written.error());
-            }
             ++rendered;
         }
-        Result<void> encoded = image ? (video ? video->write(*image) : Result<void>{})
-                                     : Result<void>(mj::unexpected(image.error()));
-        if (!encoded) {
-            std::fprintf(stderr, "\nmjrender: frame %d: %s\n", frame,
-                         encoded.error().message.c_str());
-            return 1;
+        Result<void> encoded =
+            image ? (queue ? queue->push(std::move(*image), {}, true) : Result<void>{})
+                  : Result<void>(mj::unexpected(image.error()));
+        if (!encoded) return failed(mj::format("frame {}: {}", frame, encoded.error().message));
+        if (queue && !described && !o.quiet && !queue->description().empty()) {
+            std::printf("%svideo: %s\n", frame > first ? "\n" : "", queue->description().c_str());
+            described = true;
         }
         const double seconds =
             std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
@@ -300,14 +300,14 @@ int render_path(Renderer& renderer, const Options& o) {
                                100 * done / std::max(end - first, 1), seconds,
                                rendered ? seconds / done * (end - frame - 1) : 0.0));
     }
-    if (video)
-        if (auto finished = video->finish(); !finished) {
-            std::fprintf(stderr, "\nmjrender: %s\n", finished.error().message.c_str());
-            return 1;
-        }
+    if (!video.note().empty()) std::fprintf(stderr, "\nmjrender: %s\n", video.note().c_str());
+    if (queue) {
+        queue->close();
+        if (auto finished = queue->wait(); !finished) return failed(finished.error().message);
+    }
     if (!o.quiet)
-        std::printf("\n%d frames rendered, %d reused%s%s\n", rendered, reused, video ? " -> " : "",
-                    video ? o.video.string().c_str() : "");
+        std::printf("\n%d frames rendered, %d reused%s%s\n", rendered, reused, queue ? " -> " : "",
+                    queue ? o.video.string().c_str() : "");
     return 0;
 }
 

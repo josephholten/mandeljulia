@@ -59,10 +59,23 @@ endif()
 
 # Video encoding (src/video), with FFmpeg's libraries if this build links them.
 if(TARGET mj_video)
-    add_executable(mj_video_tests unit/main.cpp video/video_test.cpp)
+    add_executable(mj_video_tests unit/main.cpp video/video_test.cpp video/video_settings_test.cpp)
     target_link_libraries(mj_video_tests PRIVATE mj_video doctest::doctest mj_warnings)
     add_test(NAME video COMMAND mj_video_tests)
     set_tests_properties(video PROPERTIES LABELS unit)
+    # mjrender's path rendering and the viewer's video export make the same video (llvmpipe).
+    if(MJ_RENDER_TESTS)
+        add_executable(mj_path_video_tests unit/main.cpp video/path_video_test.cpp)
+        target_link_libraries(mj_path_video_tests PRIVATE mj_video mj_headless doctest::doctest
+                                                          mj_warnings)
+        target_compile_definitions(mj_path_video_tests PRIVATE
+            MJ_SOURCE_SHADER_DIR="${PROJECT_SOURCE_DIR}/shaders"
+            MJ_STATES_DIR="${PROJECT_SOURCE_DIR}/states"
+            MJ_VIDEO_TEST_OUT="${CMAKE_CURRENT_BINARY_DIR}/video_out")
+        add_test(NAME path_video COMMAND mj_path_video_tests)
+        set_tests_properties(path_video PROPERTIES LABELS render
+            ENVIRONMENT "LIBGL_ALWAYS_SOFTWARE=1;GALLIUM_DRIVER=llvmpipe;LP_NUM_THREADS=2")
+    endif()
 endif()
 
 # GPU render tests on Mesa llvmpipe: CPU oracle and golden images (see render/render_test.cpp).
