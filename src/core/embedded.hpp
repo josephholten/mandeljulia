@@ -17,5 +17,7 @@ std::span<const EmbeddedFile> embedded_shaders();  // shaders/*, named relative 
 std::span<const EmbeddedFile> embedded_licenses(); // third-party licences (app only)
 // states/*.json as NAME and docs/tour/*.json as tour/NAME (core/image.hpp: load_example).
 std::span<const EmbeddedFile> embedded_states();
+// looks/*.json as NAME (core/looks.hpp: look_json).
+std::span<const EmbeddedFile> embedded_looks();
 
 } // namespace mj
