@@ -136,7 +136,7 @@ vec3 sky(vec4 d) {
 // steps: the hit's t, or -1. `normal` is the gradient at the last escaping sample.
 float trace_bounce(vec4 origin, vec4 direction, float t, float t_end, out vec4 normal) {
     int limit = lighting_limit();
-    Orbit outside = Orbit(-1, vec2(0.0), vec2(0.0), vec2(0.0), 0);
+    Orbit outside = no_orbit();
     normal = vec4(0.0);
     for (int i = 0; i < 96 && t <= t_end; ++i) {
         Orbit orbit = orbit_with_derivatives(origin + t * direction, limit);

@@ -201,6 +201,9 @@ public:
         u_bla_min_level,
         u_coarse,
         u_tile,
+        u_fixed,
+        u_julia,
+        u_power,
         uniform_count
     };
 

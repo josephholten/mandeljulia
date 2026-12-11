@@ -53,7 +53,8 @@ constexpr const char* k_uniform_names[] = {
     "u_texel",          "u_bloom_image",
     "u_bla",            "u_bla_tree",
     "u_bla_min_level",  "u_coarse",
-    "u_tile",
+    "u_tile",           "u_fixed",
+    "u_julia",          "u_power",
 };
 // clang-format on
 static_assert(std::size(k_uniform_names) == Renderer::uniform_count);
@@ -110,17 +111,26 @@ static_assert(k_raymarch_features[1].bit == k_variant_lens &&
 
 // Whether k_programs[index] is a raymarch3d variant with feature `bit`.
 bool has_variant(int index, int bit) {
-    return index >= 4 && ((index - 3) & bit) != 0;
+    const int variant = raymarch_variant(index);
+    return variant >= 0 && (variant & bit) != 0;
 }
 
-// The 3D program for `state`: k_programs index.
-int raymarch_program(const ViewState& state) {
-    const int variant = (needs_optics(state) ? k_variant_optics : 0) |
-                        (needs_lens(state) ? k_variant_lens : 0) |
-                        (state.surface.color_mode == ColorMode::ghost ? k_variant_ghost : 0) |
-                        (needs_ghost_rays(state) ? k_variant_ghost_rays : 0) |
-                        (needs_lighting(state) ? k_variant_lighting : 0);
-    return variant == 0 ? 1 : 3 + variant;
+// The block of programs of the state's formula (k_program_algebras; 0: the complex pair).
+int algebra_index(const ViewState& state) {
+    return static_cast<int>(algebra(state));
+}
+
+int raymarch_features(const ViewState& state) {
+    return (needs_optics(state) ? k_variant_optics : 0) | (needs_lens(state) ? k_variant_lens : 0) |
+           (state.surface.color_mode == ColorMode::ghost ? k_variant_ghost : 0) |
+           (needs_ghost_rays(state) ? k_variant_ghost_rays : 0) |
+           (needs_lighting(state) ? k_variant_lighting : 0);
+}
+
+// The program `state` is drawn with when everything is built: k_programs index.
+int wanted_program(const ViewState& state) {
+    return formula_program(algebra_index(state),
+                           state.slice_dim == 3 ? raymarch_features(state) : -1);
 }
 
 // Rays per pixel at most in one pass, relative to the plain 3D view.
@@ -284,17 +294,16 @@ void Renderer::request(int index) {
 
 void Renderer::prepare(const ViewState& state) {
     if (state.formula == Formula::surface) return function_->prepare(state);
-    if (state.slice_dim == 3) request(raymarch_program(state));
+    request(wanted_program(state));
 }
 
 void Renderer::prewarm(const ViewState& state) {
     if (!parallel_shader_compile() || building()) return;
     if (state.formula == Formula::surface || state.slice_dim != 3) return;
-    const int index = raymarch_program(state);
-    const int variant = index == 1 ? 0 : index - 3;
+    const int variant = raymarch_features(state);
     for (const ProgramFeature& feature : k_raymarch_features) {
         const int other = variant ^ feature.bit;
-        const int other_index = other == 0 ? 1 : 3 + other;
+        const int other_index = formula_program(algebra_index(state), other);
         if (wanted_[other_index]) continue;
         wanted_[other_index] = prewarmed_[other_index] = true;
         build_program(other_index);
@@ -322,9 +331,7 @@ std::string Renderer::wait_for_shaders() {
 
 bool Renderer::ready(const ViewState& state) const {
     if (state.formula == Formula::surface) return function_->ready(state);
-    const int index = state.slice_dim == 3      ? raymarch_program(state)
-                      : use_perturbation(state) ? 2
-                                                : 0;
+    const int index = state.slice_dim != 3 && use_perturbation(state) ? 2 : wanted_program(state);
     return programs_[index].id() != 0 && !programs_[index].building();
 }
 
@@ -398,11 +405,11 @@ void Renderer::draw(const ViewState& state, int width, int height, DrawOptions o
     const bool deep = use_perturbation(state);
     const bool with_reference = deep && reference_ && orbit_uploaded_ &&
                                 reference_fit(*reference_, state) != ReferenceFit::none;
-    int index = state.slice_dim == 3 ? 1 : 0;
+    // The formula's plain 2D or 3D program while the one wanted builds.
+    int index = formula_program(algebra_index(state), state.slice_dim == 3 ? 0 : -1);
     if (with_reference && programs_[2].id()) index = 2;
     prepare(state);
-    if (state.slice_dim == 3 && programs_[raymarch_program(state)].id())
-        index = raymarch_program(state); // else the plain one while it builds
+    if (programs_[wanted_program(state)].id() && index != 2) index = wanted_program(state);
     last_mode_ =
         index == 2 ? DrawMode::perturbation : (deep ? DrawMode::no_reference : DrawMode::float32);
     const Program& program = programs_[index];
@@ -427,6 +434,12 @@ void Renderer::draw(const ViewState& state, int width, int height, DrawOptions o
     glUniform2f(loc[u_tile], static_cast<float>(region.x), static_cast<float>(region.y));
     glUniform1i(loc[u_max_iterations], state.max_iterations);
     glUniform2f(loc[u_palette], to_float(state.palette.frequency), to_float(state.palette.phase));
+    if (algebra(state) != Algebra::none) {
+        const bool julia = is_julia(state.formula);
+        uniform(loc[u_fixed], julia ? state.fixed.c : state.fixed.z0);
+        glUniform1i(loc[u_julia], julia ? 1 : 0);
+        glUniform1i(loc[u_power], state.power);
+    }
 
     const int lens_samples = !state.lens.depth_of_field ? 1
                              : options.lens_count > 0   ? options.lens_count

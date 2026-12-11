@@ -27,6 +27,87 @@ inline constexpr int k_state_schema = 1;
 enum class Formula {
     complex_pair, // z <- z^2 + c on (z0, c) in C^2 = R^4: (x, y, z, w) = (Re z0, Im z0, Re c, Im c)
     surface,      // a complex function u -> (z(u), w(u)) in C^2, see core/function_view.hpp
+    // z <- z^2 + c on R^4 with the product of an algebra (Algebra below): the world point is
+    // c and z0 = fixed.z0 (*_mandelbrot), or z0 with c = fixed.c (*_julia).
+    // Jan's quaternions, q = (x, y, z, w) = w + x i + y j + z k (w is the real part, his order).
+    quaternion_mandelbrot,
+    quaternion_julia,
+    // Variants of the complex pair on the same (z0, c), z <- f(z)^power + c with f(z) =
+    // |Re z| + |Im z| i (the Burning Ship) or conj(z) (the Tricorn, or Mandelbar).
+    burning_ship,
+    tricorn,
+    // Bicomplex numbers (tessarines), commutative: w + x i + y j + z k with i^2 = j^2 = -1 and
+    // k = i j = j i, so k^2 = +1. Mapped as the quaternions.
+    bicomplex_mandelbrot,
+    bicomplex_julia,
+    // The Bristorbrot (Bristorbrot / Doug Bristor, bristorbrot.org), a 3D map: (x, y, z) <-
+    // (x^2 - y^2 - z^2, y (2x - z), z (2x + y)) + c, with w carried by c alone. Mapped as the
+    // quaternions; his 3D set is the slice w = 0.
+    bristorbrot_mandelbrot,
+    bristorbrot_julia,
+};
+
+// The orbit maps z <- f(z) + c besides the complex pair's z^2 + c, each with a block of shader
+// programs (gpu/shader_source.hpp). A new one is an enum value here and in Formula, its f and
+// derivative in core/formulas.cpp and a shaders/algebra_<name>.glsl. Two kinds:
+// - R^4 algebras: z in R^4, the world point is c or z0 (Formula's *_mandelbrot, *_julia);
+// - complex pair variants: z in C, the world point is (z0, c) as for complex_pair.
+enum class Algebra {
+    none, // complex_pair with power 2, and surface
+    quaternion,
+    bicomplex,
+    power,        // complex_pair with power != 2: z^n + c
+    burning_ship, // with any power
+    tricorn,      // with any power
+    bristorbrot,
+};
+
+inline Algebra algebra(Formula formula, int power = 2) {
+    switch (formula) {
+    case Formula::complex_pair:
+        return power == 2 ? Algebra::none : Algebra::power;
+    case Formula::surface:
+        return Algebra::none;
+    case Formula::quaternion_mandelbrot:
+    case Formula::quaternion_julia:
+        return Algebra::quaternion;
+    case Formula::burning_ship:
+        return Algebra::burning_ship;
+    case Formula::tricorn:
+        return Algebra::tricorn;
+    case Formula::bicomplex_mandelbrot:
+    case Formula::bicomplex_julia:
+        return Algebra::bicomplex;
+    case Formula::bristorbrot_mandelbrot:
+    case Formula::bristorbrot_julia:
+        return Algebra::bristorbrot;
+    }
+    return Algebra::none;
+}
+
+// A complex pair variant: z in C on the world point (z0, c), and the state's `power` applies.
+inline bool is_pair(Algebra a) {
+    return a == Algebra::power || a == Algebra::burning_ship || a == Algebra::tricorn;
+}
+
+inline bool is_julia(Formula formula) {
+    return formula == Formula::quaternion_julia || formula == Formula::bicomplex_julia ||
+           formula == Formula::bristorbrot_julia;
+}
+
+// Whether `power` (ViewState) applies to the formula.
+inline bool has_power(Formula formula) {
+    return formula == Formula::complex_pair || formula == Formula::burning_ship ||
+           formula == Formula::tricorn;
+}
+
+// The fixed point of each R^4 formula, in the world point's coordinates (quaternions: Jan's
+// QUATERNION_Z0 and QUATERNION_C, w the real part).
+struct OrbitFixed {
+    Vec4 z0{0.0, 0.0, 0.0, 0.0};    // *_mandelbrot: the orbit's start
+    Vec4 c{-0.20, 0.70, 0.0, 0.30}; // *_julia: the parameter
+
+    bool operator==(const OrbitFixed&) const = default;
 };
 
 // An affine frame in R^4. The slice is spanned by the first `slice_dim` axes through `origin`.
@@ -383,6 +464,8 @@ enum class Precision {
 struct ViewState {
     Formula formula = Formula::complex_pair;
     ComplexFunction function; // formula surface
+    OrbitFixed fixed;         // the R^4 formulas (quaternion_*, bicomplex_*)
+    int power = 2; // z^power + c: complex_pair (deep zoom only for 2), burning_ship, tricorn
     int slice_dim = 2;
     Precision precision = Precision::automatic;
     // Deep zoom: skip the iterations where the deltas are linear (bilinear approximation,
@@ -406,6 +489,10 @@ struct ViewState {
 
     bool operator==(const ViewState&) const = default;
 };
+
+inline Algebra algebra(const ViewState& state) {
+    return algebra(state.formula, state.power);
+}
 
 // Apply the keys present in `json` to `state`. Unknown keys and invalid values are errors;
 // on error `state` is left unchanged.

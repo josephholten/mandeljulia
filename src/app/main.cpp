@@ -447,7 +447,7 @@ void screenshot(App& app) {
 // F: depth of field, focused on what the autofocus point (lens.focus_point, the centre unless
 // picked) of a 3D view shows (core/formulas.hpp).
 void autofocus(App& app) {
-    if (app.state.slice_dim != 3 || app.state.formula != Formula::complex_pair) return;
+    if (app.state.slice_dim != 3 || app.state.formula == Formula::surface) return;
     ViewState view = app.state;
     place_section(view); // as it will be drawn
     int width = 0, height = 0;
@@ -1466,6 +1466,13 @@ void precision_status(const App& app, OverlayInfo& info) {
             app.state.slice_dim == 2 && app.state.precision == Precision::automatic
                 ? mj::format("perturbation below scale {:g}", k_perturbation_scale)
                 : " ";
+        if (algebra(app.state) != Algebra::none) {
+            // Perturbation is the complex pair's only (core/perturbation.hpp).
+            const bool deep = app.state.frame.scale < k_perturbation_scale;
+            info.precision_detail = deep ? "no deep zoom for this formula: pixels below float"
+                                         : "no deep zoom for this formula";
+            info.precision_warning = deep;
+        }
     } else if (app.renderer->last_draw_mode() == DrawMode::perturbation && reference) {
         const double seconds = reference->seconds;
         info.precision =

@@ -1,0 +1,46 @@
+{
+  "schema": 1,
+  "formula": "burning_ship",
+  "slice": 2,
+  "frame": {
+    "origin": [
+      "0",
+      "0",
+      "-0.5",
+      "-0.3"
+    ],
+    "axes": [
+      [
+        0,
+        0,
+        1,
+        0
+      ],
+      [
+        0,
+        0,
+        0,
+        -1
+      ],
+      [
+        1,
+        0,
+        0,
+        0
+      ],
+      [
+        0,
+        -1,
+        0,
+        0
+      ]
+    ],
+    "scale": "2.4"
+  },
+  "iterations": 60,
+  "bailout": 256,
+  "palette": {
+    "frequency": 0.03,
+    "phase": 0.3
+  }
+}

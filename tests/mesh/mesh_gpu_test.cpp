@@ -127,6 +127,58 @@ TEST_CASE("voxel field matches the CPU orbit") {
     CHECK(disagree == 0);
 }
 
+TEST_CASE("voxel field of the other orbit maps matches the CPU orbit") {
+    const std::pair<Formula, int> cases[] = {
+        {Formula::quaternion_mandelbrot, 2},  {Formula::quaternion_julia, 2},
+        {Formula::bicomplex_mandelbrot, 2},   {Formula::complex_pair, 3},
+        {Formula::burning_ship, 2},           {Formula::tricorn, 2},
+        {Formula::bristorbrot_mandelbrot, 2},
+    };
+    for (const auto& [formula, power] : cases) {
+        CAPTURE(formula_name(formula));
+        CAPTURE(power);
+        ViewState state;
+        state.formula = formula;
+        state.power = power;
+        state.fixed.c = {0.36, 0.48, 0.0, -0.2};
+        FieldGrid grid;
+        const double h = 3.0 / 16;
+        grid.corner = {-1.5 + 0.5 * h, -1.5 + 0.5 * h, 0.1, -1.5 + 0.5 * h};
+        grid.step = {Vec4{h, 0, 0, 0}, Vec4{0, h, 0, 0}, Vec4{0, 0, 0, h}};
+        grid.n = {16, 16, 16};
+        grid.max_iterations = 60;
+        grid.bailout = 64.0;
+        grid.formula = formula;
+        grid.fixed = state.fixed;
+        grid.power = power;
+        const Formula4 f = formula4(state);
+        int compared = 0, bounded = 0, class_mismatch = 0, value_mismatch = 0;
+        auto ok = field().evaluate(grid, [&](int k, std::span<const float> values) {
+            for (int j = 0; j < 16; ++j)
+                for (int i = 0; i < 16; ++i) {
+                    const Vec4 p =
+                        grid.corner + i * grid.step[0] + j * grid.step[1] + k * grid.step[2];
+                    const Orbit4 orbit =
+                        orbit_with_derivatives(f, p, grid.max_iterations, 64.0 * 64.0);
+                    const float gpu = values[static_cast<std::size_t>(j) * 16 + i];
+                    ++compared;
+                    bounded += orbit.escape < 0;
+                    if ((orbit.escape < 0) != (gpu < 0.0f)) {
+                        ++class_mismatch;
+                        continue;
+                    }
+                    const double cpu = orbit.distance();
+                    if (orbit.escape >= 0 && cpu > 1e-4 && std::abs(gpu - cpu) > 1e-3 * cpu + 1e-6)
+                        ++value_mismatch;
+                }
+        });
+        REQUIRE_MESSAGE(ok, (ok ? "" : ok.error().message));
+        CHECK(bounded > compared / 50); // the box holds some of the set
+        CHECK(class_mismatch <= compared / 200);
+        CHECK(value_mismatch <= compared / 200);
+    }
+}
+
 TEST_CASE("skipped voxels come back as zero") {
     FieldGrid grid;
     grid.corner = {0.0, 0.0, 0.0, 0.0}; // all bounded: -1 where evaluated

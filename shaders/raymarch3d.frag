@@ -1,6 +1,8 @@
 // 3D view: raymarch the hyperplane origin + span(axes[0], axes[1], axes[2]) of the (z0, c)
-// set in C^2 = R^4, shaded as in Jan's MandelJulia (his deferred lighting pass folded into
-// this one). CPU reference: camera_ray, march and shadow_visibility in
+// set in C^2 = R^4 (with MJ_ORBIT4: of an R^4 formula such as Jan's quaternions, orbit4.glsl),
+// shaded as
+// in Jan's MandelJulia (his deferred lighting pass folded into this one). CPU reference:
+// camera_ray, march and shadow_visibility in
 // src/core/formulas.cpp. With MJ_OUTPUT_VALUES the output is
 // (t or -1 on a miss, diffuse, shadow visibility, march steps) for comparison with it.
 
@@ -62,11 +64,20 @@ bool flag(int f) {
 
 // The squared escape radius for parameter c: raymarch.bailout, or Jan's parameter-dependent
 // sqrt(4|c| + 1) + 1, beyond which every orbit of z^2 + c escapes.
+#ifdef MJ_ORBIT4
+#include "algebra.glsl"
+float bailout2_at(ZVEC c) {
+#else
 float bailout2_at(vec2 c) {
+#endif
     if (!flag(MJ_FLAG_ESCAPE_PARAMETER)) return u_bailout2;
     float r = sqrt(4.0 * length(c) + 1.0) + 1.0;
     return r * r;
 }
+
+#ifdef MJ_ORBIT4
+#include "orbit4.glsl"
+#else
 
 // Steps until |z| first exceeds the bailout (counting from 0), or -1 if bounded for `limit`.
 int escape_step(vec4 p, int limit) {
@@ -87,6 +98,11 @@ struct Orbit {
     vec2 z, dz0, dc;
     int scale_exp;
 };
+
+// A placeholder orbit: bounded, no derivatives.
+Orbit no_orbit() {
+    return Orbit(-1, vec2(0.0), vec2(0.0), vec2(0.0), 0);
+}
 
 Orbit orbit_with_derivatives(vec4 p, int steps) {
     Orbit o = Orbit(-1, p.xy, vec2(1.0, 0.0), vec2(0.0), 0);
@@ -133,6 +149,7 @@ vec4 orbit_gradient(Orbit o) {
     if (!(g2 > (o.scale_exp == 0 ? 1e-18 : 0.0)) || isinf(g2)) return vec4(0.0);
     return g * inversesqrt(g2);
 }
+#endif // MJ_ORBIT4
 
 // --- The march -------------------------------------------------------------------------
 
@@ -412,14 +429,24 @@ vec3 shade_light(vec4 point) {
 // if the orbit escapes, else the mean of min(|z|^2 / R^2, 1), scaled. Continuous in p.
 float smooth_orbit_value(vec4 p) {
     const int iterations = 96;
-    vec2 z = p.xy;
+#ifdef MJ_ORBIT4
+    ZVEC z = orbit_start(p), c = orbit_parameter(p);
+    float log_n = log(a_degree());
+#else
+    vec2 z = p.xy, c = p.zw;
+    float log_n = log(2.0);
+#endif
     float magnitude_sum = 0.0;
-    float bailout2 = bailout2_at(p.zw);
+    float bailout2 = bailout2_at(c);
     for (int i = 0; i < iterations; ++i) {
-        z = cmul(z, z) + p.zw;
+#ifdef MJ_ORBIT4
+        z = a_f(z) + c;
+#else
+        z = cmul(z, z) + c;
+#endif
         float r2 = max(dot(z, z), 1e-12);
         if (!(r2 <= bailout2)) {
-            float smooth_i = float(i) + 1.0 - log(max(log(sqrt(r2)), 1e-5)) / log(2.0);
+            float smooth_i = float(i) + 1.0 - log(max(log(sqrt(r2)), 1e-5)) / log_n;
             return max(smooth_i, 0.0) + 0.075 * magnitude_sum;
         }
         magnitude_sum += min(r2 / bailout2, 1.0);

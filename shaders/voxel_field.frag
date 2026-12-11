@@ -1,4 +1,5 @@
-// Voxel field for mjmesh: the (z0, c) set sampled at voxel centres of the 3D slice
+// Voxel field for mjmesh: the (z0, c) set (with MJ_ORBIT4 an R^4 formula, orbit4.glsl)
+// sampled at voxel centres of the 3D slice
 // origin + span(axes[0], axes[1], axes[2]). Several z-slabs are drawn per call, side by side
 // as tiles. Output (red): -1 where the orbit stays bounded, else the distance estimate
 // 0.5 |z| ln|z| / |grad z| (>= 0); with MJ_OUTPUT_SOLID only whether that is at most
@@ -22,6 +23,25 @@ uniform sampler2D u_mask;    // R8, one texel per output pixel
 
 layout(location = 0) out vec4 frag_value;
 
+#ifdef MJ_ORBIT4
+#include "algebra.glsl"
+float bailout2_at(ZVEC c) {
+    return u_bailout2;
+}
+#include "orbit4.glsl"
+
+// The orbit's distance estimate (orbit4.glsl), or -1 if bounded.
+float field(vec4 p) {
+    Orbit o = orbit_with_derivatives(p, u_max_iterations);
+    if (o.escape < 0) return -1.0;
+    float r = length(o.z);
+    float log_gradient2 = orbit_log_gradient2(o);
+    if (log_gradient2 == -1e30) return 1e30; // flat orbit: far from the set
+    float log_estimate =
+        log(0.5 * r * log(r)) - 0.5 * log_gradient2 - 44.361419555836 * float(o.scale_exp);
+    return exp(clamp(log_estimate, -80.0, 80.0));
+}
+#else
 // The orbit with dz/dz0 and dz/dc, the derivatives kept scaled by 2^(-64 scale_exp) so they
 // do not overflow fp32 (see raymarch3d.frag).
 struct Orbit {
@@ -64,6 +84,7 @@ float field(vec4 p) {
         log(0.5 * r * log(r)) - 0.5 * log_gradient2 - 44.361419555836 * float(o.scale_exp);
     return exp(clamp(log_estimate, -80.0, 80.0));
 }
+#endif // MJ_ORBIT4
 
 void main() {
     ivec2 pixel = ivec2(gl_FragCoord.xy);

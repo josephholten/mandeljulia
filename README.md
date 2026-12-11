@@ -30,6 +30,20 @@ projected along the view's fourth axis and drawn as a lit mesh, in 2D as a phase
 `states/function_*.json` are examples, and the tour's
 [Complex functions](docs/TOUR.md#complex-functions) section explains them.
 
+Jan's quaternion fractals are formulas too (`"formula": "quaternion_mandelbrot"` or
+`"quaternion_julia"`, with the fixed quaternion in `fixed.z0` or `fixed.c`): q ↦ q² + c with
+the world point as c or as the start. The tour's
+[Jan's quaternions](docs/TOUR.md#jans-quaternions) shows them. Other formulas on the same
+two patterns, each with its example in `states/`: higher powers z^n + c (`"power": 3`, on
+the complex pair's (z₀, c)), the Burning Ship and the Tricorn (`"formula": "burning_ship"`,
+`"tricorn"`, also with any power), and the bicomplex numbers (`"bicomplex_mandelbrot"`,
+`"bicomplex_julia"`, mapped as the quaternions), and the Bristorbrot
+(`"bristorbrot_mandelbrot"`, `"bristorbrot_julia"`; the fractal is Doug Bristor's,
+[bristorbrot.org](https://bristorbrot.org), credited as "Bristorbrot / Doug Bristor,
+bristorbrot.org"). See
+[Other formulas](docs/TOUR.md#other-formulas). Deep zoom is for the complex pair with power 2
+only.
+
 **Windows and macOS users: start with [docs/SETUP.md](docs/SETUP.md)**. It covers
 downloading the program, installing a compiler, and building.
 

@@ -93,7 +93,7 @@ TEST_CASE("shader escape values agree with the CPU oracle") {
     for (const auto& scene : scenes()) {
         CAPTURE(scene.filename());
         ViewState state = load(scene);
-        if (state.slice_dim != 2 || state.formula != Formula::complex_pair) continue;
+        if (state.slice_dim != 2 || state.formula == Formula::surface) continue;
         // Zoomed views test fp32 precision, not the formula: the GPU's sample points are off
         // by ~1e-7 absolute, which chaotic orbits near the boundary amplify into different
         // escapes (the deep-zoom problem). The golden images cover those views.
@@ -111,8 +111,11 @@ TEST_CASE("shader escape values agree with the CPU oracle") {
         for (int y = 0; y < h; ++y)
             for (int x = 0; x < w; ++x) {
                 const float* gpu = &(*values)[4 * (static_cast<size_t>(y) * w + x)];
-                const Escape cpu = escape_complex_pair(pixel_point(state.frame, w, h, x, y),
-                                                       state.max_iterations, state.bailout);
+                const Vec4 p = pixel_point(state.frame, w, h, x, y);
+                const Escape cpu =
+                    algebra(state) == Algebra::none
+                        ? escape_complex_pair(p, state.max_iterations, state.bailout)
+                        : escape_4d(formula4(state), p, state.max_iterations, state.bailout);
                 const bool gpu_escaped = gpu[0] >= 0.0f;
                 if (gpu_escaped != cpu.escaped)
                     ++status_mismatch;
@@ -226,7 +229,7 @@ TEST_CASE("raymarch values agree with the CPU oracle") {
     for (const auto& scene : scenes()) {
         CAPTURE(scene.filename());
         const ViewState state = load(scene);
-        if (state.slice_dim != 3 || state.formula != Formula::complex_pair) continue;
+        if (state.slice_dim != 3 || state.formula == Formula::surface) continue;
         if (!modelled_by_cpu(state)) {
             MESSAGE(scene.filename().string() << ": not modelled by the CPU oracle, skipped");
             continue;

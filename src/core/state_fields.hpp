@@ -32,7 +32,10 @@ struct Bounds {
     double max = std::numeric_limits<double>::infinity();
 };
 
-inline constexpr std::string_view k_formula_names[] = {"complex_pair", "surface"};
+inline constexpr std::string_view k_formula_names[] = {
+    "complex_pair",           "surface",          "quaternion_mandelbrot", "quaternion_julia",
+    "burning_ship",           "tricorn",          "bicomplex_mandelbrot",  "bicomplex_julia",
+    "bristorbrot_mandelbrot", "bristorbrot_julia"};
 inline constexpr std::string_view k_precision_names[] = {"auto", "float", "perturbation"};
 inline constexpr std::string_view k_march_step_names[] = {"escape_count", "distance"};
 inline constexpr std::string_view k_hit_refine_names[] = {"none", "bisect"};
@@ -83,6 +86,11 @@ template <class V, same_or_const<ComplexFunction> Self> void describe(V& v, Self
     v.enumeration("band", f.band, k_slice_band_names);
     v.number("band_center", f.band_center, {-1e30, 1e30});
     v.number("band_width", f.band_width, {1e-9, 1e30});
+}
+
+template <class V, same_or_const<OrbitFixed> Self> void describe(V& v, Self& f) {
+    v.coordinates("z0", f.z0);
+    v.coordinates("c", f.c);
 }
 
 template <class V, same_or_const<Frame> Self> void describe(V& v, Self& frame) {
@@ -249,6 +257,8 @@ template <class V, same_or_const<Atmosphere> Self> void describe(V& v, Self& a) 
 template <class V, same_or_const<ViewState> Self> void describe(V& v, Self& state) {
     v.enumeration("formula", state.formula, k_formula_names);
     v.object("function", state.function);
+    v.object("fixed", state.fixed);
+    v.integer("power", state.power, 2, 16);
     v.integer("slice", state.slice_dim, 2, 3);
     v.enumeration("precision", state.precision, k_precision_names);
     v.boolean("bla", state.bla);

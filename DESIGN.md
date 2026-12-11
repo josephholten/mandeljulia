@@ -269,7 +269,28 @@ Deviations, deliberate:
   8: his slider goes to 32, but his shader traces at most 8 per side while still dividing
   the weights by the larger count.
 
-Not yet: quaternion formulas.
+- **Quaternion formulas** (his FRACTAL_TYPE): `formula: quaternion_mandelbrot` (the world
+  point is c, q₀ = `fixed.z0`) and `quaternion_julia` (the point is q₀, c = `fixed.c`), q =
+  (x, y, z, w) with w the real part as his. His iteration, escape test, distance estimate
+  (Frobenius norm of the 4×4 Jacobian, `de_norm` above), normals and smooth colouring, so his
+  reference scenes match side by side. They are one case of the R⁴ formulas z ← z² + c with
+  an algebra's product: `shaders/orbit4.glsl` holds the orbit, Jacobian, distance estimate and
+  gradient once, an algebra file (`algebra_quaternion.glsl`) only z², its derivative and a
+  complex stand-in for the trap and period colourings; the CPU twin is `Formula4`. Each
+  algebra gets its own block of programs (`k_program_algebras`), so the complex pair's
+  shaders stay as they were. No perturbation: in 2D they draw in fp32 at every depth.
+- **More orbit maps in the same slot** (not Jan's): bicomplex numbers as another R⁴ algebra,
+  and the complex pair variants on (z₀, c), z ∈ C: zⁿ + c (`power`, complex_pair with power
+  ≠ 2), the Burning Ship and the Tricorn (any power). `orbit4.glsl` is written over the
+  types ZVEC and ZMAT (vec4 and mat4, or vec2 and the 2×4 Jacobian mat4x2 with MJ_PAIR), so
+  an algebra file supplies f, its derivative and the degree n for the smooth count. The pair
+  variants' distance estimate divides by the largest singular value of the 2×4 Jacobian,
+  which for holomorphic f is the complex pair's √(|dz/dz₀|² + |dz/dc|²); the norms are taken
+  of the Jacobian divided by its largest entry, as their squares overflow fp32. (Mesa puts a
+  1 into column 3 of `mat4x2(1.0)`; the initial Jacobian is spelled out.) Programs are built
+  lazily, so each block costs only shader-validation time (the `shaders` test: ~2 min).
+  The Bristorbrot (Bristorbrot / Doug Bristor, bristorbrot.org) is an R⁴ "algebra" too: its
+  3D polynomial map on (x, y, z) with w ↦ 0, as widely quoted; not checked against his site.
 
 Deliberate deviations from Jan that are not flags, because they fix precision rather than change the method:
 
@@ -998,7 +1019,8 @@ Open points:
   resolution stops at 1024³ there (470 MB of the 2 GB heap for jan_default); natively,
   running out of memory is reported.
 - Mesh settings are not state fields; `mesh.*` fields would let a state file carry them.
-- The orbit code is a copy of the one in `raymarch3d.frag`; share it as `shaders/orbit.glsl`.
+- The complex pair's orbit code is a copy of the one in `raymarch3d.frag`; share it as
+  `shaders/orbit.glsl` (the R⁴ formulas share `orbit4.glsl` already).
 - fp32 field, so zoom depth is limited as in the renderer; 32-bit indices; no decimation
   (MeshLab or Blender).
 
@@ -1012,6 +1034,6 @@ Open points:
 4. Benchmarks, then flip flags one at a time.
    Animation paths and video (`core/path`, `mjrender --path`, `--video` via linked libav*): done.
 5. Emscripten build.
-6. Quaternion formulas, then Jan's extras as needed.
+6. Quaternion formulas: done. Then Jan's extras as needed.
 7. Tan Lei; perturbation (2D deep zoom and BLA: done; 3D not yet).
 8. `mjmesh`: 3D slice to STL/PLY for 3D printing: done (hybrid GPU field + CPU cleanup).
