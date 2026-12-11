@@ -5,6 +5,7 @@
 #include "app/field_editor.hpp"
 #include "app/function_overlay.hpp"
 #include "app/settings_overlay.hpp"
+#include "app/views_overlay.hpp"
 #include "app/widgets.hpp"
 #include "core/compat.hpp"
 #include "core/embedded.hpp"
@@ -327,7 +328,8 @@ void section_keys(const Bindings& bindings) {
     ImGui::TextWrapped("Esc leaves mouse look. Click or tap (2D): pick the point for 'Julia at "
                        "tap'. Click after 'pick point' (3D, by the focus slider): the autofocus "
                        "point. Touch: drag as the left button; two fingers pinch to zoom and pan. "
-                       "Drop a .json to open it, a PNG for its view.");
+                       "Drop a .json to open it (one without a frame is a look, applied onto "
+                       "this view), a PNG for its view.");
     ImGui::PopStyleColor();
 }
 
@@ -614,6 +616,7 @@ void section_buttons([[maybe_unused]] const Bindings& bindings, OverlayRequests&
                 requests.example = example.name;
         ImGui::EndCombo();
     }
+    draw_look_menu(requests.views); // and a look onto the view shown (app/views_overlay.hpp)
 }
 
 // The window point of a world point on a 2D view, if it lies in the slice.
@@ -715,6 +718,7 @@ bool draw_overlay(ViewState& state, UserSettings& settings, const OverlayInfo& i
             if (ImGui::BeginTabItem("quick")) {
                 if (ImGui::BeginChild("quick")) {
                     edited |= section_view(state, info, settings.bindings, requests);
+                    section_saved_views(info.views, requests.views);
                     edited |= section_edit(state, settings.bindings, info, requests);
                     if (state.slice_dim == 3 && state.formula == Formula::complex_pair) {
                         edited |= section_cut(state);

@@ -12,6 +12,9 @@
 // opened with Ctrl+O or dropped onto the window, and so can a PNG saved by F12 or mjrender,
 // which restores its view (as the first argument too). So does a built-in example state,
 // chosen from the overlay's menu or named as the argument ("deep_spiral", "tour/seahorse").
+// A state file without a frame, opened or dropped, is a look (core/looks.hpp): it applies
+// onto the view shown. Built-in looks and saved views come from the overlay
+// (app/views_overlay.hpp).
 // A path file (core/path.hpp) plays; its state file is the one next to it without ".path".
 // Errors and warnings go to stderr as well as to the overlay.
 //
@@ -41,7 +44,9 @@
 #include "core/embedded.hpp"
 #include "core/formulas.hpp"
 #include "core/image.hpp"
+#include "core/looks.hpp"
 #include "core/path.hpp"
+#include "core/view_store.hpp"
 #include "gpu/accumulator.hpp"
 #include "gpu/gl.hpp"
 #include "gpu/offscreen.hpp"
@@ -205,6 +210,14 @@ struct App {
     };
     std::optional<Playback> playback;
     std::string path_error; // the open path file does not load; the last good one plays
+
+    // Saved views (core/view_store.hpp): natively views/ next to settings.json, on the web
+    // localStorage; none without a place for them. The overlay's list is read again after
+    // each change. The dialogs for a look from a file and for saving the view to a file
+    // answer as these events, like open_event.
+    std::unique_ptr<ViewStore> views;
+    ViewsInfo views_info;
+    Uint32 look_event = 0, save_view_event = 0;
 };
 
 #ifdef MJ_HOT_RELOAD
@@ -484,12 +497,30 @@ void show_view(App& app, const Result<ViewState>& view, std::string_view from) {
     app.message = mj::format("view from {}", from);
 }
 
+// `part` of a state onto the view shown (core/looks.hpp): an unsaved edit, as the overlay's.
+void apply_look(App& app, std::string_view json, StatePart part, std::string_view from) {
+    if (auto applied = apply_state_part(app.state, json, part); !applied)
+        return report_error(app, mj::format("{}: {}", from, applied.error().message));
+    app.message = mj::format("{} from {}", part == StatePart::view ? "view" : "look", from);
+}
+
+// The look of a state file or PNG; a file without a frame is a look and applies whole.
+void apply_look_file(App& app, const std::filesystem::path& file) {
+    const auto text = read_state_text(file);
+    if (!text) return report_error(app, text.error().message);
+    apply_look(app, *text, is_look(*text) ? StatePart::all : StatePart::look,
+               file.filename().string());
+}
+
 // A state file becomes the watched file, a path file plays, a PNG from F12 or mjrender shows
-// its view.
+// its view. A state file without a frame is a look: it applies onto the view shown, and the
+// state file stays.
 void open_dropped(App& app, const std::filesystem::path& path) {
     if (is_path_file(path)) return open_path(app, path);
     if (path.extension() == ".png")
         return show_view(app, load_view(path), path.filename().string());
+    if (const auto text = read_state_text(path); text && is_look(*text))
+        return apply_look(app, *text, StatePart::all, path.filename().string());
     close_path(app);
     app.state_path = path;
     app.state_error.clear();
@@ -533,6 +564,129 @@ void open_file([[maybe_unused]] App& app) { // unused on the web
     SDL_ShowOpenFileDialog(chosen, reinterpret_cast<void*>(std::uintptr_t{app.open_event}),
                            app.window, filters, 2, folder.c_str(), false);
 #endif
+}
+
+// --- looks and saved views (core/looks.hpp, core/view_store.hpp, app/views_overlay.hpp) ------
+
+// Once per process; reloaded code keeps them (save_app).
+void register_view_events(App& app) {
+    if (!app.look_event) app.look_event = SDL_RegisterEvents(1);
+    if (!app.save_view_event) app.save_view_event = SDL_RegisterEvents(1);
+}
+
+#ifndef __EMSCRIPTEN__
+// The dialogs answer through the host's callback with hot reload, as in open_file.
+SDL_DialogFileCallback dialog_callback() {
+#ifdef MJ_HOT_RELOAD
+    return hot_host->file_chosen;
+#else
+    return file_chosen;
+#endif
+}
+#endif
+
+// A state file or PNG to take the look of: the open dialog, or the browser's file chooser.
+void choose_look_file([[maybe_unused]] App& app) {
+#ifdef __EMSCRIPTEN__
+    web::choose_look_file(); // comes back through web::look_file()
+#else
+    static constexpr SDL_DialogFileFilter filters[] = {
+        {"states and PNGs", "json;png"},
+        {"all files", "*"},
+    };
+    const std::string folder =
+        (std::filesystem::absolute(app.state_path).parent_path() / "").string();
+    SDL_ShowOpenFileDialog(dialog_callback(),
+                           reinterpret_cast<void*>(std::uintptr_t{app.look_event}), app.window,
+                           filters, 2, folder.c_str(), false);
+#endif
+}
+
+// "save to file": the save dialog, offering a dated name next to the state file. The web has
+// Ctrl+S's download instead.
+void choose_view_file([[maybe_unused]] App& app) {
+#ifndef __EMSCRIPTEN__
+    static constexpr SDL_DialogFileFilter filters[] = {{"states", "json"}};
+    const std::string suggested = std::filesystem::absolute(dated_file(app, ".json")).string();
+    SDL_ShowSaveFileDialog(dialog_callback(),
+                           reinterpret_cast<void*>(std::uintptr_t{app.save_view_event}), app.window,
+                           filters, 1, suggested.c_str());
+#endif
+}
+
+// The view to a state file of its own; the watched state file stays the one it is.
+void save_view_file(App& app, std::filesystem::path file) {
+    if (file.extension().empty()) file += ".json";
+    if (auto saved = save_state_file(file, app.state); !saved)
+        return report_error(app, saved.error().message);
+    app.message = mj::format("view saved to {}", file.string());
+}
+
+void refresh_views(App& app) {
+    app.views_info.names = app.views ? app.views->names() : std::vector<std::string>{};
+    app.views_info.location = app.views ? app.views->location() : std::string();
+}
+
+void open_views(App& app) {
+#ifdef __EMSCRIPTEN__
+    auto store =
+        std::make_unique<TextViewStore>(web::load_views(), web::store_views, "browser storage");
+    if (!store->error.empty()) report_error(app, store->error);
+    app.views = std::move(store);
+#else
+    if (!app.settings.file.empty())
+        app.views = std::make_unique<DirectoryViewStore>(views_directory(app.settings.file));
+#endif
+    refresh_views(app);
+}
+
+void run_views_request(App& app, const ViewsRequest& request) {
+    using Kind = ViewsRequest::Kind;
+    const std::string& name = request.name;
+    switch (request.kind) {
+    case Kind::none:
+        return;
+    case Kind::look:
+        if (const auto json = look_json(name))
+            apply_look(app, *json, StatePart::all, look_title(name));
+        return;
+    case Kind::look_file:
+        return choose_look_file(app);
+    case Kind::save_file:
+        return choose_view_file(app);
+    default:
+        break;
+    }
+    if (!app.views) return;
+    Result<void> done;
+    std::string message;
+    if (request.kind == Kind::save) {
+        done = app.views->write(name, app.state);
+        message = mj::format("saved view \"{}\"", name);
+    } else if (request.kind == Kind::rename) {
+        done = app.views->rename(name, request.new_name);
+        message = mj::format("renamed \"{}\" to \"{}\"", name, request.new_name);
+    } else if (request.kind == Kind::remove) {
+        done = app.views->remove(name);
+        message = mj::format("deleted view \"{}\"", name);
+    } else if (auto json = app.views->read(name); !json) {
+        done = mj::unexpected(json.error());
+    } else {
+        const StatePart part = request.kind == Kind::go_to        ? StatePart::view
+                               : request.kind == Kind::apply_look ? StatePart::look
+                                                                  : StatePart::all;
+        if (auto applied = apply_state_part(app.state, *json, part); !applied)
+            done = mj::unexpected(Error{mj::format("{}: {}", name, applied.error().message)});
+        message = part == StatePart::view   ? mj::format("went to \"{}\"", name)
+                  : part == StatePart::look ? mj::format("look of \"{}\"", name)
+                                            : mj::format("view and look of \"{}\"", name);
+    }
+    app.views_info.error = done ? std::string() : done.error().message;
+    if (done)
+        app.message = std::move(message);
+    else
+        report_error(app, done.error().message);
+    refresh_views(app);
 }
 
 constexpr std::string_view k_look_message = "mouse look: Esc leaves";
@@ -679,6 +833,7 @@ SDL_AppResult open_window(App& app, GlslTarget& target) {
 #endif
     if (!SDL_Init(SDL_INIT_VIDEO)) return fail(nullptr, mj::format("SDL_Init: {}", SDL_GetError()));
     app.open_event = SDL_RegisterEvents(1);
+    register_view_events(app);
     SDL_WindowFlags window_flags =
         SDL_WINDOW_OPENGL | SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY;
 #ifdef __EMSCRIPTEN__
@@ -746,6 +901,7 @@ SDL_AppResult SDL_AppInit(void** appstate, int argc, char** argv) {
     }
     // Settings come below the command line: "start" only without a file named there.
     load_user_settings(app->settings, process_settings_environment(settings_file));
+    open_views(*app); // next to the settings
     const Settings& settings = app->settings.settings;
     app->controls.move_speed = app->start_speed = settings.move_speed;
     app->overlay_visible = settings.overlay;
@@ -1122,6 +1278,18 @@ SDL_AppResult SDL_AppEvent(void* appstate, SDL_Event* event) {
             SDL_free(event->user.data1);
             SDL_free(event->user.data2);
         }
+        if (event->type == app.look_event || event->type == app.save_view_event) {
+            if (auto* file = static_cast<char*>(event->user.data1)) {
+                if (event->type == app.look_event)
+                    apply_look_file(app, file);
+                else
+                    save_view_file(app, file);
+            }
+            if (auto* error = static_cast<char*>(event->user.data2))
+                report_error(app, mj::format("file dialog: {}", error));
+            SDL_free(event->user.data1);
+            SDL_free(event->user.data2);
+        }
         break;
     }
     return SDL_APP_CONTINUE;
@@ -1260,6 +1428,8 @@ SDL_AppResult SDL_AppIterate(void* appstate) {
 #ifdef __EMSCRIPTEN__
     if (const std::filesystem::path file = web::opened_file(); !file.empty())
         open_dropped(app, file);
+    if (const std::filesystem::path file = web::look_file(); !file.empty())
+        apply_look_file(app, file);
 #endif
 
     if (app.playback) advance_playback(app, std::min(dt, 0.1));
@@ -1371,11 +1541,13 @@ SDL_AppResult SDL_AppIterate(void* appstate) {
         info.mesh_failed = app.mesh_export.failed();
         info.mesh_progress = app.mesh_export.progress();
         info.mesh_stage = app.mesh_export.stage();
+        info.views = app.views_info;
         draw_overlay(app.state, app.settings, info, requests);
     }
     draw_view_buttons(app.overlay_visible, app.pad);
     if (requests.action == OverlayAction::open) open_file(app);
     if (!requests.example.empty()) show_view(app, load_example(requests.example), requests.example);
+    run_views_request(app, requests.views);
     if (requests.action == OverlayAction::save) save_state(app);
     if (requests.action == OverlayAction::screenshot) screenshot(app);
     if (requests.action == OverlayAction::focus) autofocus(app);
@@ -1445,7 +1617,7 @@ std::string utf8(const std::filesystem::path& path) {
 
 // What survives a reload, as JSON: the view, the state file and how it relates to the view,
 // the message, the overlay, mouse look, the speed, the open path and where it is, the file
-// dialog's event type, and ImGui's window sizes. The settings come from their file again.
+// dialogs' event types, and ImGui's window sizes. The settings come from their file again.
 std::string save_app(const App& app) {
     yyjson_mut_doc* doc = yyjson_mut_doc_new(nullptr);
     yyjson_mut_val* root = yyjson_mut_obj(doc);
@@ -1464,6 +1636,8 @@ std::string save_app(const App& app) {
     yyjson_mut_obj_add_bool(doc, root, "mouse_look", app.mouse_look);
     yyjson_mut_obj_add_real(doc, root, "move_speed", app.controls.move_speed);
     yyjson_mut_obj_add_uint(doc, root, "open_event", app.open_event);
+    yyjson_mut_obj_add_uint(doc, root, "look_event", app.look_event);
+    yyjson_mut_obj_add_uint(doc, root, "save_view_event", app.save_view_event);
     if (app.playback) {
         text("path_file", utf8(app.playback->file));
         yyjson_mut_obj_add_real(doc, root, "path_time", app.playback->time);
@@ -1511,6 +1685,10 @@ void restore_app(App& app, std::string_view saved) {
     app.overlay_visible = yyjson_get_bool(value("overlay"));
     app.controls.move_speed = yyjson_get_real(value("move_speed"));
     app.open_event = static_cast<Uint32>(yyjson_get_uint(value("open_event")));
+    // Older code saved none of these: registered now.
+    app.look_event = static_cast<Uint32>(yyjson_get_uint(value("look_event")));
+    app.save_view_event = static_cast<Uint32>(yyjson_get_uint(value("save_view_event")));
+    register_view_events(app);
     if (const std::string file = text("path_file"); !file.empty()) {
         open_path(app, utf8_path(file));
         if (app.playback) {

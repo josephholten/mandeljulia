@@ -106,6 +106,9 @@ there, and it works, but the Mac version gets less testing than the others.
   on macOS, or in a `settings.json` next to `mj.exe` if one is there (a portable copy).
 - **F12** saves a picture next to the state file. Opening that picture later (Ctrl+O, dropping
   it onto mj, or `mj picture.png`) brings the same view back.
+- The panel's **look** menu gives the view a material (Jan's presets: chrome, gold, glass and
+  others) without moving it. **saved views** in the *quick* tab keeps views under a name, in a
+  `views` folder next to `settings.json`, and goes back to them.
 - **Ctrl+S** saves the current view to the state file (`state.json` if none was opened).
   State files are plain text and can be edited in any editor; mj picks up changes as soon
   as the file is saved.

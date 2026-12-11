@@ -56,8 +56,9 @@ EM_JS(char*, js_gpu_name, (), {
                                        : GLctx.getParameter(GLctx.RENDERER)));
 });
 // The chooser needs the page's user activation, which a key or click a few frames earlier
-// still provides. The file is read asynchronously and waits in Module.mjOpened.
-EM_JS(void, js_choose_file, (), {
+// still provides. The file is read asynchronously and waits in Module[slot] (mjOpened, mjLook).
+EM_JS(void, js_choose_file, (const char* slot_name), {
+    const slot = UTF8ToString(slot_name);
     const input = document.createElement('input');
     input.type = 'file';
     input.accept = '.json,.png';
@@ -67,27 +68,28 @@ EM_JS(void, js_choose_file, (), {
         FS.mkdirTree('/opened');
         const path = '/opened/' + file.name;
         FS.writeFile(path, new Uint8Array(await file.arrayBuffer()));
-        Module.mjOpened = path;
+        Module[slot] = path;
     };
     input.click();
 });
 
-EM_JS(char*, js_opened_file, (), {
-    const path = Module.mjOpened;
-    Module.mjOpened = null;
+EM_JS(char*, js_opened_file, (const char* slot_name), {
+    const slot = UTF8ToString(slot_name);
+    const path = Module[slot];
+    Module[slot] = null;
     return path ? stringToNewUTF8(path) : 0;
 });
 
 // localStorage throws where storage is disabled (some private modes, sandboxed frames).
-EM_JS(char*, js_load_settings, (), {
+EM_JS(char*, js_load_item, (const char* key), {
     try {
-        const text = localStorage.getItem('mj.settings');
+        const text = localStorage.getItem(UTF8ToString(key));
         return text === null ? 0 : stringToNewUTF8(text);
     } catch (e) { return 0; }
 });
 
-EM_JS(int, js_store_settings, (const char* json), {
-    try { localStorage.setItem('mj.settings', UTF8ToString(json)); return 1; }
+EM_JS(int, js_store_item, (const char* key, const char* json), {
+    try { localStorage.setItem(UTF8ToString(key), UTF8ToString(json)); return 1; }
     catch (e) { return 0; }
 });
 
@@ -124,19 +126,35 @@ void download(const std::filesystem::path& file, const char* mime_type) {
 }
 
 void choose_file() {
-    js_choose_file();
+    js_choose_file("mjOpened");
 }
 
 std::filesystem::path opened_file() {
-    return take(js_opened_file());
+    return take(js_opened_file("mjOpened"));
+}
+
+void choose_look_file() {
+    js_choose_file("mjLook");
+}
+
+std::filesystem::path look_file() {
+    return take(js_opened_file("mjLook"));
 }
 
 std::string load_settings() {
-    return take(js_load_settings());
+    return take(js_load_item("mj.settings"));
 }
 
 bool store_settings(const std::string& json) {
-    return js_store_settings(json.c_str()) != 0;
+    return js_store_item("mj.settings", json.c_str()) != 0;
+}
+
+std::string load_views() {
+    return take(js_load_item("mj.views"));
+}
+
+bool store_views(const std::string& json) {
+    return js_store_item("mj.views", json.c_str()) != 0;
 }
 
 bool pointer_locked() {

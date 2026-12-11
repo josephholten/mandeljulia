@@ -199,6 +199,7 @@ if(MJ_BUILD_APP)
         src/app/reference_job.cpp
         src/app/settings_overlay.cpp
         src/app/user_settings.cpp
+        src/app/views_overlay.cpp
         src/app/widgets.cpp
     )
     if(MJ_HOT_RELOAD)

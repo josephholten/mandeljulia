@@ -120,7 +120,9 @@ mouse binding can be changed in the overlay's *settings* tab or in `settings.jso
 
 Opening or dropping a `.json` makes it the state file; a PNG from F12 or `mjrender` restores
 the view it shows, and so does `mj view.png`, while the state file stays where it was (so
-Ctrl+S writes that view into it). The example states of `states/` and the tour are built
+Ctrl+S writes that view into it). A `.json` without a `frame` is a look (see
+[Looks and saved views](#looks-and-saved-views)): opening or dropping it applies it onto the
+view shown, and the state file stays. The example states of `states/` and the tour are built
 into every binary: the overlay's *examples* menu shows one, and `mj`, `mjrender` and
 `mjmesh` take a name where no file of that name exists (`mj deep_spiral`,
 `mjrender tour/seahorse`; `mjstate --list` lists them). Errors and warnings appear in the
@@ -131,11 +133,12 @@ overlay and on stderr.
 One panel: along the right edge of a landscape window (drag its left edge to widen it), a
 drop-down from the top on a portrait one such as a phone (drag its bottom edge). Above its
 tabs are the state file, errors, the open, save and screenshot buttons (on the web: open,
-copy a link and download the state, download a PNG), and the examples menu.
+copy a link and download the state, download a PNG), the examples menu and the look menu.
 
 - *quick*: 2D/3D; in 2D, the Julia set of the c at the view's centre or at the last click or
   tap, and back to the Mandelbrot set; the offsets out of the slice (what W/S and E/Q
-  change); buttons for the rotations 1–6, the views F1–F4 and R; the common look settings;
+  change); buttons for the rotations 1–6, the views F1–F4 and R; *saved views* (below); the
+  common look settings;
   the cut (divider and section mode, below); *export mesh* (3D, below); status.
   The status shows the frame time, the resolution the view is drawn at and the samples
   averaged so far. A moving view is drawn with fewer pixels to keep near 30 frames a second;
@@ -159,6 +162,28 @@ starts inside the set. The overlay's *section* checkbox (`divider.follow_camera`
 Jan's divider to the camera at `divider.depth` times the distance to the point looked at
 (1: through it), so the screen shows a cross-section; `divider.face = flat` lights the cut
 face as a plane, and *period colours* colours it by the period of the attracting cycle.
+
+### Looks and saved views
+
+A **look** is a state file without a `frame`: it changes the fields it names and keeps the
+rest, the view above all. `looks/` holds Jan's six material presets (Chrome, Gold, Brushed
+metal, Colored titanium, Frosted glass, Clear dielectric), built in like the examples: the
+overlay's *look* menu applies one onto the view shown, and *look from file* takes the look of
+any state file or PNG, i.e. all but its `slice` and `frame`. A look is an unsaved edit like any
+other, so Ctrl+S writes it into the state file. `mjstate --looks` lists the built-in looks,
+`mjstate gold` prints one. As in Jan's program, a preset's colour (`surface.mono_color`)
+shows in the *monochrome* colour mode and tints glass; with the palette, metals reflect in
+the palette's colours.
+
+**Saved views** (Jan's viewpoint bookmarks) are in the quick tab: *save view as* keeps the view
+and its look under a name. For a saved view, *go to* (or a double click) takes only its slice
+and frame and keeps the look, *apply look* takes everything else and keeps the view (Jan's
+"apply settings only"), *load all* both (Jan's "teleport"); *rename* and *delete*. Each one is
+an ordinary state file, `views/NAME.json` next to `settings.json` (see [Settings](#settings);
+`~/.config/mj/views/` on Linux), which `mj`, `mjrender` and `mjmesh` open like any other. On
+the web they are kept in the browser's local storage (`mj.views`). *save to file* writes the
+view to a state file chosen in a dialog, and the state file stays the one it is (on the web,
+Ctrl+S downloads it).
 
 ### Settings
 
@@ -294,11 +319,12 @@ works over SSH and in CI:
 ```
 
 `mjstate` prints the state a PNG carries as JSON, or writes it to a file that the tools
-open like any state file; it does the same for a built-in example:
+open like any state file; it does the same for a built-in example or look:
 
 ```sh
 ./build/dev/mjstate some-screenshot.png -o view.json
 ./build/dev/mjstate --list
+./build/dev/mjstate --looks
 ```
 
 ### Animations and video
