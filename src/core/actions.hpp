@@ -72,6 +72,7 @@ enum class ActionKind : std::uint8_t { held, pressed, physical };
     X(screenshot, pressed, "screenshot next to the state file", "F12")                             \
     X(export_image, pressed, "export a large image: the panel's section, again starts it",         \
       "Shift+F12")                                                                                 \
+    X(export_video, pressed, "export the path as a video: the panel's section, again starts it")   \
     X(open, pressed, "open a state, path or PNG", "Ctrl+O")                                        \
     X(save, pressed, "save the state file", "Ctrl+S")                                              \
     X(reload, pressed, "reload the state file", "Ctrl+R")                                          \

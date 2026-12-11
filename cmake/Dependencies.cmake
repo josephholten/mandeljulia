@@ -154,16 +154,16 @@ if(MJ_BUILD_APP)
     mj_report(imgui)
 endif()
 
-# FFmpeg's libraries for mjrender --video. Optional: without them mjrender writes PNG frames
-# only. Only LGPL features are requested from vcpkg (no x264/x265),
-# so linking them statically keeps mj free to choose its own licence.
+# FFmpeg's libraries for mjrender --video and the viewer's video export. Optional: without them
+# both write PNG frames only. Not on the web. Only LGPL features are requested from vcpkg (no
+# x264/x265), so linking them statically keeps mj free to choose its own licence.
 # MJ_FFMPEG_PREFIX links a static FFmpeg from that prefix alone, together with the libraries its
 # pkg-config files list as private (the Linux release, packaging/linux/build-deps.sh). Only this
 # lookup is pointed there, so that SDL's own pkg-config searches still see the system's.
 set(MJ_FFMPEG AUTO CACHE STRING "Link FFmpeg's libraries for video output: AUTO (if found), ON, OFF")
 set_property(CACHE MJ_FFMPEG PROPERTY STRINGS AUTO ON OFF)
 set(MJ_FFMPEG_PREFIX "" CACHE PATH "Link FFmpeg statically from this prefix only (packaging/linux/build-deps.sh)")
-if(MJ_BUILD_TOOLS AND NOT MJ_FFMPEG STREQUAL OFF)
+if((MJ_BUILD_TOOLS OR MJ_BUILD_APP) AND NOT EMSCRIPTEN AND NOT MJ_FFMPEG STREQUAL OFF)
     find_package(PkgConfig QUIET)
     if(PKG_CONFIG_FOUND)
         if(MJ_FFMPEG_PREFIX)

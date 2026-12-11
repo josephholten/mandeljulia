@@ -41,6 +41,9 @@
 #include "app/overlay.hpp"
 #include "app/reference_job.hpp"
 #include "app/user_settings.hpp"
+#ifdef MJ_VIDEO_EXPORT
+#include "app/video_export.hpp"
+#endif
 #include "core/compat.hpp"
 #include "core/embedded.hpp"
 #include "core/formulas.hpp"
@@ -132,6 +135,16 @@ struct App {
     ReferenceJob reference_job;
     MeshExport mesh_export;
     ImageExport image_export;
+#ifdef MJ_VIDEO_EXPORT
+    VideoExport video_export;
+    // The path file the video export renders when no path is open: as last read.
+    struct ExportPath {
+        std::filesystem::path file;
+        std::filesystem::file_time_type time{};
+        std::optional<Path> path;
+        std::string error;
+    } export_path;
+#endif
     GlslTarget target = GlslTarget::gl460;
     FileWatch watch;
     Controls controls;
@@ -321,6 +334,41 @@ void advance_playback(App& app, double dt) {
                              p.file.filename().string(), p.time, p.path.end(),
                              p.running ? "playing" : "paused", p.running ? "pause" : "play");
 }
+
+#ifdef MJ_VIDEO_EXPORT
+// The path the video export renders: the open one, or else the keys K recorded next to the
+// state file (read again when the file changes). Null and `problem` if there is none.
+const Path* export_path(App& app, std::string& name, std::string& problem) {
+    if (app.playback) {
+        name = app.playback->file.filename().string();
+        return &app.playback->path;
+    }
+    auto& cache = app.export_path;
+    const std::filesystem::path file = path_file_for(app.state_path);
+    name = file.filename().string();
+    std::error_code ec;
+    const auto time = std::filesystem::last_write_time(file, ec);
+    if (ec) {
+        problem = mj::format("no path: K records the view as a keyframe into {}, P plays them; "
+                             "or open a path",
+                             name);
+        return nullptr;
+    }
+    if (file != cache.file || time != cache.time || (!cache.path && cache.error.empty())) {
+        cache.file = file;
+        cache.time = time;
+        auto loaded = load_path_file(file);
+        cache.path.reset();
+        cache.error.clear();
+        if (loaded)
+            cache.path = std::move(*loaded);
+        else
+            cache.error = loaded.error().message;
+    }
+    problem = cache.error;
+    return cache.path ? &*cache.path : nullptr;
+}
+#endif
 
 // For people who start mj by double-click: there is no console to read errors from.
 SDL_AppResult fail(SDL_Window* window, const std::string& message) {
@@ -782,8 +830,9 @@ void run_actions(App& app, const ActionSet& fired) {
         if (has(fired, Action::path_forward_frame)) return step_path(app, frame);
         // While it plays, the path drives the view; these still work.
         ActionSet allowed;
-        for (const Action a : {Action::keyframe, Action::screenshot, Action::fullscreen,
-                               Action::overlay, Action::overlay_anywhere, Action::reload})
+        for (const Action a :
+             {Action::keyframe, Action::screenshot, Action::fullscreen, Action::overlay,
+              Action::overlay_anywhere, Action::reload, Action::export_video})
             add(allowed, a);
         if (app.playback->running && (fired & allowed).none()) return;
     }
@@ -801,6 +850,14 @@ void run_actions(App& app, const ActionSet& fired) {
     if (has(fired, Action::export_image)) {
         app.overlay_visible = true;
         export_image_key();
+    }
+    if (has(fired, Action::export_video)) {
+#ifdef MJ_VIDEO_EXPORT
+        app.overlay_visible = true;
+        export_video_key();
+#else
+        app.message = "video export: not in the browser";
+#endif
     }
     if (has(fired, Action::fullscreen))
         SDL_SetWindowFullscreen(app.window,
@@ -1637,7 +1694,12 @@ SDL_AppResult SDL_AppIterate(void* appstate) {
     if (changed) app.resolution.changed = now_seconds();
     app.resolution.still = changed ? 0 : app.resolution.still + 1;
     const bool preview = app.state.slice_dim == 3 && app.resolution.still < k_preview_frames;
-    app.accumulator->hold(app.image_export.busy()); // the GPU's time goes to the export
+#ifdef MJ_VIDEO_EXPORT
+    const bool exporting = app.image_export.busy() || app.video_export.busy();
+#else
+    const bool exporting = app.image_export.busy();
+#endif
+    app.accumulator->hold(exporting); // the GPU's time goes to the export
     app.accumulator->draw(*app.renderer, app.state, width, height, app.resolution.scale, preview,
                           app.resolution.slice);
     // The slice drawn ended where the next one starts, or at the top.
@@ -1647,9 +1709,12 @@ SDL_AppResult SDL_AppIterate(void* appstate) {
     if (app.resolution.drawn != app.state) app.resolution.drawn = app.state;
     // Variants a toggle away compile in the background, but only once the image is complete:
     // in a browser a big compile can still hold up the GPU process for a moment.
-    if (app.accumulator->samples() >= Accumulator::k_max_samples && !app.image_export.busy())
+    if (app.accumulator->samples() >= Accumulator::k_max_samples && !exporting)
         app.renderer->prewarm(app.state);
     if (app.image_export.update(*app.renderer)) app.message = app.image_export.status();
+#ifdef MJ_VIDEO_EXPORT
+    if (app.video_export.update()) app.message = app.video_export.status();
+#endif
 
     ImGui_ImplOpenGL3_NewFrame();
     ImGui_ImplSDL3_NewFrame();
@@ -1696,6 +1761,21 @@ SDL_AppResult SDL_AppIterate(void* appstate) {
                              app.image_export.progress(),
                              std::string(app.image_export.stage()),
                              app.image_export.status()};
+#ifdef MJ_VIDEO_EXPORT
+        VideoExportInfo& video = info.video_export;
+        video.window_width = width;
+        video.window_height = height;
+        video.path = export_path(app, video.path_name, video.path_problem);
+        video.busy = app.video_export.busy();
+        video.failed = app.video_export.failed();
+        video.progress = app.video_export.progress();
+        video.stage = app.video_export.stage();
+        video.frame = app.video_export.frame();
+        video.frames = app.video_export.frames();
+        video.seconds_left = app.video_export.seconds_left();
+        video.encoder = app.video_export.encoder();
+        video.status = app.video_export.status();
+#endif
         draw_overlay(app.state, app.settings, info, requests);
     }
     draw_view_buttons(app.overlay_visible, app.pad);
@@ -1716,6 +1796,21 @@ SDL_AppResult SDL_AppIterate(void* appstate) {
     if (requests.image_export.start)
         app.image_export.start(app.state, width, height, *requests.image_export.start,
                                dated_file(app, ".png"));
+#ifdef MJ_VIDEO_EXPORT
+    if (requests.video_export.cancel) app.video_export.cancel();
+    if (const auto& settings = requests.video_export.start) {
+        std::string name, problem;
+        if (const Path* path = export_path(app, name, problem)) {
+            const bool frames = settings->png_frames || !video_libraries_linked();
+            app.video_export.start(*path, *settings, width, height,
+                                   dated_file(app, frames ? "-frames" : settings->container),
+                                   app.renderer->shader_source(), app.target);
+            if (!app.video_export.busy()) app.message = app.video_export.status();
+        } else {
+            report_error(app, "export video: " + problem);
+        }
+    }
+#endif
     run_actions(app, requests.actions);
     run_actions(app, app.pad.pressed);
     if (requests.settings_changed || requests.save_settings)
@@ -1747,6 +1842,9 @@ void close_app(App& app) {
     ImGui::DestroyContext();
     app.mesh_export.shutdown(); // GL objects die while the context is alive
     app.image_export.shutdown();
+#ifdef MJ_VIDEO_EXPORT
+    app.video_export.shutdown(); // a code reload drops it, and its partial file
+#endif
     app.accumulator.reset();
     app.renderer.reset();
 }

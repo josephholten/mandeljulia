@@ -18,6 +18,7 @@ extern "C" {
 namespace mj {
 
 Result<std::unique_ptr<VideoWriter>> open_libav_video(const VideoOptions& options);
+std::vector<std::string> libav_encoders(VideoCodec codec);
 
 namespace {
 
@@ -310,6 +311,13 @@ private:
 };
 
 } // namespace
+
+std::vector<std::string> libav_encoders(VideoCodec codec) {
+    std::vector<std::string> names;
+    for (const char* name : candidates(codec))
+        if (avcodec_find_encoder_by_name(name)) names.emplace_back(name);
+    return names;
+}
 
 Result<std::unique_ptr<VideoWriter>> open_libav_video(const VideoOptions& options) {
     auto writer = std::make_unique<LibavWriter>();

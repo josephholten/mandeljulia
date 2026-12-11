@@ -18,6 +18,9 @@
 #include "app/user_settings.hpp"
 #include "app/views_overlay.hpp"
 #include "core/state.hpp"
+#ifdef MJ_VIDEO_EXPORT
+#include "app/video_overlay.hpp"
+#endif
 
 #include <optional>
 #include <string>
@@ -54,6 +57,9 @@ struct OverlayInfo {
     std::string mesh_stage;
     ViewsInfo views; // the saved views (app/views_overlay.hpp)
     ImageExportInfo image_export;
+#ifdef MJ_VIDEO_EXPORT
+    VideoExportInfo video_export;
+#endif
 };
 
 // What a button asked for (the web build has no keys for these: browsers keep F12); focus
@@ -67,6 +73,9 @@ struct OverlayRequests {
     std::optional<MeshExportOptions> export_mesh;
     bool cancel_mesh = false;
     ImageExportRequest image_export;
+#ifdef MJ_VIDEO_EXPORT
+    VideoExportRequest video_export;
+#endif
     std::string example;           // a built-in example state to show
     bool settings_changed = false; // the settings tab changed `settings`: apply and save
     bool save_settings = false;    // save them even over a file that did not load
