@@ -118,6 +118,7 @@ Task<Result<Mesh>> mesh_slice(ViewState state, SliceMeshOptions options, VoxelFi
     grid.bailout = std::max(options.bailout, state.raymarch.bailout);
     grid.formula = state.formula;
     grid.fixed = state.fixed;
+    grid.power = state.power;
 
     // 1. Field -> bits. The stages' shares of the progress bar are rough shares of the time.
     budget.stage("field", 0.0, 0.35);

@@ -278,6 +278,16 @@ Deviations, deliberate:
   complex stand-in for the trap and period colourings; the CPU twin is `Formula4`. Each
   algebra gets its own block of programs (`k_program_algebras`), so the complex pair's
   shaders stay as they were. No perturbation: in 2D they draw in fp32 at every depth.
+- **More orbit maps in the same slot** (not Jan's): bicomplex numbers as another R⁴ algebra,
+  and the complex pair variants on (z₀, c), z ∈ C: zⁿ + c (`power`, complex_pair with power
+  ≠ 2), the Burning Ship and the Tricorn (any power). `orbit4.glsl` is written over the
+  types ZVEC and ZMAT (vec4 and mat4, or vec2 and the 2×4 Jacobian mat4x2 with MJ_PAIR), so
+  an algebra file supplies f, its derivative and the degree n for the smooth count. The pair
+  variants' distance estimate divides by the largest singular value of the 2×4 Jacobian,
+  which for holomorphic f is the complex pair's √(|dz/dz₀|² + |dz/dc|²); the norms are taken
+  of the Jacobian divided by its largest entry, as their squares overflow fp32. (Mesa puts a
+  1 into column 3 of `mat4x2(1.0)`; the initial Jacobian is spelled out.) Programs are built
+  lazily, so each block costs only shader-validation time (the `shaders` test: ~2 min).
 
 Deliberate deviations from Jan that are not flags, because they fix precision rather than change the method:
 

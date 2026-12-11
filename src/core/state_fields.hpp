@@ -32,8 +32,9 @@ struct Bounds {
     double max = std::numeric_limits<double>::infinity();
 };
 
-inline constexpr std::string_view k_formula_names[] = {"complex_pair", "surface",
-                                                       "quaternion_mandelbrot", "quaternion_julia"};
+inline constexpr std::string_view k_formula_names[] = {
+    "complex_pair", "surface", "quaternion_mandelbrot", "quaternion_julia",
+    "burning_ship", "tricorn", "bicomplex_mandelbrot",  "bicomplex_julia"};
 inline constexpr std::string_view k_precision_names[] = {"auto", "float", "perturbation"};
 inline constexpr std::string_view k_march_step_names[] = {"escape_count", "distance"};
 inline constexpr std::string_view k_hit_refine_names[] = {"none", "bisect"};
@@ -256,6 +257,7 @@ template <class V, same_or_const<ViewState> Self> void describe(V& v, Self& stat
     v.enumeration("formula", state.formula, k_formula_names);
     v.object("function", state.function);
     v.object("fixed", state.fixed);
+    v.integer("power", state.power, 2, 16);
     v.integer("slice", state.slice_dim, 2, 3);
     v.enumeration("precision", state.precision, k_precision_names);
     v.boolean("bla", state.bla);

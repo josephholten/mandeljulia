@@ -64,7 +64,8 @@ bool flag(int f) {
 // The squared escape radius for parameter c: raymarch.bailout, or Jan's parameter-dependent
 // sqrt(4|c| + 1) + 1, beyond which every orbit of z^2 + c escapes.
 #ifdef MJ_ORBIT4
-float bailout2_at(vec4 c) {
+#include "algebra.glsl"
+float bailout2_at(ZVEC c) {
 #else
 float bailout2_at(vec2 c) {
 #endif
@@ -74,7 +75,6 @@ float bailout2_at(vec2 c) {
 }
 
 #ifdef MJ_ORBIT4
-#include "algebra.glsl"
 #include "orbit4.glsl"
 #else
 
@@ -429,21 +429,23 @@ vec3 shade_light(vec4 point) {
 float smooth_orbit_value(vec4 p) {
     const int iterations = 96;
 #ifdef MJ_ORBIT4
-    vec4 z = orbit_start(p), c = orbit_parameter(p);
+    ZVEC z = orbit_start(p), c = orbit_parameter(p);
+    float log_n = log(a_degree());
 #else
     vec2 z = p.xy, c = p.zw;
+    float log_n = log(2.0);
 #endif
     float magnitude_sum = 0.0;
     float bailout2 = bailout2_at(c);
     for (int i = 0; i < iterations; ++i) {
 #ifdef MJ_ORBIT4
-        z = a_square(z) + c;
+        z = a_f(z) + c;
 #else
         z = cmul(z, z) + c;
 #endif
         float r2 = max(dot(z, z), 1e-12);
         if (!(r2 <= bailout2)) {
-            float smooth_i = float(i) + 1.0 - log(max(log(sqrt(r2)), 1e-5)) / log(2.0);
+            float smooth_i = float(i) + 1.0 - log(max(log(sqrt(r2)), 1e-5)) / log_n;
             return max(smooth_i, 0.0) + 0.075 * magnitude_sum;
         }
         magnitude_sum += min(r2 / bailout2, 1.0);

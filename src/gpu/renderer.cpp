@@ -53,6 +53,7 @@ constexpr const char* k_uniform_names[] = {
     "u_bla",            "u_bla_tree",
     "u_bla_min_level",  "u_coarse",
     "u_fixed",          "u_julia",
+    "u_power",
 };
 static_assert(std::size(k_uniform_names) == Renderer::uniform_count);
 
@@ -114,7 +115,7 @@ bool has_variant(int index, int bit) {
 
 // The block of programs of the state's formula (k_program_algebras; 0: the complex pair).
 int algebra_index(const ViewState& state) {
-    return static_cast<int>(algebra(state.formula));
+    return static_cast<int>(algebra(state));
 }
 
 int raymarch_features(const ViewState& state) {
@@ -417,10 +418,11 @@ void Renderer::draw(const ViewState& state, int width, int height, DrawOptions o
     glUniform2f(loc[u_jitter], options.jitter_x, options.jitter_y);
     glUniform1i(loc[u_max_iterations], state.max_iterations);
     glUniform2f(loc[u_palette], to_float(state.palette.frequency), to_float(state.palette.phase));
-    if (algebra(state.formula) != Algebra::none) {
+    if (algebra(state) != Algebra::none) {
         const bool julia = is_julia(state.formula);
         uniform(loc[u_fixed], julia ? state.fixed.c : state.fixed.z0);
         glUniform1i(loc[u_julia], julia ? 1 : 0);
+        glUniform1i(loc[u_power], state.power);
     }
 
     const int lens_samples = !state.lens.depth_of_field ? 1

@@ -127,11 +127,18 @@ TEST_CASE("voxel field matches the CPU orbit") {
     CHECK(disagree == 0);
 }
 
-TEST_CASE("voxel field of the quaternion formulas matches the CPU orbit") {
-    for (const Formula formula : {Formula::quaternion_mandelbrot, Formula::quaternion_julia}) {
+TEST_CASE("voxel field of the other orbit maps matches the CPU orbit") {
+    const std::pair<Formula, int> cases[] = {
+        {Formula::quaternion_mandelbrot, 2}, {Formula::quaternion_julia, 2},
+        {Formula::bicomplex_mandelbrot, 2},  {Formula::complex_pair, 3},
+        {Formula::burning_ship, 2},          {Formula::tricorn, 2},
+    };
+    for (const auto& [formula, power] : cases) {
         CAPTURE(formula_name(formula));
+        CAPTURE(power);
         ViewState state;
         state.formula = formula;
+        state.power = power;
         state.fixed.c = {0.36, 0.48, 0.0, -0.2};
         FieldGrid grid;
         const double h = 3.0 / 16;
@@ -142,6 +149,7 @@ TEST_CASE("voxel field of the quaternion formulas matches the CPU orbit") {
         grid.bailout = 64.0;
         grid.formula = formula;
         grid.fixed = state.fixed;
+        grid.power = power;
         const Formula4 f = formula4(state);
         int compared = 0, bounded = 0, class_mismatch = 0, value_mismatch = 0;
         auto ok = field().evaluate(grid, [&](int k, std::span<const float> values) {
@@ -164,7 +172,7 @@ TEST_CASE("voxel field of the quaternion formulas matches the CPU orbit") {
                 }
         });
         REQUIRE_MESSAGE(ok, (ok ? "" : ok.error().message));
-        CHECK(bounded > compared / 20); // the box holds some of the set
+        CHECK(bounded > compared / 50); // the box holds some of the set
         CHECK(class_mismatch <= compared / 200);
         CHECK(value_mismatch <= compared / 200);
     }

@@ -184,6 +184,7 @@ public:
         u_coarse,
         u_fixed,
         u_julia,
+        u_power,
         uniform_count
     };
 

@@ -44,8 +44,8 @@ vec3 palette_ramp(float x) {
 // of the algebra's complex stand-in for z - trap (quaternions: real part, length of the rest).
 vec3 trap_color(vec4 p) {
 #ifdef MJ_ORBIT4
-    vec4 z = orbit_start(p), c = orbit_parameter(p);
-    vec4 trap = a_from_complex(u_trap.xy);
+    ZVEC z = orbit_start(p), c = orbit_parameter(p);
+    ZVEC trap = a_from_complex(u_trap.xy);
 #else
     vec2 z = p.xy, c = p.zw;
 #endif
@@ -55,7 +55,7 @@ vec3 trap_color(vec4 p) {
     int iterations = clamp(u_trap_mode.z, 1, 4096);
     for (int i = 1; i <= iterations; ++i) {
 #ifdef MJ_ORBIT4
-        z = a_square(z) + c;
+        z = a_f(z) + c;
         if (!(dot(z, z) <= bailout2)) break;
         vec2 w = a_complex(z - trap);
 #else
@@ -138,8 +138,11 @@ vec3 surface_color(vec4 p, float t, vec4 normal) {
         if (u_trap_mix < 1.0) color = mix(jan_surface_color(p, t, normal), color, u_trap_mix);
     } else if (u_color_mode == 4) {
         float multiplier;
-#ifdef MJ_ORBIT4
+#if defined(MJ_ORBIT4) && defined(MJ_A_PERIOD)
         int period = attracting_period(a_complex(orbit_parameter(p)), multiplier);
+#elif defined(MJ_ORBIT4)
+        int period = 0; // none for this formula (orbit4.glsl)
+        multiplier = 0.0;
 #else
         int period = attracting_period(p.zw, multiplier);
 #endif

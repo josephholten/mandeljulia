@@ -30,13 +30,15 @@ struct FieldGrid {
     std::array<int, 3> n{};     // voxels along x, y, z
     int max_iterations = 500;
     double bailout = 64.0;
-    Formula formula = Formula::complex_pair; // the complex pair or an R^4 formula
-    OrbitFixed fixed;                        // R^4 formulas
+    Formula formula = Formula::complex_pair; // the complex pair or one with an Algebra
+    OrbitFixed fixed;                        // R^4 algebras
+    int power = 2;                           // complex pair variants
 };
 
 class VoxelField {
 public:
-    // Builds the programs and waits for them.
+    // Builds the complex pair's programs and waits for them; those of the other formulas
+    // are built when first needed.
     static Result<std::unique_ptr<VoxelField>> create(const ShaderFiles& files, GlslTarget target);
     // The same, looking at the build once per resume instead of waiting.
     static Task<Result<std::unique_ptr<VoxelField>>> create(ShaderFiles files, GlslTarget target,
@@ -78,7 +80,11 @@ private:
     using Deliver = std::function<void(int slab, const std::uint8_t* tile, std::size_t stride)>;
     Task<Result<void>> pass(const Program& program, FieldGrid grid, bool bytes, float threshold,
                             Deliver deliver, Needed needed, Budget& budget);
+    // Builds the programs of algebra a if not yet built.
+    Task<Result<void>> build_programs(int a, Budget& budget);
 
+    ShaderFiles files_ = ShaderFiles::embedded(); // set by create()
+    GlslTarget target_{};
     Program field_[k_algebra_count], solid_[k_algebra_count]; // by Algebra
     GLuint vao_ = 0;
     bool float_targets_ = true;

@@ -21,10 +21,10 @@ uniform int u_color_mode; // surface.color_mode; 4 (period): the interior by its
 layout(location = 0) out vec4 frag_color;
 
 #ifdef MJ_ORBIT4
-float bailout2_at(vec4 c) {
+#include "algebra.glsl"
+float bailout2_at(ZVEC c) {
     return u_bailout2;
 }
-#include "algebra.glsl"
 #include "orbit4.glsl"
 #endif
 
@@ -33,7 +33,7 @@ void main() {
     vec4 p = u_origin + u_scale * (uv.x * u_axes[0] + uv.y * u_axes[1]);
 
 #ifdef MJ_ORBIT4
-    vec4 z = orbit_start(p), c = orbit_parameter(p), saved = vec4(1e30);
+    ZVEC z = orbit_start(p), c = orbit_parameter(p), saved = ZVEC(1e30);
 #else
     vec2 z = p.xy, c = p.zw, saved = vec2(1e30);
 #endif
@@ -48,7 +48,7 @@ void main() {
     while (true) {
         for (int stop = min(n + 16, u_max_iterations); n < stop && r2 <= u_bailout2; ++n) {
 #ifdef MJ_ORBIT4
-            z = a_square(z) + c;
+            z = a_f(z) + c;
 #else
             z = cmul(z, z) + c;
 #endif
@@ -65,8 +65,13 @@ void main() {
         }
     }
     bool escaped = r2 > u_bailout2;
-    // Continuous escape count: n + 1 - log2(ln|z_n|), exact in the limit of large bailout.
+    // Continuous escape count: n + 1 - log2(ln|z_n|), exact in the limit of large bailout
+    // (log_n for z^n + c).
+#ifdef MJ_ORBIT4
+    float smooth_n = escaped ? float(n) + 1.0 - log_degree(0.5 * log(r2)) : -1.0;
+#else
     float smooth_n = escaped ? float(n) + 1.0 - log2(0.5 * log(r2)) : -1.0;
+#endif
 #ifdef MJ_OUTPUT_VALUES
     frag_color = vec4(smooth_n, float(n), 0.0, 1.0);
 #else
@@ -74,8 +79,11 @@ void main() {
                          : vec4(0.0, 0.0, 0.0, 1.0);
     if (!escaped && u_color_mode == 4) { // the period of c's attracting cycle, as in 3D
         float multiplier;
-#ifdef MJ_ORBIT4
+#if defined(MJ_ORBIT4) && defined(MJ_A_PERIOD)
         int period = attracting_period(a_complex(c), multiplier);
+#elif defined(MJ_ORBIT4)
+        int period = 0; // none for this formula (orbit4.glsl)
+        multiplier = 0.0;
 #else
         int period = attracting_period(c, multiplier);
 #endif

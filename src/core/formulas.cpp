@@ -6,7 +6,8 @@
 namespace mj {
 
 double Escape::smooth() const {
-    return iterations + 1.0 - std::log2(0.5 * std::log(r2));
+    if (degree == 2.0) return iterations + 1.0 - std::log2(0.5 * std::log(r2));
+    return iterations + 1.0 - std::log(0.5 * std::log(r2)) / std::log(degree);
 }
 
 Escape escape_complex_pair(const Vec4& p, int max_iterations, double bailout) {
@@ -194,27 +195,102 @@ Vec4 quaternion_square_derivative(const Vec4& q, const Vec4& d) {
             2.0 * (q[3] * d[3] - (q[0] * d[0] + q[1] * d[1] + q[2] * d[2]))};
 }
 
-Vec4 Formula4::square(const Vec4& z) const {
-    switch (algebra) {
-    case Algebra::quaternion:
-    case Algebra::none:
-        break;
-    }
-    return quaternion_square(z);
+Vec4 bicomplex_multiply(const Vec4& a, const Vec4& b) {
+    // z1 = (w, x), z2 = (y, z) as complex numbers.
+    const double a1r = a[3], a1i = a[0], a2r = a[1], a2i = a[2];
+    const double b1r = b[3], b1i = b[0], b2r = b[1], b2i = b[2];
+    const double r1 = a1r * b1r - a1i * b1i - (a2r * b2r - a2i * b2i);
+    const double i1 = a1r * b1i + a1i * b1r - (a2r * b2i + a2i * b2r);
+    const double r2 = a1r * b2r - a1i * b2i + (a2r * b1r - a2i * b1i);
+    const double i2 = a1r * b2i + a1i * b2r + (a2r * b1i + a2i * b1r);
+    return {i1, r2, i2, r1};
 }
 
-Vec4 Formula4::square_derivative(const Vec4& z, const Vec4& d) const {
+namespace {
+
+// The complex pair variants: f(z) = g(z)^n with the fold g (identity, |Re| + |Im| i, conj).
+struct Complex2 {
+    double x, y;
+};
+
+Complex2 mul(Complex2 a, Complex2 b) {
+    return {a.x * b.x - a.y * b.y, a.x * b.y + a.y * b.x};
+}
+
+Complex2 fold(Algebra algebra, Complex2 z) {
+    if (algebra == Algebra::burning_ship) return {std::abs(z.x), std::abs(z.y)};
+    if (algebra == Algebra::tricorn) return {z.x, -z.y};
+    return z;
+}
+
+// The fold's derivative along d (a diagonal Jacobian); sign(0) = 0 as in GLSL.
+Complex2 fold_derivative(Algebra algebra, Complex2 z, Complex2 d) {
+    auto sign = [](double v) { return v > 0.0 ? 1.0 : v < 0.0 ? -1.0 : 0.0; };
+    if (algebra == Algebra::burning_ship) return {sign(z.x) * d.x, sign(z.y) * d.y};
+    if (algebra == Algebra::tricorn) return {d.x, -d.y};
+    return d;
+}
+
+Complex2 power_of(Complex2 z, int n) {
+    Complex2 r = z;
+    for (int i = 1; i < n; ++i) r = mul(r, z);
+    return r;
+}
+
+} // namespace
+
+Vec4 Formula4::start(const Vec4& p) const {
+    if (pair()) return {p[0], p[1], 0.0, 0.0};
+    return julia ? p : fixed;
+}
+
+Vec4 Formula4::parameter(const Vec4& p) const {
+    if (pair()) return {p[2], p[3], 0.0, 0.0};
+    return julia ? fixed : p;
+}
+
+Vec4 Formula4::f(const Vec4& z) const {
     switch (algebra) {
     case Algebra::quaternion:
+        return quaternion_square(z);
+    case Algebra::bicomplex:
+        return bicomplex_multiply(z, z);
+    case Algebra::power:
+    case Algebra::burning_ship:
+    case Algebra::tricorn: {
+        const Complex2 w = power_of(fold(algebra, {z[0], z[1]}), power);
+        return {w.x, w.y, 0.0, 0.0};
+    }
     case Algebra::none:
         break;
     }
-    return quaternion_square_derivative(z, d);
+    return {};
+}
+
+Vec4 Formula4::df(const Vec4& z, const Vec4& d) const {
+    switch (algebra) {
+    case Algebra::quaternion:
+        return quaternion_square_derivative(z, d);
+    case Algebra::bicomplex:
+        return 2.0 * bicomplex_multiply(z, d);
+    case Algebra::power:
+    case Algebra::burning_ship:
+    case Algebra::tricorn: {
+        // n g(z)^(n-1) g'(z) d
+        const Complex2 g = fold(algebra, {z[0], z[1]});
+        const Complex2 m = mul(power_of(g, power - 1), Complex2{double(power), 0.0});
+        const Complex2 w = mul(m, fold_derivative(algebra, {z[0], z[1]}, {d[0], d[1]}));
+        return {w.x, w.y, 0.0, 0.0};
+    }
+    case Algebra::none:
+        break;
+    }
+    return {};
 }
 
 Formula4 formula4(const ViewState& state) {
     const bool julia = is_julia(state.formula);
-    return {algebra(state.formula), julia, julia ? state.fixed.c : state.fixed.z0};
+    return {algebra(state), julia, julia ? state.fixed.c : state.fixed.z0, state.power};
 }
 
 Escape escape_4d(const Formula4& formula, const Vec4& p, int max_iterations, double bailout) {
@@ -222,9 +298,10 @@ Escape escape_4d(const Formula4& formula, const Vec4& p, int max_iterations, dou
     const Vec4 c = formula.parameter(p);
     Vec4 z = formula.start(p);
     Escape e;
+    e.degree = formula.degree();
     e.r2 = dot(z, z);
     for (; e.iterations < max_iterations && e.r2 <= bailout2; ++e.iterations) {
-        z = formula.square(z) + c;
+        z = formula.f(z) + c;
         e.r2 = dot(z, z);
     }
     e.escaped = e.r2 > bailout2;
@@ -235,7 +312,7 @@ int escape_step(const Formula4& formula, const Vec4& p, int limit, double bailou
     const Vec4 c = formula.parameter(p);
     Vec4 z = formula.start(p);
     for (int i = 0; i < limit; ++i) {
-        z = formula.square(z) + c;
+        z = formula.f(z) + c;
         if (!(dot(z, z) <= bailout2)) return i; // also NaN
     }
     return -1;
@@ -243,16 +320,24 @@ int escape_step(const Formula4& formula, const Vec4& p, int limit, double bailou
 
 Orbit4 orbit_with_derivatives(const Formula4& formula, const Vec4& p, int steps, double bailout2) {
     Orbit4 o;
+    o.pair = formula.pair();
     const Vec4 c = formula.parameter(p);
     o.z = formula.start(p);
-    if (formula.julia) o.derivative = identity4();
+    if (o.pair) {
+        o.derivative[0][0] = o.derivative[1][1] = 1.0; // dz0/dp
+    } else if (formula.julia) {
+        o.derivative = identity4();
+    }
     for (int i = 0; i < steps; ++i) {
-        // With the old z; Mandelbrot adds dc/dp = I.
-        for (int k = 0; k < 4; ++k) {
-            o.derivative[k] = formula.square_derivative(o.z, o.derivative[k]);
-            if (!formula.julia) o.derivative[k][k] += 1.0;
+        // With the old z; Mandelbrot adds dc/dp.
+        for (int k = 0; k < 4; ++k) o.derivative[k] = formula.df(o.z, o.derivative[k]);
+        if (o.pair) {
+            o.derivative[2][0] += 1.0;
+            o.derivative[3][1] += 1.0;
+        } else if (!formula.julia) {
+            for (int k = 0; k < 4; ++k) o.derivative[k][k] += 1.0;
         }
-        o.z = formula.square(o.z) + c;
+        o.z = formula.f(o.z) + c;
         if (!(dot(o.z, o.z) <= bailout2)) {
             o.escape = i;
             break;
@@ -265,7 +350,18 @@ double Orbit4::distance() const {
     if (escape < 0) return 0.0;
     const double r = std::sqrt(dot(z, z));
     double gradient2 = 0.0;
-    for (const Vec4& column : derivative) gradient2 += dot(column, column);
+    if (pair) {
+        // The largest eigenvalue of J J^T = [[a, b], [b, d]].
+        double a = 0.0, b = 0.0, d = 0.0;
+        for (const Vec4& column : derivative) {
+            a += column[0] * column[0];
+            b += column[0] * column[1];
+            d += column[1] * column[1];
+        }
+        gradient2 = 0.5 * (a + d) + std::sqrt(0.25 * (a - d) * (a - d) + b * b);
+    } else {
+        for (const Vec4& column : derivative) gradient2 += dot(column, column);
+    }
     if (!(gradient2 > 1e-20) || !std::isfinite(gradient2) || !(r > 1.00001)) return 0.0;
     const double estimate = 0.5 * r * std::log(r) / std::sqrt(gradient2);
     return std::isfinite(estimate) ? std::max(estimate, 0.0) : 0.0;
@@ -285,11 +381,11 @@ Vec4 Orbit4::gradient_direction() const {
 namespace {
 
 // The formula as the march sees it, with the squared escape radius of raymarch.escape_radius
-// (see raymarch3d.frag and quaternion.glsl).
+// (see raymarch3d.frag and orbit4.glsl).
 class Fractal {
 public:
     explicit Fractal(const ViewState& state)
-        : raymarch_(state.raymarch), r4_(algebra(state.formula) != Algebra::none),
+        : raymarch_(state.raymarch), r4_(algebra(state) != Algebra::none),
           formula_(r4_ ? formula4(state) : Formula4{}) {}
 
     int escape(const Vec4& p, int limit) const {
@@ -317,7 +413,7 @@ private:
     }
 
     const Raymarch& raymarch_;
-    bool r4_; // an R^4 formula, else the complex pair
+    bool r4_; // through Formula4, else the complex pair
     Formula4 formula_;
 };
 

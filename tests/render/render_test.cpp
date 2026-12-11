@@ -112,7 +112,7 @@ TEST_CASE("shader escape values agree with the CPU oracle") {
                 const float* gpu = &(*values)[4 * (static_cast<size_t>(y) * w + x)];
                 const Vec4 p = pixel_point(state.frame, w, h, x, y);
                 const Escape cpu =
-                    algebra(state.formula) == Algebra::none
+                    algebra(state) == Algebra::none
                         ? escape_complex_pair(p, state.max_iterations, state.bailout)
                         : escape_4d(formula4(state), p, state.max_iterations, state.bailout);
                 const bool gpu_escaped = gpu[0] >= 0.0f;

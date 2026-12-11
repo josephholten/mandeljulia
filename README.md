@@ -33,8 +33,13 @@ projected along the view's fourth axis and drawn as a lit mesh, in 2D as a phase
 Jan's quaternion fractals are formulas too (`"formula": "quaternion_mandelbrot"` or
 `"quaternion_julia"`, with the fixed quaternion in `fixed.z0` or `fixed.c`): q ↦ q² + c with
 the world point as c or as the start. The tour's
-[Jan's quaternions](docs/TOUR.md#jans-quaternions) shows them; deep zoom is for the complex
-pair only.
+[Jan's quaternions](docs/TOUR.md#jans-quaternions) shows them. Other formulas on the same
+two patterns, each with its example in `states/`: higher powers z^n + c (`"power": 3`, on
+the complex pair's (z₀, c)), the Burning Ship and the Tricorn (`"formula": "burning_ship"`,
+`"tricorn"`, also with any power), and the bicomplex numbers (`"bicomplex_mandelbrot"`,
+`"bicomplex_julia"`, mapped as the quaternions). See
+[Other formulas](docs/TOUR.md#other-formulas). Deep zoom is for the complex pair with power 2
+only.
 
 **Windows and macOS users: start with [docs/SETUP.md](docs/SETUP.md)**. It covers
 downloading the program, installing a compiler, and building.

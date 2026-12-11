@@ -247,7 +247,12 @@ bool section_edit(ViewState& state, const Bindings& bindings, const OverlayInfo&
         ImGui::PopItemWidth();
         return edited;
     }
-    if (algebra(state.formula) != Algebra::none) {
+    if (has_power(state.formula)) {
+        edited |= ImGui::SliderInt("power", &state.power, 2, 16);
+        if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal))
+            ImGui::SetTooltip("z <- z^power + c; deep zoom only for 2");
+    }
+    if (algebra(state) != Algebra::none && !is_pair(algebra(state))) {
         // The fixed quaternion (Jan's sliders); the view's point supplies the other.
         const bool julia = is_julia(state.formula);
         const double min = -2.0, max = 2.0;

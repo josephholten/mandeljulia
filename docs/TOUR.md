@@ -420,6 +420,31 @@ program too (`reference/scenes`), and match it.
 | ![](images/tour/quaternion_mandelbrot.jpg) | ![](images/tour/quaternion_julia.jpg) |
 | [`quaternion_mandelbrot.json`](tour/quaternion_mandelbrot.json): with z₀ = 0 the orbit of c stays in the plane of 1 and c's imaginary part, where it is the orbit of the complex number Re c + \|Im c\| i. So the set is M spun about the real axis, here the slice z = 0 with the real axis across the screen: the discs are M's bulbs, the rings its filaments. Electric palette, smooth colouring. | [`quaternion_julia.json`](tour/quaternion_julia.json): the Julia set of c = −0.2 + 0.36 i + 0.48 j in the slice z = 0, Icebox palette. Jan's default c (−0.2 i + 0.7 j + 0.3) gives nothing to see: its complex counterpart 0.3 + 0.73 i lies outside M, so the set is dust. |
 
+### Other formulas
+
+The same machinery draws more orbit maps; each has an example in `states/`, opened from the
+overlay's *examples* list.
+
+- **Higher powers**, z ↦ zⁿ + c on the complex pair's (z₀, c): `"power": 3` with any
+  formula of the complex pair (the overlay's *power* slider). [`multibrot3.json`](../states/multibrot3.json)
+  is the c plane of z³ + c, the Multibrot set, with its two-fold symmetry. Deep zoom needs
+  power 2; other powers draw in fp32 at every depth.
+- **The Burning Ship**, z ↦ (|Re z| + |Im z| i)ⁿ + c, and **the Tricorn** (Mandelbar),
+  z ↦ conj(z)ⁿ + c, on (z₀, c) as well. [`burning_ship.json`](../states/burning_ship.json)
+  is the ship itself near c = −1.76 − 0.03 i, with Im c pointing down so that it stands
+  upright; [`tricorn.json`](../states/tricorn.json) is the Tricorn's c plane. Neither map is
+  holomorphic, so their distance estimate uses the largest singular value of the real 2×4
+  Jacobian (for zⁿ it is the complex pair's own). In 3D, prefer `raymarch.march: distance`
+  for the Burning Ship: off the real axis its z₀ slices are mostly dust, which the
+  escape-count march samples by chance.
+- **Bicomplex numbers** (tessarines), w + x i + y j + z k with i² = j² = −1 and k = i j = j i,
+  so k² = +1: commutative, unlike the quaternions, and mapped like them
+  (`bicomplex_mandelbrot`, `bicomplex_julia`). In the idempotent coordinates z₁ ∓ i z₂ the
+  map is two complex z² + c side by side, so the sets are products of two complex ones and
+  look boxy: [`bicomplex_mandelbrot.json`](../states/bicomplex_mandelbrot.json) is the slice
+  z = 0, the "Tetrabrot". The Julia set of c = −0.56 + 0.375 i − 0.375 j + 0.44 k is the
+  rabbit's filled Julia set times the basilica's.
+
 ## Complex functions
 
 mj can also draw a complex function instead of the fractal (`"formula": "surface"`). The

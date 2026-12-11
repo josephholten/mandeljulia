@@ -1229,7 +1229,7 @@ void precision_status(const App& app, OverlayInfo& info) {
             app.state.slice_dim == 2 && app.state.precision == Precision::automatic
                 ? mj::format("perturbation below scale {:g}", k_perturbation_scale)
                 : " ";
-        if (algebra(app.state.formula) != Algebra::none) {
+        if (algebra(app.state) != Algebra::none) {
             // Perturbation is the complex pair's only (core/perturbation.hpp).
             const bool deep = app.state.frame.scale < k_perturbation_scale;
             info.precision_detail = deep ? "no deep zoom for this formula: pixels below float"

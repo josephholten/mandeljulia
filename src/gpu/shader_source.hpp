@@ -81,18 +81,25 @@ inline constexpr ProgramFeature k_raymarch_features[] = {
 };
 inline constexpr int k_raymarch_variants = 1 << std::size(k_raymarch_features);
 
-// The algebras of the R^4 formulas (Algebra after `none`, in order): each has a block of
-// programs of its own after the complex pair's, its slice2d and raymarch3d variants built with
-// MJ_ORBIT4 and its define (shaders/algebra.glsl).
+// The orbit maps besides the complex pair's (Algebra after `none`, in order): each has a block
+// of programs of its own after the complex pair's, its slice2d and raymarch3d variants built
+// with MJ_ORBIT4 and its defines (shaders/algebra.glsl); the complex pair variants with MJ_PAIR.
 struct ProgramAlgebra {
     const char* name;
     const char* define; // defined as 1
 };
 inline constexpr ProgramAlgebra k_program_algebras[] = {
     {"quaternion", "MJ_QUATERNION"},
+    {"bicomplex", "MJ_BICOMPLEX"},
+    {"power", "MJ_PAIR 1\n#define MJ_POWER"},
+    {"burning_ship", "MJ_PAIR 1\n#define MJ_BURNING_SHIP"},
+    {"tricorn", "MJ_PAIR 1\n#define MJ_TRICORN"},
 };
 inline constexpr int k_algebra_count = 1 + static_cast<int>(std::size(k_program_algebras));
-static_assert(static_cast<int>(Algebra::quaternion) == 1);
+static_assert(static_cast<int>(Algebra::quaternion) == 1 &&
+              static_cast<int>(Algebra::bicomplex) == 2 && static_cast<int>(Algebra::power) == 3 &&
+              static_cast<int>(Algebra::burning_ship) == 4 &&
+              static_cast<int>(Algebra::tricorn) == 5 && k_algebra_count == 6);
 
 namespace detail {
 
@@ -208,6 +215,10 @@ inline constexpr ProgramSpec k_tool_programs[] = {
     {"voxel_field", "fullscreen.vert", "voxel_field.frag"}, // mjmesh
     {"voxel_field_quaternion", "fullscreen.vert", "voxel_field.frag",
      "MJ_ORBIT4 1\n#define MJ_QUATERNION 1"},
+    {"voxel_field_bicomplex", "fullscreen.vert", "voxel_field.frag",
+     "MJ_ORBIT4 1\n#define MJ_BICOMPLEX 1"},
+    {"voxel_field_burning_ship", "fullscreen.vert", "voxel_field.frag",
+     "MJ_ORBIT4 1\n#define MJ_PAIR 1\n#define MJ_BURNING_SHIP 1"},
 };
 
 } // namespace mj

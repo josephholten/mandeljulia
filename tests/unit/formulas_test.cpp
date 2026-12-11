@@ -323,7 +323,7 @@ Formula4 quaternion_formula(bool julia, const Vec4& fixed) {
 
 Vec4 orbit4_point(const Formula4& f, const Vec4& p, int steps) {
     Vec4 z = f.start(p);
-    for (int i = 0; i < steps; ++i) z = f.square(z) + f.parameter(p);
+    for (int i = 0; i < steps; ++i) z = f.f(z) + f.parameter(p);
     return z;
 }
 
@@ -456,4 +456,144 @@ TEST_CASE("the march sees the quaternion formulas") {
     // Autofocus finds it.
     state.formula = Formula::quaternion_julia;
     CHECK(focus_distance_at(state, 101, 101, {}).has_value());
+}
+
+// --- The other orbit maps: bicomplex numbers and the complex pair variants ----------------
+
+TEST_CASE("bicomplex products by hand") {
+    // (x, y, z, w) = w + x i + y j + z k, i^2 = j^2 = -1, k = i j = j i, k^2 = 1.
+    const Vec4 one{0, 0, 0, 1}, i{1, 0, 0, 0}, j{0, 1, 0, 0}, k{0, 0, 1, 0};
+    CHECK(bicomplex_multiply(i, i) == Vec4{0, 0, 0, -1});
+    CHECK(bicomplex_multiply(j, j) == Vec4{0, 0, 0, -1});
+    CHECK(bicomplex_multiply(k, k) == one);
+    CHECK(bicomplex_multiply(i, j) == k);
+    CHECK(bicomplex_multiply(j, i) == k);
+    CHECK(bicomplex_multiply(i, k) == Vec4{0, -1, 0, 0}); // i i j = -j
+    // Commutative, and on the plane of 1 and i the complex product.
+    const Vec4 a{0.3, -1.2, 0.7, 0.25}, b{-0.4, 0.9, 0.1, -1.5};
+    CHECK(bicomplex_multiply(a, b) == bicomplex_multiply(b, a));
+    CHECK(bicomplex_multiply({2, 0, 0, 1}, {-1, 0, 0, 3}) == Vec4{5, 0, 0, 5}); // (1+2i)(3-i)
+}
+
+TEST_CASE("the complex pair variants by hand") {
+    const auto variant = [](Algebra a, int power) { return Formula4{a, false, {}, power}; };
+    // z^3 + c from z0 = 1 + i, c = 0: (1 + i)^3 = -2 + 2i.
+    const Formula4 cube = variant(Algebra::power, 3);
+    CHECK(cube.start({1, 1, 0.5, -0.25}) == Vec4{1, 1, 0, 0});
+    CHECK(cube.parameter({1, 1, 0.5, -0.25}) == Vec4{0.5, -0.25, 0, 0});
+    CHECK(cube.f({1, 1, 0, 0}) == Vec4{-2, 2, 0, 0});
+    // The derivative 3 z^2 d at z = i along 1: -3.
+    CHECK(cube.df({0, 1, 0, 0}, {1, 0, 0, 0}) == Vec4{-3, 0, 0, 0});
+    // Burning Ship: (|x| + |y| i)^2; at z = -1 - 2i that is (1 + 2i)^2 = -3 + 4i.
+    const Formula4 ship = variant(Algebra::burning_ship, 2);
+    CHECK(ship.f({-1, -2, 0, 0}) == Vec4{-3, 4, 0, 0});
+    // Its derivative along 1 at -1 - 2i: 2 (1 + 2i) (-1) = -2 - 4i.
+    CHECK(ship.df({-1, -2, 0, 0}, {1, 0, 0, 0}) == Vec4{-2, -4, 0, 0});
+    // Tricorn: conj(z)^2; at 1 + 2i that is (1 - 2i)^2 = -3 - 4i.
+    const Formula4 tricorn = variant(Algebra::tricorn, 2);
+    CHECK(tricorn.f({1, 2, 0, 0}) == Vec4{-3, -4, 0, 0});
+    // On the real axis all three are z^2 + c (power 2): -2 stays, -2.1 escapes, as in M.
+    for (const Formula4& f : {ship, tricorn, variant(Algebra::power, 2)}) {
+        CHECK_FALSE(escape_4d(f, {0, 0, -2, 0}, 500, 2).escaped);
+        CHECK(escape_4d(f, {0, 0, -2.1, 0}, 500, 2).escaped);
+    }
+    // Smooth counts in the degree: n + 1 - log_3(ln|z_n|) for z^3.
+    const Escape e = escape_4d(cube, {0, 0, 1, 0}, 100, 1000);
+    REQUIRE(e.escaped);
+    CHECK(e.degree == 3.0);
+    CHECK(e.smooth() ==
+          doctest::Approx(e.iterations + 1.0 - std::log(0.5 * std::log(e.r2)) / std::log(3.0)));
+}
+
+TEST_CASE("power 2 through Formula4 is the complex pair") {
+    // The generic path's DE (largest singular value) and gradient equal the complex pair's.
+    std::mt19937_64 rng(17);
+    std::uniform_real_distribution<double> d(-1.5, 1.5);
+    const Formula4 square{Algebra::power, false, {}, 2};
+    int compared = 0;
+    for (int i = 0; i < 2000; ++i) {
+        const Vec4 p{d(rng), d(rng), d(rng) - 0.5, d(rng)};
+        CHECK(escape_step(square, p, 200, 16.0) == escape_step(p, 200, 16.0));
+        const Orbit4 generic = orbit_with_derivatives(square, p, 200, 16.0);
+        const Orbit pair = orbit_with_derivatives(p, 200, 16.0);
+        REQUIRE(generic.escape == pair.escape);
+        if (pair.escape < 0 || pair.distance() == 0.0) continue;
+        ++compared;
+        CHECK(generic.distance() == doctest::Approx(pair.distance()).epsilon(1e-9));
+        const Vec4 g = generic.gradient_direction(), h = pair.gradient_direction();
+        for (int k = 0; k < 4; ++k) CHECK(g[k] == doctest::Approx(h[k]).epsilon(1e-9).scale(1));
+    }
+    CHECK(compared > 500);
+}
+
+TEST_CASE("every orbit map's Jacobian matches finite differences") {
+    struct Case {
+        const char* name;
+        Formula4 formula;
+    };
+    const Case cases[] = {
+        {"quaternion mandelbrot", {Algebra::quaternion, false, {0.1, 0.0, -0.2, 0.05}}},
+        {"quaternion julia", {Algebra::quaternion, true, {0.36, 0.48, 0.0, -0.2}}},
+        {"bicomplex mandelbrot", {Algebra::bicomplex, false, {0.1, 0.0, -0.2, 0.05}}},
+        {"bicomplex julia", {Algebra::bicomplex, true, {0.375, -0.375, 0.44, -0.56}}},
+        {"power 3", {Algebra::power, false, {}, 3}},
+        {"power 5", {Algebra::power, false, {}, 5}},
+        {"burning ship", {Algebra::burning_ship, false, {}, 2}},
+        {"burning ship 3", {Algebra::burning_ship, false, {}, 3}},
+        {"tricorn", {Algebra::tricorn, false, {}, 2}},
+        {"tricorn 4", {Algebra::tricorn, false, {}, 4}},
+    };
+    std::mt19937_64 rng(23);
+    std::uniform_real_distribution<double> d(-0.6, 0.6);
+    for (const Case& test : cases) {
+        CAPTURE(test.name);
+        const Formula4& f = test.formula;
+        int points = 0, off = 0;
+        while (points < 100) {
+            const Vec4 p{d(rng), d(rng), d(rng) - 0.2, d(rng)};
+            const int steps = 4;
+            const Orbit4 orbit = orbit_with_derivatives(f, p, steps, 1e300);
+            if (orbit.escape >= 0 || !(dot(orbit.z, orbit.z) < 1e6)) continue;
+            ++points;
+            const double h = 1e-6;
+            bool agrees = true;
+            for (int k = 0; k < 4; ++k) {
+                Vec4 plus = p, minus = p;
+                plus[k] += h;
+                minus[k] -= h;
+                const Vec4 zp = orbit4_point(f, plus, steps), zm = orbit4_point(f, minus, steps);
+                for (int j = 0; j < 4; ++j) {
+                    const double numeric = (zp[j] - zm[j]) / (2 * h);
+                    agrees &= std::abs(orbit.derivative[k][j] - numeric) <=
+                              1e-5 * (1.0 + std::abs(numeric));
+                }
+            }
+            off += !agrees;
+        }
+        // The folds' kinks (Burning Ship: an axis crossed within h) may cost a point.
+        CHECK(off <= 2);
+    }
+}
+
+TEST_CASE("the march sees the variants") {
+    for (const Formula formula : {Formula::complex_pair, Formula::burning_ship, Formula::tricorn,
+                                  Formula::bicomplex_mandelbrot}) {
+        CAPTURE(static_cast<int>(formula));
+        ViewState state = jan_startup_view();
+        state.formula = formula;
+        state.power = formula == Formula::complex_pair ? 3 : 2;
+        state.fixed.z0 = {};
+        const Ray centre = camera_ray(state, 101, 101, 50, 50);
+        const RayHit escape = march(state, centre);
+        REQUIRE(escape.hit);
+        CHECK(escape_step(formula4(state), escape.point, state.max_iterations, 4.0) < 0);
+        state.raymarch.march = MarchStep::distance;
+        const RayHit distance = march(state, centre);
+        REQUIRE(distance.hit);
+        // Not beyond the surface; the bicomplex DE (Frobenius norm, the larger of two complex
+        // multipliers' share) stops short of it by a few percent.
+        CHECK(distance.t <= escape.t * 1.02);
+        CHECK(distance.t >= escape.t * 0.95);
+        CHECK(focus_distance_at(state, 101, 101, {}).has_value());
+    }
 }
