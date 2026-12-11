@@ -246,11 +246,13 @@ void ImageExport::finish(Job& job) {
     const std::string& note = job.tiled->note();
     status_ = mj::format("{} ({}x{}, {:.1f} MB, {:.1f} s){}{}", name, job.options.width,
                          job.options.height, megabytes, total, note.empty() ? "" : "; ", note);
-    SDL_Log("image export %s, %dx%d at %dx%d: %.1f MB, %.2f s (working %.2f s); %zu frames "
-            "meanwhile, median %.1f ms, longest %.1f ms",
-            job.file.string().c_str(), job.options.width, job.options.height,
-            job.options.supersample, job.options.supersample, megabytes, total, job.work_seconds,
-            frames.size(), median, longest);
+    // mj::format rather than %zu, which MinGW's printf checking does not know.
+    SDL_Log("%s", mj::format("image export {}, {}x{} at {}x{}: {:.1f} MB, {:.2f} s (working "
+                             "{:.2f} s); {} frames meanwhile, median {:.1f} ms, longest {:.1f} ms",
+                             job.file.string(), job.options.width, job.options.height,
+                             job.options.supersample, job.options.supersample, megabytes, total,
+                             job.work_seconds, frames.size(), median, longest)
+                      .c_str());
 }
 
 } // namespace mj
