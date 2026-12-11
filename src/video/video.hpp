@@ -1,9 +1,10 @@
 #pragma once
 
 // Video files from rendered frames, through FFmpeg's libraries (MJ_FFMPEG). Encoders are tried
-// in order of quality, ending with the operating system's own (Media Foundation, VideoToolbox)
-// and the GPU vendors' (NVENC, AMF, QSV), which need no codec library. Without the libraries
-// mjrender writes PNG frames instead.
+// in order of quality: the software ones (x264, x265, SVT-AV1, ...) that the build has, then the
+// operating system's own (VideoToolbox, Media Foundation, VAAPI on Linux) and the GPU vendors'
+// (NVENC, AMF, QSV), which need no codec library. VAAPI's take GPU surfaces, so each frame is
+// uploaded first. Without the libraries mjrender writes PNG frames instead.
 // Frames are RGBA rows top to bottom (Image), converted to YUV 4:2:0 BT.709 limited range,
 // which every player understands.
 
