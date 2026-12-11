@@ -260,9 +260,9 @@ bool section_edit(ViewState& state, const Bindings& bindings, const OverlayInfo&
                                        (julia ? state.fixed.c : state.fixed.z0).data(), 4, &min,
                                        &max, "%.3f");
         if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal))
-            ImGui::SetTooltip(julia ? "the fixed parameter c = (x, y, z, w), w the real part;\n"
+            ImGui::SetTooltip(julia ? "the fixed parameter c = (x, y, z, w);\n"
                                       "the point in 4D supplies z0"
-                                    : "the fixed start z0 = (x, y, z, w), w the real part;\n"
+                                    : "the fixed start z0 = (x, y, z, w);\n"
                                       "the point in 4D supplies c");
     }
     edited |= ImGui::SliderInt("iterations", &state.max_iterations, 16, 100000, "%d",

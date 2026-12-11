@@ -94,12 +94,14 @@ inline constexpr ProgramAlgebra k_program_algebras[] = {
     {"power", "MJ_PAIR 1\n#define MJ_POWER"},
     {"burning_ship", "MJ_PAIR 1\n#define MJ_BURNING_SHIP"},
     {"tricorn", "MJ_PAIR 1\n#define MJ_TRICORN"},
+    {"bristorbrot", "MJ_BRISTORBROT"},
 };
 inline constexpr int k_algebra_count = 1 + static_cast<int>(std::size(k_program_algebras));
 static_assert(static_cast<int>(Algebra::quaternion) == 1 &&
               static_cast<int>(Algebra::bicomplex) == 2 && static_cast<int>(Algebra::power) == 3 &&
               static_cast<int>(Algebra::burning_ship) == 4 &&
-              static_cast<int>(Algebra::tricorn) == 5 && k_algebra_count == 6);
+              static_cast<int>(Algebra::tricorn) == 5 &&
+              static_cast<int>(Algebra::bristorbrot) == 6 && k_algebra_count == 7);
 
 namespace detail {
 
@@ -219,6 +221,8 @@ inline constexpr ProgramSpec k_tool_programs[] = {
      "MJ_ORBIT4 1\n#define MJ_BICOMPLEX 1"},
     {"voxel_field_burning_ship", "fullscreen.vert", "voxel_field.frag",
      "MJ_ORBIT4 1\n#define MJ_PAIR 1\n#define MJ_BURNING_SHIP 1"},
+    {"voxel_field_bristorbrot", "fullscreen.vert", "voxel_field.frag",
+     "MJ_ORBIT4 1\n#define MJ_BRISTORBROT 1"},
 };
 
 } // namespace mj

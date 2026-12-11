@@ -542,6 +542,8 @@ TEST_CASE("every orbit map's Jacobian matches finite differences") {
         {"burning ship 3", {Algebra::burning_ship, false, {}, 3}},
         {"tricorn", {Algebra::tricorn, false, {}, 2}},
         {"tricorn 4", {Algebra::tricorn, false, {}, 4}},
+        {"bristorbrot mandelbrot", {Algebra::bristorbrot, false, {0.1, -0.2, 0.05, 0.0}}},
+        {"bristorbrot julia", {Algebra::bristorbrot, true, {-0.4, 0.3, 0.2, 0.1}}},
     };
     std::mt19937_64 rng(23);
     std::uniform_real_distribution<double> d(-0.6, 0.6);
@@ -577,7 +579,7 @@ TEST_CASE("every orbit map's Jacobian matches finite differences") {
 
 TEST_CASE("the march sees the variants") {
     for (const Formula formula : {Formula::complex_pair, Formula::burning_ship, Formula::tricorn,
-                                  Formula::bicomplex_mandelbrot}) {
+                                  Formula::bicomplex_mandelbrot, Formula::bristorbrot_mandelbrot}) {
         CAPTURE(static_cast<int>(formula));
         ViewState state = jan_startup_view();
         state.formula = formula;
@@ -590,10 +592,26 @@ TEST_CASE("the march sees the variants") {
         state.raymarch.march = MarchStep::distance;
         const RayHit distance = march(state, centre);
         REQUIRE(distance.hit);
-        // Not beyond the surface; the bicomplex DE (Frobenius norm, the larger of two complex
-        // multipliers' share) stops short of it by a few percent.
+        // Not beyond the surface. The bicomplex DE (Frobenius norm, the larger of two complex
+        // multipliers' share) stops short of it by a few percent; the Bristorbrot's, of a map
+        // far from conformal, by more (its views march by escape count).
         CHECK(distance.t <= escape.t * 1.02);
-        CHECK(distance.t >= escape.t * 0.95);
+        CHECK(distance.t >= escape.t * (formula == Formula::bristorbrot_mandelbrot ? 0.8 : 0.95));
         CHECK(focus_distance_at(state, 101, 101, {}).has_value());
     }
+}
+
+TEST_CASE("the Bristorbrot by hand") {
+    // (x^2 - y^2 - z^2, y (2x - z), z (2x + y)), w to 0: at (1, 2, 3, 5) that is
+    // (1 - 4 - 9, 2 (2 - 3), 3 (2 + 2), 0).
+    CHECK(bristorbrot({1, 2, 3, 5}) == Vec4{-12, -2, 12, 0});
+    // On the x axis it is x^2: c = 0.25 is M's cusp (bounded), 0.26 escapes.
+    const Formula4 mandelbrot{Algebra::bristorbrot, false, {}};
+    CHECK_FALSE(escape_4d(mandelbrot, {0.25, 0, 0, 0}, 2000, 2).escaped);
+    CHECK(escape_4d(mandelbrot, {0.26, 0, 0, 0}, 2000, 2).escaped);
+    // The orbit's w is c's after the first step.
+    const Formula4 julia{Algebra::bristorbrot, true, {0, 0, 0, 0.5}};
+    CHECK(orbit4_point(julia, {0.1, 0.2, 0.3, 7}, 3)[3] == 0.5);
+    // The Jacobian at (1, 2, 3) along y: (-4, 2 - 3, 3, 0).
+    CHECK(bristorbrot_derivative({1, 2, 3, 0}, {0, 1, 0, 0}) == Vec4{-4, -1, 3, 0});
 }

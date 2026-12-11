@@ -40,6 +40,11 @@ enum class Formula {
     // k = i j = j i, so k^2 = +1. Mapped as the quaternions.
     bicomplex_mandelbrot,
     bicomplex_julia,
+    // The Bristorbrot (Bristorbrot / Doug Bristor, bristorbrot.org), a 3D map: (x, y, z) <-
+    // (x^2 - y^2 - z^2, y (2x - z), z (2x + y)) + c, with w carried by c alone. Mapped as the
+    // quaternions; his 3D set is the slice w = 0.
+    bristorbrot_mandelbrot,
+    bristorbrot_julia,
 };
 
 // The orbit maps z <- f(z) + c besides the complex pair's z^2 + c, each with a block of shader
@@ -54,6 +59,7 @@ enum class Algebra {
     power,        // complex_pair with power != 2: z^n + c
     burning_ship, // with any power
     tricorn,      // with any power
+    bristorbrot,
 };
 
 inline Algebra algebra(Formula formula, int power = 2) {
@@ -72,6 +78,9 @@ inline Algebra algebra(Formula formula, int power = 2) {
     case Formula::bicomplex_mandelbrot:
     case Formula::bicomplex_julia:
         return Algebra::bicomplex;
+    case Formula::bristorbrot_mandelbrot:
+    case Formula::bristorbrot_julia:
+        return Algebra::bristorbrot;
     }
     return Algebra::none;
 }
@@ -82,7 +91,8 @@ inline bool is_pair(Algebra a) {
 }
 
 inline bool is_julia(Formula formula) {
-    return formula == Formula::quaternion_julia || formula == Formula::bicomplex_julia;
+    return formula == Formula::quaternion_julia || formula == Formula::bicomplex_julia ||
+           formula == Formula::bristorbrot_julia;
 }
 
 // Whether `power` (ViewState) applies to the formula.

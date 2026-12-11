@@ -37,7 +37,10 @@ the world point as c or as the start. The tour's
 two patterns, each with its example in `states/`: higher powers z^n + c (`"power": 3`, on
 the complex pair's (z₀, c)), the Burning Ship and the Tricorn (`"formula": "burning_ship"`,
 `"tricorn"`, also with any power), and the bicomplex numbers (`"bicomplex_mandelbrot"`,
-`"bicomplex_julia"`, mapped as the quaternions). See
+`"bicomplex_julia"`, mapped as the quaternions), and the Bristorbrot
+(`"bristorbrot_mandelbrot"`, `"bristorbrot_julia"`; the fractal is Doug Bristor's,
+[bristorbrot.org](https://bristorbrot.org), credited as "Bristorbrot / Doug Bristor,
+bristorbrot.org"). See
 [Other formulas](docs/TOUR.md#other-formulas). Deep zoom is for the complex pair with power 2
 only.
 

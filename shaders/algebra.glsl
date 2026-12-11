@@ -15,3 +15,6 @@
 #ifdef MJ_BICOMPLEX
 #include "algebra_bicomplex.glsl"
 #endif
+#ifdef MJ_BRISTORBROT
+#include "algebra_bristorbrot.glsl"
+#endif

@@ -129,9 +129,10 @@ TEST_CASE("voxel field matches the CPU orbit") {
 
 TEST_CASE("voxel field of the other orbit maps matches the CPU orbit") {
     const std::pair<Formula, int> cases[] = {
-        {Formula::quaternion_mandelbrot, 2}, {Formula::quaternion_julia, 2},
-        {Formula::bicomplex_mandelbrot, 2},  {Formula::complex_pair, 3},
-        {Formula::burning_ship, 2},          {Formula::tricorn, 2},
+        {Formula::quaternion_mandelbrot, 2},  {Formula::quaternion_julia, 2},
+        {Formula::bicomplex_mandelbrot, 2},   {Formula::complex_pair, 3},
+        {Formula::burning_ship, 2},           {Formula::tricorn, 2},
+        {Formula::bristorbrot_mandelbrot, 2},
     };
     for (const auto& [formula, power] : cases) {
         CAPTURE(formula_name(formula));

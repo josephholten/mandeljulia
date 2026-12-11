@@ -206,6 +206,18 @@ Vec4 bicomplex_multiply(const Vec4& a, const Vec4& b) {
     return {i1, r2, i2, r1};
 }
 
+Vec4 bristorbrot(const Vec4& v) {
+    const double x = v[0], y = v[1], z = v[2];
+    return {x * x - y * y - z * z, y * (2.0 * x - z), z * (2.0 * x + y), 0.0};
+}
+
+Vec4 bristorbrot_derivative(const Vec4& v, const Vec4& d) {
+    const double x = v[0], y = v[1], z = v[2];
+    return {2.0 * (x * d[0] - y * d[1] - z * d[2]),
+            2.0 * y * d[0] + (2.0 * x - z) * d[1] - y * d[2],
+            2.0 * z * d[0] + z * d[1] + (2.0 * x + y) * d[2], 0.0};
+}
+
 namespace {
 
 // The complex pair variants: f(z) = g(z)^n with the fold g (identity, |Re| + |Im| i, conj).
@@ -255,6 +267,8 @@ Vec4 Formula4::f(const Vec4& z) const {
         return quaternion_square(z);
     case Algebra::bicomplex:
         return bicomplex_multiply(z, z);
+    case Algebra::bristorbrot:
+        return bristorbrot(z);
     case Algebra::power:
     case Algebra::burning_ship:
     case Algebra::tricorn: {
@@ -273,6 +287,8 @@ Vec4 Formula4::df(const Vec4& z, const Vec4& d) const {
         return quaternion_square_derivative(z, d);
     case Algebra::bicomplex:
         return 2.0 * bicomplex_multiply(z, d);
+    case Algebra::bristorbrot:
+        return bristorbrot_derivative(z, d);
     case Algebra::power:
     case Algebra::burning_ship:
     case Algebra::tricorn: {

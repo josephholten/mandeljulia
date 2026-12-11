@@ -288,6 +288,8 @@ Deviations, deliberate:
   of the Jacobian divided by its largest entry, as their squares overflow fp32. (Mesa puts a
   1 into column 3 of `mat4x2(1.0)`; the initial Jacobian is spelled out.) Programs are built
   lazily, so each block costs only shader-validation time (the `shaders` test: ~2 min).
+  The Bristorbrot (Bristorbrot / Doug Bristor, bristorbrot.org) is an R⁴ "algebra" too: its
+  3D polynomial map on (x, y, z) with w ↦ 0, as widely quoted; not checked against his site.
 
 Deliberate deviations from Jan that are not flags, because they fix precision rather than change the method:
 

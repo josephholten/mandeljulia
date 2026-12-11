@@ -206,6 +206,8 @@ TEST_CASE("the other formulas' fields") {
         {"tricorn", Algebra::tricorn},
         {"bicomplex_mandelbrot", Algebra::bicomplex},
         {"bicomplex_julia", Algebra::bicomplex},
+        {"bristorbrot_mandelbrot", Algebra::bristorbrot},
+        {"bristorbrot_julia", Algebra::bristorbrot},
     };
     for (const auto& [name, expected] : formulas) {
         CAPTURE(name);

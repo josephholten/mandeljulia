@@ -33,8 +33,9 @@ struct Bounds {
 };
 
 inline constexpr std::string_view k_formula_names[] = {
-    "complex_pair", "surface", "quaternion_mandelbrot", "quaternion_julia",
-    "burning_ship", "tricorn", "bicomplex_mandelbrot",  "bicomplex_julia"};
+    "complex_pair",           "surface",          "quaternion_mandelbrot", "quaternion_julia",
+    "burning_ship",           "tricorn",          "bicomplex_mandelbrot",  "bicomplex_julia",
+    "bristorbrot_mandelbrot", "bristorbrot_julia"};
 inline constexpr std::string_view k_precision_names[] = {"auto", "float", "perturbation"};
 inline constexpr std::string_view k_march_step_names[] = {"escape_count", "distance"};
 inline constexpr std::string_view k_hit_refine_names[] = {"none", "bisect"};

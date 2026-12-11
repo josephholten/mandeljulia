@@ -67,8 +67,9 @@ struct Orbit {
 Orbit orbit_with_derivatives(const Vec4& p, int steps, double bailout2);
 
 // --- The other orbit maps z <- f(z) + c (Algebra) ------------------------------------------
-// R^4 algebras (Jan's quaternions, bicomplex numbers): z in R^4, f(z) = z^2 with the algebra's
-// product; the world point p is c with z0 = fixed.z0 (*_mandelbrot), or z0 with c = fixed.c
+// R^4 algebras (Jan's quaternions, bicomplex numbers; also the Bristorbrot's 3D map): z in R^4,
+// f(z) = z^2 with the algebra's product; the world point p is c with z0 = fixed.z0 (*_mandelbrot),
+// or z0 with c = fixed.c
 // (*_julia). Complex pair variants (z^n, Burning Ship, Tricorn): z in C, stored as (x, y, 0, 0),
 // on the world point (z0, c) as the complex pair. Only f and its derivative depend on the
 // algebra. Shaders: orbit4.glsl with algebra_<name>.glsl.
@@ -82,6 +83,12 @@ Vec4 quaternion_square_derivative(const Vec4& q, const Vec4& d);
 // (z1 u1 - z2 u2) + (z1 u2 + z2 u1) j with z1 = w + x i, z2 = y + z i. Commutative, so the
 // derivative of z^2 along d is 2 z d.
 Vec4 bicomplex_multiply(const Vec4& a, const Vec4& b);
+
+// The Bristorbrot (Bristorbrot / Doug Bristor, bristorbrot.org) on (x, y, z), the 3D original
+// as widely quoted: (x^2 - y^2 - z^2, y (2x - z), z (2x + y)); w maps to 0, so the orbit's w is
+// c's. Not checked against bristorbrot.org, which refuses automated fetches.
+Vec4 bristorbrot(const Vec4& v);
+Vec4 bristorbrot_derivative(const Vec4& v, const Vec4& d);
 
 struct Formula4 {
     Algebra algebra = Algebra::quaternion;

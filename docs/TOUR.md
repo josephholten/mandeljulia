@@ -444,6 +444,15 @@ overlay's *examples* list.
   look boxy: [`bicomplex_mandelbrot.json`](../states/bicomplex_mandelbrot.json) is the slice
   z = 0, the "Tetrabrot". The Julia set of c = −0.56 + 0.375 i − 0.375 j + 0.44 k is the
   rabbit's filled Julia set times the basilica's.
+- **The Bristorbrot** (Bristorbrot / Doug Bristor, [bristorbrot.org](https://bristorbrot.org)):
+  his 3D map (x, y, z) ↦ (x² − y² − z², y (2x − z), z (2x + y)) + c, as it is widely quoted
+  (the formula has not been checked against his site, which refuses automated fetches).
+  `bristorbrot_mandelbrot` and `bristorbrot_julia` map it as the quaternions, with w carried
+  by c alone, so his 3D set is the slice w = 0; away from it w only adds w² to |z|², and the
+  set thins out as |w| grows. [`bristorbrot.json`](../states/bristorbrot.json) shows that slice at 12
+  iterations, where the x axis carries the Mandelbrot set's spine. The map is far from
+  conformal, so its distance estimate stops well short of the surface: view it with the
+  escape-count march (the default), lit by the Jacobian normal.
 
 ## Complex functions
 
