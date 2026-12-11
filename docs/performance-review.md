@@ -239,6 +239,10 @@ reproduce the same image, and `auto` changes the image with the hardware. As an 
 exploring it is worth having. With BLA, deep views now need it much less: the minibrot at a
 100000 limit renders in 290 ms.
 
+Since then implemented as an opt-in, content-driven and without the motion half, with the
+probe in the viewer and the count stored in the state: `iterations_mode: adaptive`, measured
+in [flags.md](flags.md).
+
 ## Remaining opportunities, ranked
 
 1. **A BLA-free shader variant** chosen per view (as the raymarcher's feature variants

@@ -196,3 +196,74 @@ At 1e-3 the fp32 side is as noisy as it was against perturbation before. In the 
 zooming through 1e-9 shows no blocky frame: until the reference arrives, pairs draw instead of
 fp32. With `surface.color_mode: period`, the interior stays black below 1e-3, as it did with
 perturbation.
+
+## `iterations_mode`: keep `fixed`; `adaptive` as an opt-in for exploring
+
+`fixed` (Jan's) draws with the state's `iterations`. `adaptive` (2D slices of z² + c) lets the
+viewer set `iterations` itself (`core/iterations.hpp`): once the view has changed, at most
+every 0.15 s, a probe draws it at 135 lines with 4× the current count and keeps the count
+below which all but 0.1% of the probe's pixels escape, times 1.25. If more than that share
+still escapes in the probe's upper half, the count rises to the probe's and the next probe
+looks 4× further. It drops only below half of what it was, and stays when almost nothing
+escapes in the probe (deep inside a minibrot). The viewer stores the count it arrived at in
+the state, so Ctrl+S, F12 and paths keep it, and mjrender draws the same image without
+probing. While a path plays, its keyframes set the count. 3D is never adapted.
+
+Measured with `mjbench --adapt --against 10`: the viewer's adaptation at rest, then the share
+of pixels whose class (bounded or escaped) differs from a render with 10× the larger of the
+two counts, at a quarter of the linear size. Median ms at 1920×1080.
+
+| View | fixed: it | ms | class differs | adaptive: it | ms | class differs |
+|---|---:|---:|---:|---:|---:|---:|
+| 2d_mandelbrot | 500 | 3.8 | 0.062% | 500 | 3.8 | 0.062% |
+| 2d_seahorse | 2000 | 19.4 | 1.441% | 30000 | 163.9 | 0.073% |
+| 2d_tilted | 500 | 3.8 | 0.039% | 190 | 1.9 | 0.122% |
+| 2d_deep_spiral_1e-10 | 6000 | 88.7 | 0.000% | 1200 | 89.8 | 0.017% |
+| 2d_deep_spiral_1e-20 | 6000 | 89.6 | 0.000% | 1700 | 93.7 | 0.004% |
+| 2d_deep_spiral_1e-50 | 6000 | 97.8 | 0.000% | 2900 | 93.6 | 0.001% |
+| 2d_deep_spiral_1e-100 | 6000 | 91.4 | 0.000% | 6000 | 86.4 | 0.000% |
+| 2d_deep_minibrot | 30000 | 318.5 | 0.262% | 100000 | 415.3 | 0.059% |
+| spiral at 1e-2, 500 it¹ | 500 | 9.0 | 3.491% | 16000 | 96.0 | 0.078% |
+| spiral at 1e-4, 500 it¹ | 500 | 21.6 | 0.826% | 970 | 24.6 | 0.016% |
+| spiral at 1e-6, 500 it¹ | 500 | 34.2 | 1.502% | 1100 | 33.4 | 0.009% |
+| seahorse at 5e-3, 500 it¹ | 500 | 10.6 | 6.344% | 30000 | 163.7 | 0.073% |
+| needle at 1e-6, 500 it¹ | 500 | 18.0 | 0.198% | 820 | 15.7 | 0.020% |
+| minibrot at 1e-12, 500 it¹ | 500 | 58.2 | 100.000% | 3000 | 274.3 | 0.008% |
+| 3d_jan_default | 500 | 33.1 | 0.000%² | not adapted | | |
+
+¹ Where zooming from `mandelbrot.json` gets without touching the slider: the spiral and
+minibrot points of `bench/2d_deep_*`, the seahorse valley at −0.7463 + 0.1102i, the needle
+at −1.7688 − 0.0017i. ² Rays that hit or miss, against 5000 iterations.
+
+What decided it:
+- Where the state's count is too low, adaptive fixes the picture (the minibrot at 1e-12 is
+  black at 500), but it costs what the picture needs: escape counts near the boundary have
+  a long tail, so boundary-heavy views pay 8–17× (seahorse valley 19 → 164 ms, the spiral at
+  1e-2 9 → 96 ms). A stricter share (0.05%) took the seahorse to 63000 iterations and
+  275 ms; a looser one (0.2%) to 14000 and 91 ms, but also lowered `2d_mandelbrot` to 210
+  iterations with 0.145% of its pixels changing class.
+- Where the state's count is generous (the deep spirals' 6000), adaptive lowers it at the
+  same cost: these views have no interior, and escaping pixels stop by themselves.
+- On the deep minibrot it trades 30% more time for a quarter of the misclassified pixels.
+
+So adaptive is not "equal or better quality at equal or lower cost on most views": it is
+better quality at a cost that grows with the view, and slower on deep boundary views.
+`fixed` stays the default. `adaptive` is useful while exploring, where a black minibrot or
+an eroded spiral is worse than a slower frame (the adaptive resolution absorbs the cost
+while the view moves).
+
+Interactions:
+- Deep zoom: the viewer computes references with the probe's count (4× the drawn one), so
+  the probe and the image always have a reference long enough; a raised count asks for a
+  new one like any other change.
+- The period colouring of the 2D interior depends on the count only through which pixels
+  are inside.
+- Saved states store the adapted count: a state file, a screenshot's metadata and mjrender
+  give the image the viewer showed. Opened in the viewer, such a state is probed again from
+  that count, which stays unless the view needs more, or less than half of it.
+
+3D, for comparison: Jan's 500 iterations are more than his views need. At 200 the image
+differs from 500 in 0.01% (`3d_jan_default`) and 0.2% (`3d_close`) of pixels and draws
+20–28% faster (33.2 → 26.0, 31.3 → 22.5, `3d_rotated` 21.5 → 17.3 ms); below 160
+(`shading_iterations`, Jan's normal) the shading changes visibly. The iterations define the
+3D shape, so it is not adapted; a lower 3D default would be a decision of its own.

@@ -3,6 +3,7 @@
 // the same scenes twice. Needs a real GPU to mean anything; llvmpipe numbers are relative only.
 
 #include "core/compat.hpp"
+#include "core/iterations.hpp"
 #include "core/state.hpp"
 #include "gpu/headless.hpp"
 #include "gpu/offscreen.hpp"
@@ -30,8 +31,16 @@ constexpr const char* k_usage = R"(usage: mjbench [options] SCENE...
                     (repeatable)
   --shaders DIR     read shaders from DIR
   --preview         time the viewer's drawing of a moving view (coarser 3D steps)
+  --adapt           iterations_mode adaptive: before timing, adapt the iterations as the
+                    viewer does at rest (2D slices of z^2 + c), and report the count
+  --against F       image quality against F times the iterations: the share of pixels whose
+                    class differs (2D: bounded or escaped; 3D: hit or missed), and in 2D the
+                    escape counts below which all but 1%, 0.1% and 0.01% of pixels escape
   --csv             one line per scene: name,ms_median,ms_min,mpix_per_s,work,hit_fraction,
-                    reference_s (deep 2D scenes: seconds for the reference orbit, else 0)
+                    reference_s (deep 2D scenes: seconds for the reference orbit, else 0),
+                    and with --against: class_differs,n_1%,n_0.1%,n_0.01%; with --adapt:
+                    iterations (with --adapt, --against counts from the larger of the
+                    state's and the adapted iterations)
 )";
 
 struct Options {
@@ -39,7 +48,8 @@ struct Options {
     std::vector<std::string> settings;
     std::filesystem::path shader_dir;
     int width = 1920, height = 1080, frames = 10;
-    bool csv = false, preview = false;
+    int against = 0;
+    bool csv = false, preview = false, adapt = false;
 };
 
 bool parse_int(std::string_view text, int& out) {
@@ -58,11 +68,16 @@ Result<Options> parse(int argc, char** argv) {
             o.csv = true;
         else if (arg == "--preview")
             o.preview = true;
+        else if (arg == "--adapt")
+            o.adapt = true;
         else if (arg == "--set" && has_value)
             o.settings.emplace_back(argv[++i]);
         else if (arg == "--shaders" && has_value)
             o.shader_dir = argv[++i];
-        else if (arg == "--frames" && has_value) {
+        else if (arg == "--against" && has_value) {
+            if (!parse_int(argv[++i], o.against) || o.against < 2)
+                return fail("--against: expected an integer factor of at least 2");
+        } else if (arg == "--frames" && has_value) {
             if (!parse_int(argv[++i], o.frames))
                 return fail("--frames: expected a positive integer");
         } else if (arg == "--size" && has_value) {
@@ -84,7 +99,13 @@ struct Work {
     double mean = 0.0; // 3D: march steps per ray; 2D: iterations per pixel
     double p95 = 0.0;
     double hit_fraction = 0.0; // 3D: rays that hit; 2D: pixels that stay bounded
+    std::vector<float> pixels; // the values output
 };
+
+// Whether a values pixel counts as inside: 3D a hit, 2D bounded.
+bool inside(const ViewState& state, const float* p) {
+    return state.slice_dim == 3 ? p[0] >= 0.0f : p[0] < 0.0f;
+}
 
 // The values output at a quarter of the linear size is enough for the averages.
 Result<Work> measure_work(Renderer& values, const ViewState& state, int width, int height) {
@@ -108,7 +129,46 @@ Result<Work> measure_work(Renderer& values, const ViewState& state, int width, i
     std::ranges::sort(work);
     result.p95 = work[static_cast<size_t>(0.95 * static_cast<double>(work.size() - 1))];
     result.hit_fraction = static_cast<double>(hits) / static_cast<double>(work.size());
+    result.pixels = std::move(*pixels);
     return result;
+}
+
+// --against: the same view with `factor` times the iterations as the reference.
+struct Quality {
+    double class_differs = 0.0; // share of pixels inside at one count and not the other
+    int needed[3] = {0, 0, 0};  // 2D: all but 1%, 0.1%, 0.01% of the pixels escape below
+};
+
+Result<Quality> measure_quality(Renderer& values, const ViewState& state, const Work& work,
+                                int factor, int base, int width, int height) {
+    ViewState more = state;
+    more.max_iterations =
+        static_cast<int>(std::min<long long>(100'000'000, static_cast<long long>(factor) * base));
+    if (use_perturbation(more)) {
+        // Its own reference, long enough for the higher count; the next scene sets its own.
+        values.set_reference(nullptr);
+        prepare_reference(values, more);
+    }
+    const int w = std::max(1, width / 4), h = std::max(1, height / 4);
+    auto pixels = render_values(values, more, w, h);
+    if (!pixels) return mj::unexpected(pixels.error());
+    Quality q;
+    size_t differs = 0;
+    std::vector<float> escapes; // 2D: the escape counts at the higher limit
+    for (size_t i = 0; i < pixels->size(); i += 4) {
+        differs += inside(state, &work.pixels[i]) != inside(state, &(*pixels)[i]);
+        if (state.slice_dim == 2 && (*pixels)[i] >= 0.0f) escapes.push_back((*pixels)[i + 1]);
+    }
+    const size_t total = pixels->size() / 4;
+    q.class_differs = static_cast<double>(differs) / static_cast<double>(total);
+    std::ranges::sort(escapes);
+    const double shares[] = {0.01, 0.001, 0.0001};
+    for (int k = 0; k < 3; ++k) {
+        const auto later = static_cast<size_t>(shares[k] * static_cast<double>(total));
+        q.needed[k] =
+            escapes.size() > later ? static_cast<int>(escapes[escapes.size() - 1 - later]) + 1 : 0;
+    }
+    return q;
 }
 
 } // namespace
@@ -147,6 +207,23 @@ int main(int argc, char** argv) {
                 if (auto applied = apply_setting(*state, setting); !applied)
                     state = mj::unexpected(applied.error());
         double reference_seconds = 0.0;
+        const int state_iterations = state ? state->max_iterations : 0;
+        int rounds = 0;
+        if (state && o.adapt) state->iterations_mode = IterationMode::adaptive;
+        if (state && o.adapt && adapts_iterations(*state)) {
+            // As the viewer at rest: probe until the count stays.
+            for (; rounds < 12; ++rounds) {
+                auto adapted = probe_and_adapt(values, *state, std::max(1, o.width / 8),
+                                               std::max(1, o.height / 8));
+                if (!adapted) {
+                    state = mj::unexpected(adapted.error());
+                    break;
+                }
+                if (*adapted == state->max_iterations) break;
+                state->max_iterations = *adapted;
+            }
+            values.set_reference(nullptr);
+        }
         if (state) {
             if (too_deep_for_build(*state))
                 std::fprintf(stderr, "mjbench: %s: deeper than this build supports (no MPFR)\n",
@@ -166,6 +243,19 @@ int main(int argc, char** argv) {
             ++failures;
             continue;
         }
+        Quality quality;
+        if (o.against > 0) {
+            auto measured = measure_quality(values, *state, *work, o.against,
+                                            std::max(state_iterations, state->max_iterations),
+                                            o.width, o.height);
+            if (!measured) {
+                std::fprintf(stderr, "mjbench: %s: %s\n", scene.string().c_str(),
+                             measured.error().message.c_str());
+                ++failures;
+                continue;
+            }
+            quality = *measured;
+        }
         std::vector<double> sorted = *times;
         std::ranges::sort(sorted);
         const double median = sorted[sorted.size() / 2], fastest = sorted.front();
@@ -176,13 +266,31 @@ int main(int argc, char** argv) {
             deep ? mj::format("{:.3f} s, {} points, {}", reference_seconds,
                                renderer.reference()->length(), renderer.reference()->arithmetic)
                  : "";
-        if (o.csv)
-            std::printf("%s,%.3f,%.3f,%.2f,%.2f,%.4f,%.4f\n", name.c_str(), median, fastest, mpix,
+        if (o.csv) {
+            std::printf("%s,%.3f,%.3f,%.2f,%.2f,%.4f,%.4f", name.c_str(), median, fastest, mpix,
                         work->mean, work->hit_fraction, reference_seconds);
-        else
+            if (o.against > 0)
+                std::printf(",%.5f,%d,%d,%d", quality.class_differs, quality.needed[0],
+                            quality.needed[1], quality.needed[2]);
+            if (o.adapt) std::printf(",%d", state->max_iterations);
+            std::printf("\n");
+        } else {
             std::printf("%-24s %9.2f %9.2f %9.1f %7.1f/%-8.0f %5.1f%%  %s\n", name.c_str(), median,
                         fastest, mpix, work->mean, work->p95, 100.0 * work->hit_fraction,
                         reference.c_str());
+            if (o.adapt && adapts_iterations(*state))
+                std::printf("%-24s adapted: %d iterations (state: %d) after %d probes\n", "",
+                            state->max_iterations, state_iterations, rounds + 1);
+            if (o.against > 0)
+                std::printf(
+                    "%-24s against %dx iterations: %.3f%% of pixels change class%s\n", "",
+                    o.against, 100.0 * quality.class_differs,
+                    state->slice_dim == 2
+                        ? mj::format("; all but 1% / 0.1% / 0.01% escape below {} / {} / {}",
+                                     quality.needed[0], quality.needed[1], quality.needed[2])
+                              .c_str()
+                        : "");
+        }
     }
     return failures == 0 ? 0 : 1;
 }

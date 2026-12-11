@@ -106,6 +106,7 @@ default is always Jan's behaviour. Measured comparisons with images: [docs/flags
 | `raymarch.refine` | `none`: the hit is the first bounded sample | `bisect`: bisection to half a pixel between the last escaping and the first bounded sample | Measured: +25–80% (inside tests run all iterations), little visible gain with `normal: escape` |
 | `raymarch.normal` | `shading_limit`: ∇\|z_N\| at the hit, N = min(iterations, 160) | `escape`: ∇\|z_n\| at the last escaping sample, n its escape count | Jan's hit is *inside*; for points in an attracting basin ∇\|z_N\| has no geometric meaning, and its sign depends on where z_N sits on the cycle. Measured: `escape` removes the dark blotches at no cost; recommended default |
 | `raymarch.mid_guard` | on: one extra orbit at the midpoint of steps > max(0.02, 4h) | off | In escape-count mode steps are ≤ 1/75 < 0.02, so it never fires there; in DE mode it costs one orbit per long step. Measure |
+| `iterations_mode` | `fixed`: the state's `iterations` | `adaptive` (2D slices of z² + c): the viewer sets `iterations` from a small probe of the view (`core/iterations.hpp`) and stores it in the state, so saved states and mjrender reproduce its image | Measured: fixes views whose count is too low (a minibrot at 1e-12 drawn at 500: 100% → 0.008% of pixels misclassified), at what they need (seahorse valley 8×, deep minibrot +30%); stays opt-in |
 
 Candidates not implemented yet:
 
@@ -447,7 +448,7 @@ cheap.
 - DE marching with a pixel-cone ε. Bounding-sphere clip, as Jan does.
 - Normal from the same orbit pass (Jacobian reuse — Jan already does this).
 - Progressive rendering: reduced resolution while moving, accumulate when still, cancel on input.
-- Adaptive iteration limit from zoom level.
+- Adaptive iteration limit: content-driven, opt-in (`iterations_mode: adaptive`, docs/flags.md); a depth formula cannot work, since views at the same depth need from 1300 (a spiral at 1e-10) to 60000 (a minibrot at 5e-21) iterations.
 - `bench/` scenes in CI-friendly form; every flag flip and optimisation comes with numbers.
 
 ## Shaders and compile times

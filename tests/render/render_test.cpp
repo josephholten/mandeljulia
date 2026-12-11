@@ -11,6 +11,7 @@
 #include "core/expression.hpp"
 #include "core/formulas.hpp"
 #include "core/image.hpp"
+#include "core/iterations.hpp"
 #include "core/perturbation.hpp"
 #include "gpu/accumulator.hpp"
 #include "gpu/headless.hpp"
@@ -175,8 +176,7 @@ TEST_CASE("pairs of floats agree with the CPU where fp32 cannot") {
         REQUIRE_MESSAGE(values, (values ? "" : values.error().message));
         REQUIRE(renderer.last_draw_mode() == DrawMode::double_float);
         std::vector<double> smooth_differences;
-        const auto [status_mismatch, iteration_mismatch] =
-            mismatches(*values, &smooth_differences);
+        const auto [status_mismatch, iteration_mismatch] = mismatches(*values, &smooth_differences);
         state.precision = Precision::float32;
         auto float_values = render_values(renderer, state, w, h);
         REQUIRE(float_values);
@@ -191,9 +191,8 @@ TEST_CASE("pairs of floats agree with the CPU where fp32 cannot") {
         const double pixels = w * h;
         MESSAGE(scene.filename().string()
                 << ": escape status differs " << status_mismatch << ", step count differs "
-                << iteration_mismatch << ", smooth difference median " << percentile(0.5)
-                << " p95 " << percentile(0.95) << "; in fp32 " << float_status << " and "
-                << float_steps);
+                << iteration_mismatch << ", smooth difference median " << percentile(0.5) << " p95 "
+                << percentile(0.95) << "; in fp32 " << float_status << " and " << float_steps);
         // ~44 bits against double's 53: in the densest filaments, where orbits of several
         // hundred steps amplify the difference past a pixel, step counts differ (as in the
         // perturbation test's comparison with exact iteration, which allows 5%). Elsewhere
@@ -205,6 +204,43 @@ TEST_CASE("pairs of floats agree with the CPU where fp32 cannot") {
         CHECK(float_status + float_steps > 10 * (status_mismatch + iteration_mismatch + 1));
     }
     if (k_have_double_float) CHECK(scenes_checked > 0);
+}
+
+TEST_CASE("adaptive iterations raise a count too low for the view") {
+    // seahorse_valley with 300 iterations: many boundary pixels drawn as inside.
+    ViewState state = load(k_scenes / "seahorse_valley.json");
+    state.max_iterations = 300;
+    state.iterations_mode = IterationMode::adaptive;
+    Renderer values(shaders(), context().target(), RenderOutput::values);
+    constexpr int w = 96, h = 60;
+    int adapted = state.max_iterations;
+    for (int round = 0; round < 8; ++round) {
+        auto next = probe_and_adapt(values, state, w, h);
+        REQUIRE(next);
+        if (*next == state.max_iterations) break;
+        state.max_iterations = *next;
+        adapted = *next;
+    }
+    // Pixels inside at a count and escaping at 10x the adapted one.
+    ViewState reference = state;
+    reference.max_iterations = 10 * adapted;
+    auto truth = render_values(values, reference, w, h);
+    REQUIRE(truth);
+    auto wrong = [&](int iterations) {
+        ViewState s = state;
+        s.max_iterations = iterations;
+        auto v = render_values(values, s, w, h);
+        REQUIRE(v);
+        int count = 0;
+        for (size_t i = 0; i < v->size(); i += 4) count += ((*v)[i] < 0.0f) != ((*truth)[i] < 0.0f);
+        return count;
+    };
+    const int fixed = wrong(300), adaptive = wrong(adapted);
+    MESSAGE("adapted 300 -> " << adapted << "; pixels inside that escape at " << 10 * adapted
+                              << ": " << fixed << " -> " << adaptive << " of " << w * h);
+    CHECK(adapted > 300);
+    CHECK(adaptive * 4 < fixed);
+    CHECK(adaptive <= static_cast<int>(2 * k_adaptive_share * w * h) + 1);
 }
 
 TEST_CASE("perturbation values agree with the CPU at deep zoom") {

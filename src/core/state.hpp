@@ -383,6 +383,10 @@ enum class Precision {
                   // perturbation where the GPU path lacks them (WebGL)
 };
 
+// Where `iterations` comes from in the viewer: the state (Jan), or the view's content
+// (core/iterations.hpp; 2D slices of z^2 + c only).
+enum class IterationMode { fixed, adaptive };
+
 struct ViewState {
     Formula formula = Formula::complex_pair;
     ComplexFunction function; // formula surface
@@ -393,6 +397,7 @@ struct ViewState {
     bool bla = true;
     Frame frame;
     int max_iterations = 500;
+    IterationMode iterations_mode = IterationMode::fixed;
     double bailout = 256.0; // escape radius (2D)
     Palette palette;
     Raymarch raymarch;

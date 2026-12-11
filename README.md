@@ -399,7 +399,14 @@ in every scene, which is how the behaviour flags were compared
 ```sh
 ./build/release/mjbench bench/*.json
 ./build/release/mjbench --set raymarch.normal=escape bench/3d_*.json
+./build/release/mjbench --against 10 bench/2d_seahorse.json   # pixels that 10x iterations change
+./build/release/mjbench --adapt --against 10 bench/2d_*.json  # adaptive iterations against fixed
 ```
+
+`"iterations_mode": "adaptive"` in a 2D state lets the viewer choose `iterations` from what the
+view shows, raising it as you zoom (and the frame time with it); the default `"fixed"` keeps
+the state's count. The count the viewer arrives at is saved with the state, so mjrender
+renders the same image. See [docs/flags.md](docs/flags.md) for why it is not the default.
 
 `mjrender` takes the same `--set` options. In the viewer, `MJ_FRAME_LOG=1 ./build/dev/mj`
 (on the web `?frame_log=1`, in the browser console) logs every frame: its time, the seconds
