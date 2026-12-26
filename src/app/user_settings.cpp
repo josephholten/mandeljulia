@@ -118,6 +118,7 @@ void rebuild_bindings(UserSettings& user) {
 void load_user_settings(UserSettings& user, const SettingsEnvironment& environment) {
     user.settings = Settings{};
     user.error.clear();
+    user.note.clear();
     std::vector<std::string> unknown;
 #ifdef __EMSCRIPTEN__
     (void)environment;
@@ -125,6 +126,7 @@ void load_user_settings(UserSettings& user, const SettingsEnvironment& environme
     if (const std::string text = web::load_settings(); !text.empty()) {
         if (auto parsed = parse_settings(text)) {
             user.settings = std::move(parsed->settings);
+            user.note = std::move(parsed->note);
             unknown = std::move(parsed->unknown_keys);
         } else {
             user.error = "browser storage: " + parsed.error().message;
@@ -138,6 +140,7 @@ void load_user_settings(UserSettings& user, const SettingsEnvironment& environme
         if (auto loaded = load_settings_file(location.file)) {
             if (*loaded) {
                 user.settings = std::move((*loaded)->settings);
+                user.note = std::move((*loaded)->note);
                 unknown = std::move((*loaded)->unknown_keys);
             } else {
                 user.error = loaded->error().message;
@@ -149,6 +152,7 @@ void load_user_settings(UserSettings& user, const SettingsEnvironment& environme
         user.problems = mj::format("{}: unknown key, ignored{}{}", key,
                                    user.problems.empty() ? "" : "\n", user.problems);
     log_problems(user);
+    if (!user.note.empty()) SDL_Log("%s", user.note.c_str());
 }
 
 void settings_changed(UserSettings& user, bool force) {

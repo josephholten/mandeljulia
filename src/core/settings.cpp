@@ -5,9 +5,11 @@
 
 #include <yyjson.h>
 
+#include <algorithm>
 #include <fstream>
 #include <memory>
 #include <sstream>
+#include <utility>
 
 namespace mj {
 namespace {
@@ -77,7 +79,8 @@ template <class V, same_or_const<Settings> Self> void describe(V& v, Self& s) {
         v.object("keys", object);
     }
     v.object("mouse", s.mouse);
-    v.number("move_speed", s.move_speed, {0.01, 20.0});
+    v.number("move_speed", s.move_speed, {k_move_speeds.min, k_move_speeds.max});
+    v.number("turn_speed", s.turn_speed, {k_turn_speeds.min, k_turn_speeds.max});
     v.object("navigation", s.navigation);
     v.boolean("overlay", s.overlay);
     v.text("start", s.start);
@@ -99,11 +102,66 @@ ButtonNames default_buttons() {
     return names;
 }
 
+KeyNames classic_keys() {
+    Settings s; // for keys() above
+    const auto bind = [&](Action action, std::vector<std::string> names) {
+        keys(s, action) = std::move(names);
+    };
+    for (const Action a :
+         {Action::go_forward, Action::go_back, Action::go_up, Action::go_down, Action::fourth,
+          Action::roll_left, Action::roll_right, Action::dial, Action::console})
+        bind(a, {});
+    bind(Action::move_up, {"Space"});
+    bind(Action::move_down, {"C"});
+    bind(Action::move_forward, {"W"});
+    bind(Action::move_back, {"S"});
+    bind(Action::move_4d_plus, {"E"});
+    bind(Action::move_4d_minus, {"Q"});
+    constexpr std::pair<Action, Action> rotations[] = {
+        {Action::rotate_xy, Action::rotate_xy_back}, {Action::rotate_xz, Action::rotate_xz_back},
+        {Action::rotate_xw, Action::rotate_xw_back}, {Action::rotate_yz, Action::rotate_yz_back},
+        {Action::rotate_yw, Action::rotate_yw_back}, {Action::rotate_zw, Action::rotate_zw_back}};
+    for (size_t i = 0; i < std::size(rotations); ++i) {
+        bind(rotations[i].first, {mj::format("{}", i + 1)});
+        bind(rotations[i].second, {mj::format("Shift+{}", i + 1)});
+    }
+    constexpr std::pair<Action, Action> faces[] = {{Action::face_x, Action::face_x_minus},
+                                                   {Action::face_y, Action::face_y_minus},
+                                                   {Action::face_z, Action::face_z_minus},
+                                                   {Action::face_w, Action::face_w_minus}};
+    for (size_t i = 0; i < std::size(faces); ++i) {
+        bind(faces[i].first, {mj::format("F{}", i + 1)});
+        bind(faces[i].second, {mj::format("Shift+F{}", i + 1)});
+    }
+    bind(Action::carry_light, {"L"});
+    bind(Action::autofocus, {"F"});
+    bind(Action::autofocus_lock, {"Shift+F"});
+    bind(Action::approach, {"G"});
+    bind(Action::upright, {"U"});
+    bind(Action::overlay, {"Tab", "Return"});
+    return s.keys;
+}
+
+ButtonNames classic_buttons() {
+    Settings s;
+    s.mouse.buttons = {};
+    buttons(s, Manipulator::orbit) = {"Left"};
+    buttons(s, Manipulator::pan) = {"Right", "Middle", "Shift+Left"};
+    buttons(s, Manipulator::zoom) = {"Wheel"};
+    buttons(s, Manipulator::rotate_4d_y) = {"Shift+Wheel"};
+    buttons(s, Manipulator::rotate_4d_x) = {"Alt+Wheel"};
+    return s.mouse.buttons;
+}
+
 void apply_preset(Settings& s, Preset preset) {
-    s.keys = default_keys();
-    s.mouse.buttons = default_buttons();
+    s.keys = classic_keys();
+    s.mouse.buttons = classic_buttons();
     switch (preset) {
     case Preset::mj:
+        s.keys = default_keys();
+        s.mouse.buttons = default_buttons();
+        break;
+    case Preset::classic:
         break;
     case Preset::jan:
         // MandelJulia.py's event loop: left button captures (mouse look, Esc releases), the
@@ -144,6 +202,61 @@ void apply_preset(Settings& s, Preset preset) {
     }
 }
 
+namespace {
+
+// "shift+f1" and "Shift+F1" are the same binding.
+std::string folded(std::string_view name) {
+    std::string out(name);
+    for (char& c : out)
+        if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
+    return out;
+}
+
+// Bindings read over those of layout 1: `was` its defaults, `now` the present ones. Returns the
+// names of what the user had changed.
+template <size_t N, class Info>
+std::string migrate(std::array<std::vector<std::string>, N>& names,
+                    const std::array<std::vector<std::string>, N>& was,
+                    const std::array<std::vector<std::string>, N>& now, const Info (&infos)[N]) {
+    std::string kept;
+    std::vector<std::string> taken;
+    std::array<bool, N> custom{};
+    for (size_t i = 0; i < N; ++i) {
+        custom[i] = names[i] != was[i];
+        if (!custom[i]) continue;
+        kept += (kept.empty() ? "" : ", ") + std::string(infos[i].name);
+        for (const std::string& name : names[i]) taken.push_back(folded(name));
+    }
+    for (size_t i = 0; i < N; ++i) {
+        if (custom[i]) continue;
+        names[i] = now[i];
+        std::erase_if(names[i], [&](const std::string& name) {
+            return std::ranges::find(taken, folded(name)) != taken.end();
+        });
+    }
+    return kept;
+}
+
+// See parse_settings in the header.
+std::string migrate_layout(Settings& s) {
+    for (const Preset preset : {Preset::jan, Preset::minecraft, Preset::paraview}) {
+        Settings then;
+        apply_preset(then, preset);
+        if (s.keys == then.keys && s.mouse.buttons == then.mouse.buttons)
+            return mj::format("settings from before the new controls: the {} preset stays; \"mj\" "
+                              "in the settings tab has the new ones",
+                              k_preset_names[static_cast<size_t>(preset)]);
+    }
+    const std::string keys = migrate(s.keys, classic_keys(), default_keys(), k_actions);
+    const std::string buttons =
+        migrate(s.mouse.buttons, classic_buttons(), default_buttons(), k_manipulators);
+    if (keys.empty() && buttons.empty()) return {};
+    return mj::format("settings from before the new controls: kept your bindings of {}{}{}", keys,
+                      keys.empty() || buttons.empty() ? "" : ", ", buttons);
+}
+
+} // namespace
+
 Result<ParsedSettings> parse_settings(std::string_view text) {
     yyjson_read_err read_error{};
     std::unique_ptr<yyjson_doc, decltype(&yyjson_doc_free)> doc(
@@ -156,14 +269,20 @@ Result<ParsedSettings> parse_settings(std::string_view text) {
     if (!yyjson_is_obj(root)) return mj::unexpected(Error{"expected a JSON object"});
     ParsedSettings parsed;
     json::JsonReader reader(root, "", &parsed.unknown_keys);
+    int layout = 1;
+    reader.integer("layout", layout, 1, 1000);
+    const bool migrates = layout < k_settings_layout;
+    if (migrates) apply_preset(parsed.settings, Preset::classic);
     describe(reader, parsed.settings);
     reader.reject_unknown_keys();
     if (reader.error) return mj::unexpected(*reader.error);
+    if (migrates) parsed.note = migrate_layout(parsed.settings);
     return parsed;
 }
 
 std::string to_json(const Settings& settings) {
     json::JsonWriter writer(1);
+    writer.integer("layout", k_settings_layout, 1, 1000);
     describe(writer, settings);
     return mj::format("{{\n{}\n}}\n", writer.out);
 }

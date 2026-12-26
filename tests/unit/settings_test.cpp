@@ -20,26 +20,34 @@ std::vector<std::string>& buttons(Settings& s, Manipulator manipulator) {
 
 } // namespace
 
-TEST_CASE("the action table: unique names, defaults as they were before settings") {
+TEST_CASE("the action table: unique names, the defaults") {
     std::set<std::string_view> names;
     for (const ActionInfo& action : k_actions) CHECK(names.insert(action.name).second);
     for (const ManipulatorInfo& m : k_manipulators) CHECK(!m.name.empty());
     Settings s;
-    CHECK(keys(s, Action::move_up) == std::vector<std::string>{"Space"});
-    CHECK(keys(s, Action::move_down) == std::vector<std::string>{"C"});
-    CHECK(keys(s, Action::faster) == std::vector<std::string>{"+", "=", "Keypad +"});
-    CHECK(keys(s, Action::rotate_xy_back) == std::vector<std::string>{"Shift+1"});
-    CHECK(keys(s, Action::reset) == std::vector<std::string>{"R", "Home"});
-    CHECK(keys(s, Action::autofocus) == std::vector<std::string>{"F"});
-    CHECK(keys(s, Action::save) == std::vector<std::string>{"Ctrl+S"});
-    CHECK(keys(s, Action::approach) == std::vector<std::string>{"G"});
-    CHECK(keys(s, Action::upright) == std::vector<std::string>{"U"});
+    using Names = std::vector<std::string>;
+    CHECK(keys(s, Action::go_forward) == Names{"W"});
+    CHECK(keys(s, Action::go_up) == Names{"Space"});
+    CHECK(keys(s, Action::fourth) == Names{"Left Shift", "Right Shift"});
+    CHECK(keys(s, Action::roll_right) == Names{"E"});
+    CHECK(keys(s, Action::undo) == Names{"Ctrl+Z"});
+    CHECK(keys(s, Action::dial) == Names{"Tab"});
+    CHECK(keys(s, Action::console) == Names{"Return"});
+    CHECK(keys(s, Action::faster) == Names{"+", "=", "Keypad +"});
+    CHECK(keys(s, Action::reset) == Names{"R", "Home"});
+    CHECK(keys(s, Action::save) == Names{"Ctrl+S"});
+    // Reached by commands and buttons, or the presets.
+    for (const Action a :
+         {Action::autofocus, Action::autofocus_lock, Action::approach, Action::upright,
+          Action::carry_light, Action::face_x, Action::rotate_xy, Action::move_4d_plus})
+        CHECK(keys(s, a).empty());
     CHECK_FALSE(s.navigation.approach); // Jan's defaults: both off
     CHECK_FALSE(s.navigation.upright);
-    CHECK(buttons(s, Manipulator::pan) ==
-          std::vector<std::string>{"Right", "Middle", "Shift+Left"});
-    CHECK(buttons(s, Manipulator::zoom) == std::vector<std::string>{"Wheel"});
-    CHECK(buttons(s, Manipulator::roll).empty());
+    CHECK(buttons(s, Manipulator::orbit) == Names{"Left"});
+    CHECK(buttons(s, Manipulator::tilt) == Names{"Right"});
+    CHECK(buttons(s, Manipulator::pan) == Names{"Middle"});
+    CHECK(buttons(s, Manipulator::zoom) == Names{"Wheel"});
+    CHECK(buttons(s, Manipulator::rotate_4d_y).empty());
 }
 
 TEST_CASE("settings round-trip through JSON") {
@@ -50,6 +58,7 @@ TEST_CASE("settings round-trip through JSON") {
     s.mouse.sensitivity = 0.375;
     s.mouse.invert_y = true;
     s.move_speed = 2.5;
+    s.turn_speed = 0.3;
     s.navigation.upright = true;
     s.overlay = false;
     s.start = "tour/seahorse \"quoted\"";
@@ -61,14 +70,72 @@ TEST_CASE("settings round-trip through JSON") {
 }
 
 TEST_CASE("a partial file keeps the defaults of what it leaves out") {
-    auto parsed = parse_settings(R"({"keys": {"move_down": ["Left Shift"]}, "overlay": false,
-                                     "navigation": {"approach": true}})");
+    auto parsed = parse_settings(R"({"layout": 2, "keys": {"go_down": ["Left Shift"]},
+                                     "overlay": false, "navigation": {"approach": true}})");
     REQUIRE(parsed);
     Settings expected;
-    keys(expected, Action::move_down) = {"Left Shift"};
+    keys(expected, Action::go_down) = {"Left Shift"};
     expected.overlay = false;
     expected.navigation.approach = true;
     CHECK(parsed->settings == expected);
+    CHECK(parsed->note.empty());
+}
+
+TEST_CASE("a file from before the present layout") {
+    using Names = std::vector<std::string>;
+    // As mj wrote them: every binding, without "layout".
+    const auto file = [](const Settings& s) {
+        std::string text = to_json(s);
+        const std::string layout = "  \"layout\": 2,\n";
+        text.erase(text.find(layout), layout.size());
+        return text;
+    };
+    Settings then;
+    apply_preset(then, Preset::classic);
+    then.move_speed = 3.0;
+    SUBCASE("nothing changed: the present defaults") {
+        const auto parsed = parse_settings(file(then));
+        REQUIRE(parsed);
+        Settings expected;
+        expected.move_speed = 3.0;
+        CHECK(parsed->settings == expected);
+        CHECK(parsed->note.empty());
+        CHECK(parse_settings("{}")->settings == Settings{});
+    }
+    SUBCASE("changed bindings survive, and nothing else takes their keys") {
+        keys(then, Action::move_down) = {"left shift"};
+        keys(then, Action::autofocus) = {"Q"};
+        keys(then, Action::mouse_look).clear();
+        buttons(then, Manipulator::roll) = {"Right"};
+        const auto parsed = parse_settings(file(then));
+        REQUIRE(parsed);
+        Settings s = parsed->settings;
+        CHECK(keys(s, Action::move_down) == Names{"left shift"});
+        CHECK(keys(s, Action::autofocus) == Names{"Q"});
+        CHECK(keys(s, Action::mouse_look).empty());
+        CHECK(buttons(s, Manipulator::roll) == Names{"Right"});
+        CHECK(keys(s, Action::fourth) == Names{"Right Shift"});
+        CHECK(keys(s, Action::roll_left).empty());
+        CHECK(buttons(s, Manipulator::tilt).empty());
+        CHECK(keys(s, Action::go_forward) == Names{"W"}); // the rest is the present layout
+        CHECK(keys(s, Action::move_forward).empty());
+        CHECK(parsed->note == "settings from before the new controls: kept your bindings of "
+                              "mouse_look, autofocus, move_down, roll");
+        // Saved, it is a present file and stays as it is.
+        const auto again = parse_settings(to_json(s));
+        REQUIRE(again);
+        CHECK(again->settings == s);
+        CHECK(again->note.empty());
+    }
+    SUBCASE("one of the presets stays whole") {
+        for (const Preset preset : {Preset::jan, Preset::minecraft, Preset::paraview}) {
+            apply_preset(then, preset);
+            const auto parsed = parse_settings(file(then));
+            REQUIRE(parsed);
+            CHECK(parsed->settings == then);
+            CHECK(parsed->note.find("preset stays") != std::string::npos);
+        }
+    }
 }
 
 TEST_CASE("unknown keys are listed and ignored") {
@@ -117,6 +184,20 @@ TEST_CASE("settings files: missing, broken, written atomically") {
 TEST_CASE("presets change bindings only") {
     Settings s;
     s.mouse.sensitivity = 2.0;
+    apply_preset(s, Preset::classic);
+    CHECK(keys(s, Action::move_4d_plus) == std::vector<std::string>{"E"});
+    CHECK(keys(s, Action::rotate_xy_back) == std::vector<std::string>{"Shift+1"});
+    CHECK(keys(s, Action::rotate_zw) == std::vector<std::string>{"6"});
+    CHECK(keys(s, Action::face_w_minus) == std::vector<std::string>{"Shift+F4"});
+    CHECK(keys(s, Action::autofocus_lock) == std::vector<std::string>{"Shift+F"});
+    CHECK(keys(s, Action::overlay) == std::vector<std::string>{"Tab", "Return"});
+    CHECK(keys(s, Action::undo) == std::vector<std::string>{"Ctrl+Z"});
+    CHECK(keys(s, Action::fourth).empty());
+    CHECK(keys(s, Action::go_forward).empty());
+    CHECK(buttons(s, Manipulator::pan) ==
+          std::vector<std::string>{"Right", "Middle", "Shift+Left"});
+    CHECK(buttons(s, Manipulator::rotate_4d_y) == std::vector<std::string>{"Shift+Wheel"});
+
     apply_preset(s, Preset::minecraft);
     CHECK(keys(s, Action::move_down) == std::vector<std::string>{"Left Shift"});
     CHECK(keys(s, Action::move_up) == std::vector<std::string>{"Space"});

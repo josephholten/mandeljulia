@@ -7,7 +7,7 @@
 //   quick    2D/3D, Mandelbrot/Julia, the 4D offset, rotations and views, saved views, the
 //            common look settings, section mode and the divider, status
 //   fields   every field of the state (app/field_editor.hpp), with a filter
-//   console  commands in mjrender's --set syntax and the log (app/console.hpp)
+//   console  commands and the log (app/console.hpp)
 //   settings key and mouse bindings, presets, sensitivity (app/settings_overlay.hpp)
 //   help     keys (from the bindings), the non-default fields, credits and licences
 // Edits of the state stay in memory until saved; edits of the settings are saved at once.
@@ -17,6 +17,7 @@
 #include "app/mesh_export.hpp"
 #include "app/user_settings.hpp"
 #include "app/views_overlay.hpp"
+#include "core/dial.hpp"
 #include "core/state.hpp"
 #ifdef MJ_VIDEO_EXPORT
 #include "app/video_overlay.hpp"
@@ -43,7 +44,7 @@ struct OverlayInfo {
     int samples = 1;              // accumulated samples per pixel
     double sample_progress = 0.0; // of the next sample, drawn in slices over several frames
     double resolution = 1.0;      // fraction of the window's pixels per axis
-    double move_speed = 0.0;
+    Speeds speeds;                // in effect
     std::string gpu;              // the renderer's name
     std::string shader_source;    // directory or "built in"
     std::string precision;        // one line, e.g. "precision: perturbation, ref 1234 it, 0.4 s"
@@ -62,14 +63,18 @@ struct OverlayInfo {
 #endif
 };
 
-// What a button asked for (the web build has no keys for these: browsers keep F12); focus
-// is the autofocus of the F key, pick_focus arms (or disarms) the next click on the view to
-// set the autofocus point.
-enum class OverlayAction { none, open, save, screenshot, focus, pick_focus };
+// What a button or command asked for (the web build has no keys for these: browsers keep F12);
+// focus is the action autofocus, pick_focus arms (or disarms) the next click on the view to set
+// the autofocus point, light puts the light in front of the eye, carry_light keeps it there (or
+// no longer).
+enum class OverlayAction { none, open, save, screenshot, focus, pick_focus, light, carry_light };
 
 struct OverlayRequests {
     OverlayAction action = OverlayAction::none;
-    ActionSet actions; // buttons standing in for keys (rotations, views)
+    ActionSet actions;                     // buttons standing in for keys (rotations, reset)
+    std::string command;                   // a line entered in the console, to be run
+    std::optional<Dial> dial;              // for the wheel
+    std::optional<bool> approach, upright; // the navigation aids on or off
     std::optional<MeshExportOptions> export_mesh;
     bool cancel_mesh = false;
     ImageExportRequest image_export;
@@ -84,8 +89,12 @@ struct OverlayRequests {
 
 // Returns true if the user edited `state`. The settings tab edits `settings` and starts
 // captures of keys in it.
+// `focus_console` shows the console tab with the cursor in its input; false once that is done
+// (a tab opens a frame later).
 bool draw_overlay(ViewState& state, UserSettings& settings, const OverlayInfo& info,
-                  OverlayRequests& requests);
+                  bool& focus_console, OverlayRequests& requests);
+// The mesh export's settings, which the console's mesh command starts from.
+const MeshExportOptions& mesh_export_options();
 
 // On-screen controls for touch screens: buttons standing in for the navigation keys.
 struct TouchPad {
@@ -94,9 +103,16 @@ struct TouchPad {
     ActionSet pressed; // other buttons pressed (and repeating) this frame
 };
 
-// The buttons in the top left corner, always shown: the overlay and the pad on or off; then
-// the pad, if it is on.
-void draw_view_buttons(bool& overlay_visible, TouchPad& pad);
+// What steers, beside the buttons in the top left corner; empty: not shown.
+struct Steer {
+    std::string mode;  // "orbit" or "fly"
+    std::string speed; // for a moment after + or -
+    std::string dial;  // the name and value the wheel changes
+};
+
+// The buttons in the top left corner, always shown: the overlay and the pad on or off, and what
+// steers; then the pad, if it is on. Returns true if the dial was clicked away.
+bool draw_view_buttons(bool& overlay_visible, TouchPad& pad, const Steer& steer);
 
 // Whether window point (x, y) was on the overlay or a button in the last frame, so that a
 // touch there is not also a drag of the view.

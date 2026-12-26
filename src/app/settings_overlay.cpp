@@ -91,6 +91,7 @@ void draw_settings_tab(UserSettings& user, OverlayRequests& requests) {
         if (ImGui::Button("save, replacing that file")) requests.save_settings = true;
     }
     if (!user.problems.empty()) wrapped(k_yellow, user.problems);
+    if (!user.note.empty()) wrapped(k_yellow, user.note);
     if (!user.saved_message.empty()) wrapped(k_dim, user.saved_message);
 
     ImGui::SeparatorText("presets");
@@ -99,6 +100,7 @@ void draw_settings_tab(UserSettings& user, OverlayRequests& requests) {
         const std::string label(k_preset_names[i]);
         if (ImGui::Button(label.c_str())) {
             apply_preset(s, static_cast<Preset>(i));
+            user.note.clear();
             changed = true;
         }
     }
@@ -108,8 +110,10 @@ void draw_settings_tab(UserSettings& user, OverlayRequests& requests) {
         changed = true;
     }
     tooltip("every setting back to its default, mj's bindings");
-    wrapped(k_dim, "presets set the keys and buttons: mj (the default), Jan (MandelJulia.py's "
-                   "mouse), Minecraft (Shift down, click to look), ParaView (its 3D mouse)");
+    wrapped(k_dim, "presets set the keys and buttons: mj (the default), classic (mj's before: E/Q "
+                   "along the 4th axis, 1-6 rotate, F1-F4 face the axes) and, with its keys, Jan "
+                   "(MandelJulia.py's mouse), Minecraft (Shift down, click to fly), ParaView (its "
+                   "3D mouse)");
 
     ImGui::SeparatorText("navigation (3D)");
     changed |= ImGui::Checkbox("approach", &s.navigation.approach);
@@ -120,17 +124,23 @@ void draw_settings_tab(UserSettings& user, OverlayRequests& requests) {
     tooltip("world +y stays up: turning yaws about it and stops short of straight up and down, "
             "W/S stay level, the view never rolls (Jan's world-up lock)");
 
-    ImGui::SeparatorText("mouse and start");
+    ImGui::SeparatorText("mouse, speed and start");
     ImGui::PushItemWidth(-140.0f);
     // Sliders save when let go, not every frame of the drag.
     slider("mouse sensitivity", s.mouse.sensitivity, 0.1f, 10.0f, "%.2f",
            ImGuiSliderFlags_Logarithmic);
     changed |= ImGui::IsItemDeactivatedAfterEdit();
-    tooltip("mouse look and orbiting; 1: Jan's 0.003 radians per point");
-    changed |= ImGui::Checkbox("invert mouse look", &s.mouse.invert_y);
-    slider("start speed", s.move_speed, 0.01f, 20.0f, "%.3g", ImGuiSliderFlags_Logarithmic);
+    tooltip("flying and turning drags; 1: Jan's 0.003 radians per point. Ctrl: 10x finer");
+    changed |= ImGui::Checkbox("invert flying up/down", &s.mouse.invert_y);
+    slider("move speed", s.move_speed, static_cast<float>(k_move_speeds.min),
+           static_cast<float>(k_move_speeds.max), "%.3g", ImGuiSliderFlags_Logarithmic);
     changed |= ImGui::IsItemDeactivatedAfterEdit();
-    tooltip("view heights per second at start (+/- change it while running)");
+    tooltip("of the keys, in view heights per second (+/- scale it while running; "
+            "command: set speed.move=0.5)");
+    slider("turn speed", s.turn_speed, static_cast<float>(k_turn_speeds.min),
+           static_cast<float>(k_turn_speeds.max), "%.3g", ImGuiSliderFlags_Logarithmic);
+    changed |= ImGui::IsItemDeactivatedAfterEdit();
+    tooltip("of the keys, in radians per second (+/- scale it too; command: set speed.turn=1)");
     changed |= ImGui::Checkbox("overlay at start", &s.overlay);
     tooltip("on narrow windows (phones) it starts hidden anyway");
     input_text("start with", s.start);

@@ -72,10 +72,17 @@ public:
     // The held actions whose keys (and their modifiers) are down; `keys` is indexed by
     // scancode, as SDL_GetKeyboardState().
     ActionSet held(const bool* keys, SDL_Keymod mod) const;
-    // Whether any key of `action` is down (e.g. other F1-F4 keys, for a diagonal).
+    // Whether any key of `action` is down, whatever else is (Shift in a Ctrl+Shift+drag; other
+    // face keys, for a diagonal).
     bool is_down(Action action, const bool* keys) const;
     // What a drag with `button` (or the wheel) does with these modifiers and other buttons
-    // (SDL_MouseButtonFlags) held.
+    // (SDL_MouseButtonFlags) held, and whether Ctrl is held beyond what the binding asks for:
+    // then it does so 10x finer.
+    struct Grip {
+        Manipulator manipulator;
+        bool fine;
+    };
+    std::optional<Grip> grip(Uint8 button, SDL_Keymod mod, SDL_MouseButtonFlags buttons) const;
     std::optional<Manipulator> manipulator(Uint8 button, SDL_Keymod mod,
                                            SDL_MouseButtonFlags buttons) const;
 

@@ -1,7 +1,7 @@
 #pragma once
 
 // The viewer's user settings (settings.json): key and mouse bindings, mouse sensitivity, the
-// movement speed it starts with, the navigation aids, whether the overlay starts shown, and
+// movement and turning speeds, the navigation aids, whether the overlay starts shown, and
 // what to open when no file is named. Not the view: that stays in state files and PNGs. The
 // headless tools do not read settings.
 //
@@ -11,14 +11,18 @@
 // alone until the user saves settings.
 //
 //   {
-//     "keys": {"move_down": ["Left Shift"], "mouse_look": ["M"], ...},
+//     "layout": 2,
+//     "keys": {"go_down": ["Left Shift"], "mouse_look": ["M"], ...},
 //     "mouse": {"sensitivity": 1, "invert_y": false,
-//               "buttons": {"orbit": ["Left"], "pan": ["Right", "Middle", "Shift+Left"], ...}},
-//     "move_speed": 0.5,
+//               "buttons": {"orbit": ["Left"], "pan": ["Middle"], ...}},
+//     "move_speed": 0.5, "turn_speed": 1,
 //     "navigation": {"approach": false, "upright": false},
 //     "overlay": true,
 //     "start": ""
 //   }
+//
+// "layout" says which defaults the file's bindings were written against. A file without it is from
+// before the present ones (layout 1): see parse_settings.
 //
 // Where the file is (settings_location): --settings FILE, else $MJ_SETTINGS, else
 // settings.json next to the executable if it exists (portable mode, the Windows zip), else
@@ -43,10 +47,20 @@ using ButtonNames = std::array<std::vector<std::string>, k_manipulator_count>;
 
 KeyNames default_keys();
 ButtonNames default_buttons();
+// The defaults of layout 1, Jan's keys (the preset "classic").
+KeyNames classic_keys();
+ButtonNames classic_buttons();
+inline constexpr int k_settings_layout = 2;
+
+struct SpeedRange {
+    double min, max;
+};
+inline constexpr SpeedRange k_move_speeds{0.01, 20.0}; // view heights per second
+inline constexpr SpeedRange k_turn_speeds{0.05, 4.0};  // radians per second
 
 struct MouseSettings {
-    double sensitivity = 1.0; // scales mouse look and orbiting
-    bool invert_y = false;    // mouse look: moving the mouse up looks down
+    double sensitivity = 1.0; // scales flying and the turning drags
+    bool invert_y = false;    // flying: moving the mouse up looks down
     ButtonNames buttons = default_buttons();
     bool operator==(const MouseSettings&) const = default;
 };
@@ -58,39 +72,42 @@ struct NavigationSettings {
     bool operator==(const NavigationSettings&) const = default;
 };
 
-struct SpeedRange {
-    double min, max;
-};
-inline constexpr SpeedRange k_move_speeds{0.01, 20.0}; // view heights per second
-inline constexpr SpeedRange k_turn_speeds{0.05, 4.0};  // radians per second
-
 struct Settings {
     KeyNames keys = default_keys();
     MouseSettings mouse;
-    double move_speed = 0.5; // view heights per second (Controls::move_speed)
+    double move_speed = 0.5; // view heights per second (k_move_speeds)
+    double turn_speed = 1.0; // of the keys, radians per second (k_turn_speeds)
     NavigationSettings navigation;
     bool overlay = true; // the overlay starts shown (on narrow windows, phones, it never does)
     std::string start;   // opened when mj is started without a file: state, path, PNG, example
     bool operator==(const Settings&) const = default;
 };
 
-// One-click sets of bindings for the overlay. Each starts from the defaults and changes only
-// bindings; sensitivity, speed, navigation and the rest stay as they are. All keep Jan's keys.
-//   mj         the defaults: drag to orbit and pan, wheel to zoom, Shift/Alt+wheel into 4D
+// One-click sets of bindings for the overlay. Each changes only bindings; sensitivity, speeds,
+// navigation and the rest stay as they are.
+//   mj         the defaults
+//   classic    the defaults before them (layout 1): Jan's keys (E/Q along axis 3, 1-6 rotate, F1-F4
+//              face the axes, F, G, U, L), Shift/Alt+wheel into 4D. The other presets build on it
 //   jan        Jan's MandelJulia.py mouse: a left click starts mouse look, the wheel rotates
 //              into the fourth dimension (with the middle button held: the other plane), the
 //              right button carries the light and a double right click puts it in front
 //   minecraft  Left Shift moves down (and nothing else: no Shift+drag pan), a left click
 //              starts mouse look, the right button orbits, the middle one pans
 //   paraview   ParaView's default 3D mouse mapping
-enum class Preset { mj, jan, minecraft, paraview };
-inline constexpr std::string_view k_preset_names[] = {"mj", "Jan", "Minecraft", "ParaView"};
+enum class Preset { mj, classic, jan, minecraft, paraview };
+inline constexpr std::string_view k_preset_names[] = {"mj", "classic", "Jan", "Minecraft",
+                                                      "ParaView"};
 void apply_preset(Settings& settings, Preset preset);
 
 struct ParsedSettings {
     Settings settings;
     std::vector<std::string> unknown_keys; // ignored, e.g. "keys.fly"
+    std::string note; // a file of layout 1: which of its bindings were kept, if any
 };
+// A file of layout 1 lists every binding, changed or not. One whose bindings are a preset of then
+// other than the defaults keeps that preset. Otherwise bindings equal to that layout's defaults
+// become the present defaults, the others are the user's and stay, and a present default gives
+// way to them where they share a key or button.
 // Errors (invalid JSON, a value of the wrong type) leave nothing applied.
 Result<ParsedSettings> parse_settings(std::string_view json);
 std::string to_json(const Settings& settings);
