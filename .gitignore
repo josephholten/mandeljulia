@@ -10,3 +10,10 @@ build/
 
 # 4K renders of the tour and other local output (mjrender --out-dir renders)
 renders/
+
+# mj's output when run from here: screenshots, meshes, the state file. Only in the top folder:
+# states/, looks/, paths/ and the tests' golden images are tracked.
+/*.png
+/*.3mf
+/*.stl
+/*.json
