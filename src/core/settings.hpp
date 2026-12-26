@@ -58,6 +58,12 @@ struct NavigationSettings {
     bool operator==(const NavigationSettings&) const = default;
 };
 
+struct SpeedRange {
+    double min, max;
+};
+inline constexpr SpeedRange k_move_speeds{0.01, 20.0}; // view heights per second
+inline constexpr SpeedRange k_turn_speeds{0.05, 4.0};  // radians per second
+
 struct Settings {
     KeyNames keys = default_keys();
     MouseSettings mouse;

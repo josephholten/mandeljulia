@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <utility>
 
 namespace mj {
 
@@ -111,6 +112,51 @@ Mat4 looking_toward(const Vec4& direction) {
         }
     }
     if (determinant(m) < 0.0) m[3] = -1.0 * m[3];
+    return m;
+}
+
+std::optional<Mat4> looking_toward(const Vec4& direction, const std::optional<Vec4>& up,
+                                   const std::optional<Vec4>& hidden) {
+    // Unit vectors stay bit for bit, so that axes written out come back as they were.
+    const auto unit = [](const Vec4& v) {
+        const double n2 = dot(v, v);
+        return std::abs(n2 - 1.0) < 1e-15 ? v : (1.0 / std::sqrt(n2)) * v;
+    };
+    if (!(dot(direction, direction) > 0.0)) return std::nullopt;
+    if (!up && !hidden) return looking_toward(direction);
+    Mat4 m{};
+    m[2] = unit(direction);
+    bool filled[4] = {false, false, true, false};
+    // `v` without its parts along the columns so far; those of rounding size are left.
+    const auto rest = [&](Vec4 v) {
+        for (int other = 0; other < 4; ++other)
+            if (filled[other])
+                if (const double part = dot(v, m[other]); std::abs(part) > 1e-15)
+                    v = v + (-part) * m[other];
+        return v;
+    };
+    for (const auto& [column, given] : {std::pair{1, &up}, std::pair{3, &hidden}}) {
+        if (!*given) continue;
+        const Vec4& wanted = **given;
+        if (!(dot(wanted, wanted) > 0.0)) return std::nullopt;
+        const Vec4 v = rest(unit(wanted));
+        if (dot(v, v) < 1e-16) return std::nullopt;
+        m[column] = unit(v);
+        filled[column] = true;
+    }
+    const Mat4 e = identity4();
+    for (const int column : {1, 0, 3}) {
+        if (filled[column]) continue;
+        for (const int candidate : {column, 2, 0, 1, 3}) {
+            const Vec4 v = rest(e[candidate]);
+            if (dot(v, v) < 1e-16) continue;
+            m[column] = unit(rest(unit(v)));
+            filled[column] = true;
+            break;
+        }
+    }
+    const int free = hidden ? 0 : 3;
+    if (determinant(m) < 0.0) m[free] = -1.0 * m[free];
     return m;
 }
 

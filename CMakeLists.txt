@@ -70,9 +70,13 @@ endif()
 
 # --- core: pure C++, no GL, no SDL --------------------------------------------------------------
 add_library(mj_core STATIC
+    src/core/commands.cpp
+    src/core/coordinates.cpp
     src/core/decimal.cpp
+    src/core/dial.cpp
     src/core/export_settings.cpp
     src/core/expression.cpp
+    src/core/fields.cpp
     src/core/formulas.cpp
     src/core/image.cpp
     src/core/iterations.cpp
@@ -83,6 +87,7 @@ add_library(mj_core STATIC
     src/core/settings.cpp
     src/core/so4.cpp
     src/core/state.cpp
+    src/core/undo.cpp
     src/core/view_store.cpp
 )
 target_include_directories(mj_core PUBLIC src)

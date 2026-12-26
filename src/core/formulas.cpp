@@ -1,5 +1,7 @@
 #include "core/formulas.hpp"
 
+#include "core/navigation.hpp"
+
 #include <algorithm>
 #include <cmath>
 
@@ -603,19 +605,37 @@ Ray lens_ray(const ViewState& state, double sx, double sy) {
     return ray;
 }
 
-} // namespace
-
-std::optional<double> focus_distance_at(const ViewState& state, int width, int height,
-                                        const ScreenPoint& point) {
-    if (state.slice_dim != 3 || state.formula == Formula::surface) return std::nullopt;
+// The ray of lens.glsl's camera_sample through a point of the image: the screen [-1, 1]
+// vertically, x scaled by the aspect ratio, then the radial distortion.
+Ray image_ray(const ViewState& state, int width, int height, const ScreenPoint& point) {
     width = std::max(width, 1);
     height = std::max(height, 1);
-    // lens.glsl's camera_sample: the screen [-1, 1] vertically, x scaled by the aspect ratio,
-    // then the radial distortion.
     const double sx = (2.0 * point.x - 1.0) * width / height, sy = 2.0 * point.y - 1.0;
     const double distortion = 1.0 + state.lens.distortion * (sx * sx + sy * sy) * 0.18;
     Ray ray = lens_ray(state, sx * distortion, sy * distortion);
     ray.pixel_angle = 2.0 * std::tan(degrees_to_radians(0.5 * state.raymarch.fov)) / height;
+    return ray;
+}
+
+} // namespace
+
+std::optional<Vec4> surface_point_at(const ViewState& state, int width, int height,
+                                     const ScreenPoint& point) {
+    if (state.slice_dim != 3 || state.formula == Formula::surface) return std::nullopt;
+    ViewState view = state;
+    view.raymarch.refine = HitRefine::bisect;
+    const RayHit hit = march(view, image_ray(view, width, height, point));
+    if (!hit.hit ||
+        std::sqrt(dot(hit.point - eye_position(state), hit.point - eye_position(state))) <
+            k_least_view * eye_distance(state))
+        return std::nullopt;
+    return hit.point;
+}
+
+std::optional<double> focus_distance_at(const ViewState& state, int width, int height,
+                                        const ScreenPoint& point) {
+    if (state.slice_dim != 3 || state.formula == Formula::surface) return std::nullopt;
+    const Ray ray = image_ray(state, width, height, point);
     const Frame& f = state.frame;
     const RayHit hit = march(state, ray);
     double t = hit.hit ? hit.t : -1.0;

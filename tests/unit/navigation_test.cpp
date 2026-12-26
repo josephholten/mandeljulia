@@ -258,3 +258,82 @@ TEST_CASE("upright: the level frame for movement") {
     const Mat4 plain = rotate_local(rotate_local(sideways, 0, 2, 0.2), 1, 2, 0.3);
     for (int c = 0; c < 4; ++c) CHECK(distance(turned[c], plain[c]) < 1e-12);
 }
+
+TEST_CASE("turning: about the centre when orbiting, about the eye when flying") {
+    ViewState state = jan_default();
+    const Vec4 origin = to_vec4(state.frame.origin), eye = eye_position(state);
+    const Turn turn{0.3, -0.2, 0.1, 0.4, -0.5, 0.6};
+    ViewState orbited = state, flown = state;
+    CHECK(turn_view(orbited, turn, {Pivot::centre, false}));
+    CHECK(turn_view(flown, turn, {Pivot::eye, false}));
+    CHECK(to_vec4(orbited.frame.origin) == origin);
+    CHECK(distance(eye_position(flown), eye) < 1e-15);
+    CHECK(distance(eye_position(orbited), eye) > 0.1);
+    for (int c = 0; c < 4; ++c) CHECK(distance(orbited.frame.axes[c], flown.frame.axes[c]) == 0.0);
+    // Right looks right, up looks up; 2D has no eye.
+    state.frame.axes = identity4();
+    turn_view(state, {.yaw = 0.1}, {});
+    CHECK(state.frame.axes[2][0] > 0.0);
+    turn_view(state, {.pitch = 0.1}, {});
+    CHECK(state.frame.axes[2][1] > 0.0);
+    ViewState flat;
+    const Point4 centre = flat.frame.origin;
+    turn_view(flat, turn, {Pivot::eye, false});
+    CHECK(flat.frame.origin == centre);
+    // Upright drops the roll and says so.
+    CHECK_FALSE(turn_view(state, {.roll = 0.1}, {Pivot::centre, true}));
+    CHECK(std::abs(up(state.frame.axes[0])) < 1e-12);
+}
+
+TEST_CASE("from flying to orbiting: the centre on the surface, every ray as it was") {
+    ViewState state = jan_default();
+    state.divider.enabled = state.divider.follow_camera = true;
+    state.divider.depth = 0.2;
+    ViewState view = state;
+    place_section(view);
+    ViewState after = state;
+    REQUIRE(centre_on_surface(after));
+    // The real axis of the Mandelbrot set starts at c = -2, 1 before the eye.
+    CHECK(distance(to_vec4(after.frame.origin), {0.0, 0.0, -2.0, 0.0}) < 1e-3);
+    CHECK(eye_distance(after) == doctest::Approx(1.0).epsilon(1e-3));
+    CHECK(after.frame.axes == state.frame.axes);
+    for (const auto& [x, y] : {std::pair{0, 0}, {40, 30}, {99, 59}}) {
+        const Ray a = camera_ray(state, 100, 60, x, y), b = camera_ray(after, 100, 60, x, y);
+        CHECK(distance(a.origin, b.origin) < 1e-14);
+        CHECK(distance(a.direction, b.direction) < 1e-15);
+    }
+    // The cut that follows the camera stays too.
+    place_section(after);
+    CHECK(distance(after.divider.point, view.divider.point) < 1e-14);
+    // Again: nothing to do.
+    const Point4 centre = after.frame.origin;
+    REQUIRE(centre_on_surface(after));
+    CHECK(distance(to_vec4(after.frame.origin), to_vec4(centre)) < 1e-3);
+
+    // Looking away from the set, or through a lens that measures its picture in scale: as it was.
+    ViewState away = jan_default();
+    turn_view(away, {.yaw = std::numbers::pi}, {Pivot::eye, false});
+    const Frame frame = away.frame;
+    CHECK_FALSE(centre_on_surface(away));
+    CHECK(away.frame == frame);
+    ViewState parallel = jan_default();
+    parallel.lens.projection = Projection::orthographic;
+    CHECK_FALSE(centre_on_surface(parallel));
+}
+
+TEST_CASE("the surface point under the cursor") {
+    const ViewState state = jan_default();
+    const auto middle = surface_point_at(state, 100, 60, {0.5, 0.5});
+    REQUIRE(middle);
+    CHECK(distance(*middle, {0.0, 0.0, -2.0, 0.0}) < 0.01);
+    CHECK_FALSE(surface_point_at(state, 100, 60, {0.0, 1.0}));
+    ViewState inside = state;
+    inside.frame.move({0.0, 0.0, 3.0, 0.0});
+    CHECK_FALSE(surface_point_at(inside, 100, 60, {0.5, 0.5}));
+    const Frame frame = inside.frame;
+    CHECK_FALSE(centre_on_surface(inside));
+    CHECK(inside.frame == frame);
+    ViewState flat = state;
+    flat.slice_dim = 2;
+    CHECK_FALSE(surface_point_at(flat, 100, 60, {0.5, 0.5}));
+}

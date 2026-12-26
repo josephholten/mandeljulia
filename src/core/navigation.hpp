@@ -3,7 +3,8 @@
 // Two navigation aids of Jan's MandelJulia.py for the 3D view, as pure functions of the
 // state; the viewer switches them on in settings.json ("navigation") and app/controls.cpp
 // applies them. Both are off by default, as in Jan's program. Below them, the fixed cut: the
-// cut along the Mandelbrot set and the view straight at a cut's face.
+// cut along the Mandelbrot set and the view straight at a cut's face; and first, turning, which
+// every key, drag and command goes through.
 //
 // Approach (Jan: Shift held while moving): a movement of the eye stops just before the first
 // point of the set along it, so the camera never flies into the set. The probe is the CPU
@@ -24,6 +25,65 @@
 #include <optional>
 
 namespace mj {
+
+// --- turning -------------------------------------------------------------------------------
+
+// What a turn of a 3D view leaves in place: the centre, frame.origin (orbit), or the eye (fly).
+// A 2D view turns about its centre.
+enum class Pivot { centre, eye };
+
+// How turns behave now.
+struct Steering {
+    Pivot pivot = Pivot::centre;
+    bool upright = false; // see "upright" below; 3D only
+};
+
+// Angles in radians, each turning the second axis of its plane towards the first, which is
+// right, up and (the E key) clockwise as seen by the viewer, so that the picture turns the
+// other way. The last three are the first three with the hidden axis 3 in the place of one of
+// the view's.
+struct Turn {
+    double yaw = 0.0;    // plane 02: look right
+    double pitch = 0.0;  // plane 12: look up
+    double roll = 0.0;   // plane 01
+    double yaw4 = 0.0;   // plane 03
+    double pitch4 = 0.0; // plane 13
+    double roll4 = 0.0;  // plane 23
+};
+
+// Replaces the axes, keeping the pivot in place.
+void set_axes(ViewState& state, const Mat4& axes, Pivot pivot);
+
+// Turns by the angles in their order above. Upright: yaw and pitch about world up, no roll,
+// and after a turn into the 4th dimension the roll that puts up back up. Returns false if a
+// roll was dropped for that.
+bool turn_view(ViewState& state, const Turn& turn, const Steering& steering);
+
+// The distance from the eye to frame.origin in 3D: scale / tan(fov / 2) (see Frame).
+double eye_distance(const ViewState& state);
+
+// Moves the centre's distance from the eye by changing scale alone (so the eye moves, unless the
+// caller places the centre); the depth of a cut that follows the camera, a multiple of that
+// distance, is adjusted to stay where it is.
+void set_eye_distance(ViewState& state, double distance);
+
+// `axes` after the smallest turn that takes axis 2 to the unit vector `target`: what is
+// perpendicular to both stays, so the slice does too if the target lies in it.
+Mat4 turned_toward(const Mat4& axes, const Vec4& target);
+
+// 3D views closer than this to the point looked at are too deep for the raymarcher's floats.
+inline constexpr double k_min_3d_scale = 1e-3;
+
+// An eye closer to the set than this times its distance to the centre is inside it, where every
+// ray ends at once: there is no surface to look at.
+inline constexpr double k_least_view = 1e-6;
+
+// From flying to orbiting: puts the centre on the surface in the middle of the screen, the eye
+// and with it the picture staying as they are (set_eye_distance). Only fog, which starts
+// at the centre and thins out in units of scale, changes. Does nothing where the middle shows
+// no surface, and for the projections whose picture depends on scale itself (all but
+// perspective and curvilinear). Returns whether the centre moved.
+bool centre_on_surface(ViewState& state);
 
 // --- approach ------------------------------------------------------------------------------
 

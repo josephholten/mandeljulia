@@ -70,8 +70,7 @@ void roll(Frame& frame, double angle);
 
 // 2D or 3D slice through frame.origin: 2D shows the plane of axes 0 and 1 there, 3D looks at
 // it along axis 2, showing the same region. A 2D scale too deep for the 3D view's floats is
-// raised to k_min_3d_scale.
-inline constexpr double k_min_3d_scale = 1e-3;
+// raised to k_min_3d_scale (core/navigation.hpp).
 void set_slice(ViewState& state, int slice_dim);
 
 // What a 2D view shows: the c plane (z0 fixed), the z0 plane (c fixed) or another plane.
