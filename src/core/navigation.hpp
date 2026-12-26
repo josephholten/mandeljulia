@@ -2,7 +2,8 @@
 
 // Two navigation aids of Jan's MandelJulia.py for the 3D view, as pure functions of the
 // state; the viewer switches them on in settings.json ("navigation") and app/controls.cpp
-// applies them. Both are off by default, as in Jan's program.
+// applies them. Both are off by default, as in Jan's program. Below them, the fixed cut: the
+// cut along the Mandelbrot set and the view straight at a cut's face.
 //
 // Approach (Jan: Shift held while moving): a movement of the eye stops just before the first
 // point of the set along it, so the camera never flies into the set. The probe is the CPU
@@ -76,5 +77,43 @@ double elevation(const Mat4& axes);
 // may only come back), and the roll removed. Where world up has no part in the plane of axes
 // 1 and 2, the plain turn.
 Mat4 turn_upright(const Mat4& axes, double yaw, double pitch);
+
+// --- the fixed cut -------------------------------------------------------------------------
+//
+// The divider fixed in space (not follow_camera), seen from the 3D slice: the slice meets the
+// cut's hyperplane in a plane, the cut face, unless the normal is perpendicular to the slice.
+
+// The unit vector from the cut's plane into the kept side (a degenerate normal means +y, as
+// for the renderer).
+Vec4 kept_direction(const Divider& divider);
+
+// The length of the part of the unit vector `direction` within the 3D slice (axes 0 to 2): 1
+// in the slice, 0 perpendicular to it. Below k_min_slice_part the cut has no face in the
+// slice: it keeps all of the slice or nothing of it.
+double slice_part(const Frame& frame, const Vec4& direction);
+inline constexpr double k_min_slice_part = 1e-3;
+
+// The formulas on the world point (z0, c): the plane z0 = 0 is their parameter plane, which
+// holds the Mandelbrot set (complex_pair), the Burning Ship or the Tricorn. (The R^4 formulas
+// have their z0 or c in `fixed`, not in the world point.)
+inline bool has_parameter_plane(Formula formula) {
+    return formula == Formula::complex_pair || formula == Formula::burning_ship ||
+           formula == Formula::tricorn;
+}
+
+// The divider as a fixed cut along the parameter plane: through z0 = 0 at the c looked at,
+// with the normal the z0 direction that lies in the 3D slice, towards the side the view
+// looks at, and the face flat. The cut face is then the slice's points with z0 parallel to
+// the z0 part of axes[3]: the plane z0 = 0, the Mandelbrot set itself, where the slice
+// passes through it (the default frame with the 4D offset 0; any slice whose axes[3] is a
+// z0 direction and whose 4D offset is 0). Where axes[3] has no z0 part the slice holds the
+// whole z0 plane and only a line of z0 = 0: the normal is then the z0 part of the view axis.
+Divider parameter_plane_cut(const ViewState& state);
+
+// The frame that looks straight at the fixed cut's face from the cut-away side: axes 0 to 2
+// turned within the slice (axes[3] and so the slice stay) by the smallest turn that puts
+// axis 2 along the kept direction's part in the slice, and the point looked at moved along
+// it onto the cut's plane. Nothing where the cut has no face in the slice.
+std::optional<Frame> facing_cut(const ViewState& state);
 
 } // namespace mj

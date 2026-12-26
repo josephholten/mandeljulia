@@ -60,6 +60,11 @@ enum class ActionKind : std::uint8_t { held, pressed, physical };
     X(face_y, pressed, "face +y", "F2")                                                            \
     X(face_z, pressed, "face +z", "F3")                                                            \
     X(face_w, pressed, "face +w", "F4")                                                            \
+    X(face_x_minus, pressed, "face -x", "Shift+F1")                                                \
+    X(face_y_minus, pressed, "face -y", "Shift+F2")                                                \
+    X(face_z_minus, pressed, "face -z", "Shift+F3")                                                \
+    X(face_w_minus, pressed, "face -w", "Shift+F4")                                                \
+    X(face_cut, pressed, "face the fixed cut, straight on (3D)")                                   \
     X(reset, pressed, "back to the view in the state file", "R", "Home")                           \
     X(autofocus, pressed, "depth of field, focused on the autofocus point (3D)", "F")              \
     X(autofocus_lock, pressed, "autofocus lock: the focus follows the view (3D)", "Shift+F")       \

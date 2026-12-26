@@ -10,6 +10,7 @@
 #include "core/compat.hpp"
 #include "core/embedded.hpp"
 #include "core/formulas.hpp"
+#include "core/navigation.hpp"
 #include "core/state_fields.hpp"
 
 #include <imgui.h>
@@ -366,14 +367,35 @@ void section_licenses() {
     }
 }
 
-// The rotations of the keys 1-6 (Shift: back), forwards and back, and the faces F1-F4.
+// The rotations of the keys 1-6 (Shift: back), forwards and back, and the faces F1-F4
+// (Shift: against the axis).
 constexpr Action k_rotation_actions[6][2] = {
     {Action::rotate_xy_back, Action::rotate_xy}, {Action::rotate_xz_back, Action::rotate_xz},
     {Action::rotate_xw_back, Action::rotate_xw}, {Action::rotate_yz_back, Action::rotate_yz},
     {Action::rotate_yw_back, Action::rotate_yw}, {Action::rotate_zw_back, Action::rotate_zw},
 };
-constexpr Action k_face_actions[] = {Action::face_x, Action::face_y, Action::face_z,
-                                     Action::face_w};
+constexpr Action k_face_actions[2][4] = {
+    {Action::face_x, Action::face_y, Action::face_z, Action::face_w},
+    {Action::face_x_minus, Action::face_y_minus, Action::face_z_minus, Action::face_w_minus},
+};
+constexpr char k_axis_letters[] = "xyzw";
+
+// What world axis `axis` is for the formula: "Re z0", "k part of c".
+std::string axis_meaning(Formula formula, int axis) {
+    constexpr const char* pair[] = {"Re z0", "Im z0", "Re c", "Im c"};
+    constexpr const char* parts[] = {"i", "j", "k", "real"};
+    if (has_parameter_plane(formula)) return pair[axis];
+    const char* of = is_julia(formula) ? "z0" : "c";
+    if (algebra(formula) == Algebra::bristorbrot)
+        return mj::format("{} of {}", k_axis_letters[axis], of);
+    return mj::format("{} part of {}", parts[axis], of);
+}
+
+// "F1: " in front of a tooltip, or nothing for an action without a key.
+std::string key_prefix(const Bindings& bindings, Action action) {
+    const std::string keys = bindings.keys_text(action);
+    return keys.empty() ? keys : keys + ": ";
+}
 
 // What the panel remembers between frames.
 struct Panel {
@@ -462,7 +484,8 @@ bool section_view(ViewState& state, const OverlayInfo& info, const Bindings& bin
         ImGui::PopItemWidth();
     }
 
-    // The actions of the keys 1-6 (Shift: back), F1-F4 and R; the rotations repeat while held.
+    // The actions of the keys 1-6 and F1-F4 (Shift: back) and R; the rotations repeat while
+    // held.
     constexpr const char* planes[] = {"xy", "xz", "xw", "yz", "yw", "zw"};
     const float width = (ImGui::GetContentRegionAvail().x - 5.0f * 4.0f) / 6.0f;
     ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(4.0f, 4.0f));
@@ -482,49 +505,69 @@ bool section_view(ViewState& state, const OverlayInfo& info, const Bindings& bin
         ImGui::PopID();
     }
     ImGui::PopItemFlag();
-    constexpr const char* faces[] = {"+x", "+y", "+z", "+w"};
-    for (int axis = 0; axis < 4; ++axis) {
-        if (axis) ImGui::SameLine();
-        if (ImGui::Button(mj::format("face {}", faces[axis]).c_str()))
-            add(requests.actions, k_face_actions[axis]);
-        if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal))
-            ImGui::SetTooltip("%s: look along world axis %s",
-                              bindings.keys_text(k_face_actions[axis]).c_str(), faces[axis] + 1);
-    }
+    // Two rows: along the world axes, and against them.
+    const auto face_row = [&](bool minus) {
+        for (int axis = 0; axis < 4; ++axis) {
+            if (axis) ImGui::SameLine();
+            const Action action = k_face_actions[minus][axis];
+            const char sign = minus ? '-' : '+';
+            if (ImGui::Button(mj::format("face {}{}", sign, k_axis_letters[axis]).c_str()))
+                add(requests.actions, action);
+            if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal))
+                ImGui::SetTooltip("%slook along world axis %c%c (%s)",
+                                  key_prefix(bindings, action).c_str(), sign,
+                                  k_axis_letters[axis], axis_meaning(state.formula, axis).c_str());
+        }
+    };
+    face_row(false);
     ImGui::SameLine();
     if (ImGui::Button("reset")) add(requests.actions, Action::reset);
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal))
         ImGui::SetTooltip("%s: back to the view in the state file",
                           bindings.keys_text(Action::reset).c_str());
+    face_row(true);
     ImGui::PopStyleVar();
     return edited;
 }
 
-// Jan's divider, and section mode: the divider attached to the camera (3D).
-bool section_cut(ViewState& state) {
+// Jan's divider (3D): fixed in space, or attached to the camera (section mode).
+bool section_cut(ViewState& state, const Bindings& bindings, OverlayRequests& requests) {
     if (!ImGui::CollapsingHeader("cut", ImGuiTreeNodeFlags_DefaultOpen)) return false;
     Divider& d = state.divider;
     bool edited = false;
-    if (ImGui::Checkbox("section", &d.follow_camera)) {
-        // What reads well: a cut face lit as a plane.
-        if (d.follow_camera) {
-            d.enabled = true;
-            d.face = CutFace::flat;
-        }
+    edited |= ImGui::Checkbox("cut", &d.enabled);
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal))
+        ImGui::SetTooltip("draw one side of a plane only (Jan's divider)");
+    // Which of the two; choosing one also turns the cut on.
+    ImGui::SameLine(0.0f, 16.0f);
+    if (ImGui::RadioButton("follows camera", d.follow_camera) &&
+        !(d.follow_camera && d.enabled)) {
+        d.follow_camera = d.enabled = true;
+        d.face = CutFace::flat; // what reads well: a cut face lit as a plane
         edited = true;
     }
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal))
         ImGui::SetTooltip("a cut that moves with the camera: inside the set it shows a\n"
                           "cross-section instead of one colour");
     ImGui::SameLine();
-    edited |= ImGui::Checkbox("divider", &d.enabled);
-    ImGui::SameLine();
-    bool period = state.surface.color_mode == ColorMode::period;
-    if (ImGui::Checkbox("period colours", &period)) {
-        state.surface.color_mode = period ? ColorMode::period : ColorMode::palette;
+    if (ImGui::RadioButton("fixed", !d.follow_camera) && (d.follow_camera || !d.enabled)) {
+        // The point and the normal are as place_section last put them: nothing jumps.
+        d.follow_camera = false;
+        d.enabled = true;
         edited = true;
     }
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal))
+        ImGui::SetTooltip("a cut that stays where it is in space; coming from\n"
+                          "\"follows camera\" it starts where that cut is now");
+    const auto period_colours = [&] {
+        bool period = state.surface.color_mode == ColorMode::period;
+        if (ImGui::Checkbox("period colours", &period)) {
+            state.surface.color_mode = period ? ColorMode::period : ColorMode::palette;
+            edited = true;
+        }
+    };
     if (!d.enabled) {
+        period_colours();
         // Every ray hits where it starts, at the eye: a screen of one colour. The distance
         // march hits within raymarch.step of the set too.
         const Raymarch& r = state.raymarch;
@@ -533,7 +576,7 @@ bool section_cut(ViewState& state) {
         const bool inside =
             orbit.escape < 0 || (r.march == MarchStep::distance && orbit.distance <= r.step);
         if (state.formula != Formula::surface && inside)
-            colored(k_yellow, "the eye is inside the set: turn on section");
+            colored(k_yellow, "the eye is inside the set: choose \"follows camera\"");
         return edited;
     }
     ImGui::PushItemWidth(-90.0f);
@@ -542,27 +585,87 @@ bool section_cut(ViewState& state) {
         if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal))
             ImGui::SetTooltip("times the distance to the point looked at: 1 cuts through it");
     } else {
+        // The normal along a world axis, either way; lit: the side kept now.
+        const Vec4 kept = kept_direction(d);
+        ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(4.0f, 4.0f));
+        const float width = (ImGui::GetContentRegionAvail().x - 7.0f * 4.0f) / 8.0f;
+        for (int axis = 0; axis < 4; ++axis)
+            for (const double sign : {1.0, -1.0}) {
+                if (axis || sign < 0.0) ImGui::SameLine();
+                const char name[] = {sign < 0.0 ? '-' : '+', k_axis_letters[axis], '\0'};
+                const bool lit = sign * kept[axis] > 1.0 - 1e-9;
+                if (lit)
+                    ImGui::PushStyleColor(ImGuiCol_Button,
+                                          ImGui::GetStyleColorVec4(ImGuiCol_ButtonActive));
+                if (ImGui::Button(name, ImVec2(width, 0.0f))) {
+                    d.normal = {};
+                    d.normal[axis] = sign;
+                    d.keep_positive = true;
+                    edited = true;
+                }
+                if (lit) ImGui::PopStyleColor();
+                if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal))
+                    ImGui::SetTooltip("the normal along world axis %s (%s):\n"
+                                      "the cut keeps the side it points to",
+                                      name, axis_meaning(state.formula, axis).c_str());
+            }
+        ImGui::PopStyleVar();
         edited |= ImGui::DragScalarN("point", ImGuiDataType_Double, d.point.data(), 4, 0.005f,
                                      nullptr, nullptr, "%.3f");
         edited |= ImGui::DragScalarN("normal", ImGuiDataType_Double, d.normal.data(), 4, 0.005f,
                                      nullptr, nullptr, "%.3f");
-        if (ImGui::Button("at the point looked at, facing the view")) {
+        if (has_parameter_plane(state.formula)) {
+            const char* set = state.formula == Formula::burning_ship ? "Burning Ship"
+                              : state.formula == Formula::tricorn    ? "Tricorn"
+                                                                     : "Mandelbrot";
+            if (ImGui::Button(set)) {
+                d = parameter_plane_cut(state);
+                edited = true;
+            }
+            if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal))
+                ImGui::SetTooltip("a cut along the plane z0 = 0, the %s set: through z0 = 0,\n"
+                                  "the normal along z0 within the 3D slice, the cut face flat.\n"
+                                  "The face is that set itself where the slice passes through\n"
+                                  "z0 = 0 (4D offset 0 in the default orientation)",
+                                  set);
+            ImGui::SameLine();
+        }
+        if (ImGui::Button("at the view")) {
             d.point = to_vec4(state.frame.origin);
             d.normal = state.frame.axes[2];
             d.keep_positive = true;
             edited = true;
         }
+        if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal))
+            ImGui::SetTooltip("through the point looked at, facing the view");
         ImGui::SameLine();
         if (ImGui::Button("flip")) {
             d.keep_positive = !d.keep_positive;
             edited = true;
         }
+        if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal))
+            ImGui::SetTooltip("keep the other side");
+        const bool in_slice = slice_part(state.frame, kept) >= k_min_slice_part;
+        ImGui::SameLine();
+        ImGui::BeginDisabled(!in_slice);
+        if (ImGui::Button("face it")) add(requests.actions, Action::face_cut);
+        ImGui::EndDisabled();
+        if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal))
+            ImGui::SetTooltip("%slook straight at the cut face, from the side cut away;\n"
+                              "the view turns within the 3D slice",
+                              key_prefix(bindings, Action::face_cut).c_str());
+        if (!in_slice)
+            colored(k_yellow, "the normal is perpendicular to the 3D slice: the cut shows "
+                              "all of it or nothing");
     }
+    ImGui::PopItemWidth();
+    ImGui::SetNextItemWidth(90.0f);
     edited |= combo("cut face", d.face, k_cut_face_names);
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal))
         ImGui::SetTooltip("orbit: Jan's, the orbit's gradient (chaotic inside the set)\n"
                           "flat: lit as the plane it is");
-    ImGui::PopItemWidth();
+    ImGui::SameLine(0.0f, 16.0f);
+    period_colours();
     return edited;
 }
 
@@ -745,7 +848,7 @@ bool draw_overlay(ViewState& state, UserSettings& settings, const OverlayInfo& i
                     section_saved_views(info.views, requests.views);
                     edited |= section_edit(state, settings.bindings, info, requests);
                     if (state.slice_dim == 3 && state.formula != Formula::surface) {
-                        edited |= section_cut(state);
+                        edited |= section_cut(state, settings.bindings, requests);
                         section_mesh(info, requests);
                     }
                     section_export_image(state, info.image_export, requests.image_export);

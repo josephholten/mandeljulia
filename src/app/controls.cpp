@@ -43,7 +43,13 @@ constexpr Rotation k_rotations[] = {
     {Action::rotate_zw, Action::rotate_zw_back, 2, 3},
 };
 
-constexpr Action k_faces[] = {Action::face_x, Action::face_y, Action::face_z, Action::face_w};
+// The faces: along a world axis, forwards (F1-F4) and backwards (Shift).
+constexpr Action k_faces[4][2] = {
+    {Action::face_x, Action::face_x_minus},
+    {Action::face_y, Action::face_y_minus},
+    {Action::face_z, Action::face_z_minus},
+    {Action::face_w, Action::face_w_minus},
+};
 
 double tan_half_fov(const ViewState& state) {
     return std::tan(0.5 * state.raymarch.fov * std::numbers::pi / 180.0);
@@ -124,15 +130,30 @@ bool handle_navigation(ViewState& state, const Frame& home, Controls& controls,
                     state.frame.axes = level_roll(state.frame.axes);
                 } // plane 01 is a roll
             }
-    for (int face = 0; face < 4; ++face) {
-        if (!has(fired, k_faces[face])) continue;
-        // Chords: every face key held right now contributes its axis.
-        Vec4 direction{};
-        for (int axis = 0; axis < 4; ++axis)
-            if (keys && bindings.is_down(k_faces[axis], keys)) direction[axis] = 1.0;
-        direction[face] = 1.0;
-        turn_to(state, looking_toward(direction));
-        if (upright) state.frame.axes = level_roll(state.frame.axes, true);
+    for (int face = 0; face < 4; ++face)
+        for (const bool minus : {false, true}) {
+            if (!has(fired, k_faces[face][minus])) continue;
+            // Chords: every face key held right now contributes its axis, backwards if its
+            // backward binding is down (which, with Shift, its forward one is too).
+            Vec4 direction{};
+            for (int axis = 0; axis < 4; ++axis) {
+                if (!keys) break;
+                if (bindings.is_down(k_faces[axis][1], keys))
+                    direction[axis] = -1.0;
+                else if (bindings.is_down(k_faces[axis][0], keys))
+                    direction[axis] = 1.0;
+            }
+            direction[face] = minus ? -1.0 : 1.0;
+            turn_to(state, looking_toward(direction));
+            if (upright) state.frame.axes = level_roll(state.frame.axes, true);
+            handled = true;
+        }
+    if (has(fired, Action::face_cut)) {
+        // Unlike the faces, about the cut and within the slice (core/navigation.hpp).
+        if (const auto frame = facing_cut(state); frame && !state.divider.follow_camera) {
+            state.frame = *frame;
+            if (upright) state.frame.axes = level_roll(state.frame.axes, true);
+        }
         handled = true;
     }
     if (has(fired, Action::faster)) {

@@ -840,7 +840,9 @@ void run_actions(App& app, const ActionSet& fired) {
     if (handle_navigation(app.state, app.file_state.frame, app.controls, fired,
                           app.settings.bindings, keys)) {
         // Jan: facing an axis also lets the mouse go.
-        for (const Action face : {Action::face_x, Action::face_y, Action::face_z, Action::face_w})
+        for (const Action face :
+             {Action::face_x, Action::face_y, Action::face_z, Action::face_w, Action::face_x_minus,
+              Action::face_y_minus, Action::face_z_minus, Action::face_w_minus, Action::face_cut})
             if (has(fired, face)) set_mouse_look(app, false);
         return;
     }

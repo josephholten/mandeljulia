@@ -10,7 +10,8 @@
 //   +/-                      movement speed
 //   arrows                   turn: left/right in plane 0-2, up/down in plane 1-2 (held)
 //   1-6 (Shift reverses)     rotate in local plane 01 02 03 12 13 23 by a fixed step
-//   F1-F4                    face +x, +y, +z, +w; held together: the diagonal
+//   F1-F4 (Shift reverses)   face +x, +y, +z, +w (-x, ...); held together: the diagonal
+//   (no key)                 face the fixed cut straight on, within the slice (3D)
 //   R                        back to the view in the state file
 //   mouse drag / wheel       2D: pan / zoom about the cursor; 3D: orbit / dolly about the
 //                            focus point frame.origin (Jan's wheel rotates instead)

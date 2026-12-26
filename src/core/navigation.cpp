@@ -111,4 +111,58 @@ Mat4 turn_upright(const Mat4& axes, double yaw, double pitch) {
     return rotate_local(rotate_local(level_axes, 0, 2, yaw), 1, 2, limited);
 }
 
+Vec4 kept_direction(const Divider& divider) {
+    const double n = length(divider.normal);
+    const double sign = divider.keep_positive ? 1.0 : -1.0;
+    return n > 1e-5 ? (sign / n) * divider.normal : Vec4{0.0, sign, 0.0, 0.0};
+}
+
+double slice_part(const Frame& frame, const Vec4& direction) {
+    const double out = dot(direction, frame.axes[3]);
+    return std::sqrt(std::max(0.0, dot(direction, direction) - out * out));
+}
+
+Divider parameter_plane_cut(const ViewState& state) {
+    const Frame& frame = state.frame;
+    const Vec4 origin = to_vec4(frame.origin);
+    Divider d = state.divider;
+    d.enabled = true;
+    d.follow_camera = false;
+    d.keep_positive = true;
+    d.face = CutFace::flat;
+    d.point = {0.0, 0.0, origin[2], origin[3]};
+    // In the z0 plane and perpendicular to axes[3].
+    Vec4 normal{frame.axes[3][1], -frame.axes[3][0], 0.0, 0.0};
+    if (length(normal) < k_degenerate) normal = {frame.axes[2][0], frame.axes[2][1], 0.0, 0.0};
+    if (length(normal) < k_degenerate) normal = {1.0, 0.0, 0.0, 0.0};
+    const double side = dot(normal, frame.axes[2]) < 0.0 ? -1.0 : 1.0;
+    d.normal = (side / length(normal)) * normal;
+    return d;
+}
+
+std::optional<Frame> facing_cut(const ViewState& state) {
+    const Divider& d = state.divider;
+    Frame frame = state.frame;
+    const Vec4 kept = kept_direction(d);
+    const double part = slice_part(frame, kept);
+    if (state.slice_dim != 3 || part < k_min_slice_part) return std::nullopt;
+    const Vec4 forward = frame.axes[2];
+    const Vec4 target = (1.0 / part) * (kept + (-dot(kept, frame.axes[3])) * frame.axes[3]);
+    const double c = dot(forward, target);
+    if (c < -1.0 + 1e-12) {
+        frame.axes = rotate_local(frame.axes, 0, 2, std::numbers::pi); // about face
+    } else {
+        // The rotation in the plane of `forward` and `target` that takes one to the other.
+        const Vec4 sum = forward + target;
+        for (int i = 0; i < 3; ++i) {
+            const Vec4 v = frame.axes[i];
+            frame.axes[i] = v + (-dot(v, sum) / (1.0 + c)) * sum + (2.0 * dot(v, forward)) * target;
+        }
+    }
+    // Onto the plane, along the view: dot(target, kept) = part.
+    const double side = dot(to_vec4(frame.origin) - d.point, kept);
+    frame.move((-side / part) * target);
+    return frame;
+}
+
 } // namespace mj
