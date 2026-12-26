@@ -242,12 +242,15 @@ void VideoExport::finish(Job& job) {
     status_ = mj::format("saved {} ({} frames, {}x{}, {:.1f} MB, {:.1f} s){}{}", job.file.string(),
                          job.job->frame_count(), job.width, job.height, megabytes, total,
                          note.empty() ? "" : "; ", note);
-    SDL_Log("video export %s: %d frames at %dx%d, %dx%d samples, %s: %.1f MB, %.2f s (drawing "
-            "%.2f s, encoding %.2f s on its thread); %zu frames meanwhile, median %.1f ms, "
-            "95%% %.1f ms, longest %.1f ms",
-            job.file.string().c_str(), job.job->frame_count(), job.width, job.height,
-            job.supersample, job.supersample, job.job->encoder().c_str(), megabytes, total,
-            job.work_seconds, job.job->encode_seconds(), frames.size(), at(0.5), at(0.95), at(1.0));
+    // mj::format rather than %zu, which MinGW's printf checking does not know.
+    const std::string log = mj::format(
+        "video export {}: {} frames at {}x{}, {}x{} samples, {}: {:.1f} MB, {:.2f} s (drawing "
+        "{:.2f} s, encoding {:.2f} s on its thread); {} frames meanwhile, median {:.1f} ms, "
+        "95% {:.1f} ms, longest {:.1f} ms",
+        job.file.string(), job.job->frame_count(), job.width, job.height, job.supersample,
+        job.supersample, job.job->encoder(), megabytes, total, job.work_seconds,
+        job.job->encode_seconds(), frames.size(), at(0.5), at(0.95), at(1.0));
+    SDL_Log("%s", log.c_str());
 }
 
 } // namespace mj
