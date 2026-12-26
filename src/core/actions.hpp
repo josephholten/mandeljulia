@@ -1,10 +1,14 @@
 #pragma once
 
 // The viewer's actions and mouse manipulators, described once: their names in settings.json,
-// what the help shows, and their default keys and buttons: mj's, whose keys are Jan's
-// (core/settings.hpp has presets with Jan's own mouse and others). Adding an action is one line in
+// what the help shows, and their default keys and buttons (core/settings.hpp has presets with
+// the layout before them, Jan's own mouse and others). Adding an action is one line in
 // MJ_ACTIONS plus what it does in the app (app/main.cpp, app/controls.cpp); the settings file, the
 // bindings, the overlay's settings tab and the generated help follow from the table.
+//
+// The defaults follow four rules (DESIGN.md, "Controls"): the left hand moves, the arrows turn;
+// Shift (the action `fourth`) means the 4th dimension; Ctrl with the mouse is 10x finer; and a
+// console command without a value gives the wheel to it (a dial, core/dial.hpp).
 //
 // Kinds:
 //   held      active while a key is held, checked every frame; by physical key (scancode),
@@ -27,52 +31,34 @@ namespace mj {
 
 enum class ActionKind : std::uint8_t { held, pressed, physical };
 
-// X(name, kind, description, default keys...)
+// X(name, kind, description, default keys...). From overlay on, actions without default keys:
+// commands and buttons reach them, and the presets of the layout before bind them.
 #define MJ_ACTIONS(X)                                                                              \
     X(move_right, held, "move right (axis 0)", "D")                                                \
     X(move_left, held, "move left", "A")                                                           \
-    X(move_up, held, "move up (axis 1)", "Space")                                                  \
-    X(move_down, held, "move down", "C")                                                           \
-    X(move_forward, held, "move forward (axis 2)", "W")                                            \
-    X(move_back, held, "move back", "S")                                                           \
-    X(move_4d_plus, held, "move along axis 3", "E")                                                \
-    X(move_4d_minus, held, "move back along axis 3", "Q")                                          \
-    X(turn_left, held, "turn left (3D: about the eye)", "Left")                                    \
+    X(go_forward, held, "move forward (axis 2; 2D: up in the picture, axis 1)", "W")               \
+    X(go_back, held, "move back (2D: down in the picture)", "S")                                   \
+    X(go_up, held, "move up (axis 1; 2D: out of the picture, axis 2)", "Space")                    \
+    X(go_down, held, "move down (2D: back along axis 2)", "C")                                     \
+    X(fourth, held,                                                                                \
+      "with it: forward/back (2D: up/down) and turning go into the 4th dimension, axis 3",         \
+      "Left Shift", "Right Shift")                                                                 \
+    X(turn_left, held, "turn left (plane 02; 4th: plane 03)", "Left")                              \
     X(turn_right, held, "turn right", "Right")                                                     \
-    X(turn_up, held, "turn up", "Up")                                                              \
+    X(turn_up, held, "turn up (plane 12; 4th: plane 13)", "Up")                                    \
     X(turn_down, held, "turn down", "Down")                                                        \
-    X(carry_light, held, "carry the light in front of the eye (3D)", "L")                          \
-    X(faster, pressed, "move faster", "+", "=", "Keypad +")                                        \
-    X(slower, pressed, "move slower", "-", "Keypad -")                                             \
-    X(rotate_xy, pressed, "rotate in plane 01", "1")                                               \
-    X(rotate_xy_back, pressed, "rotate back in plane 01", "Shift+1")                               \
-    X(rotate_xz, pressed, "rotate in plane 02", "2")                                               \
-    X(rotate_xz_back, pressed, "rotate back in plane 02", "Shift+2")                               \
-    X(rotate_xw, pressed, "rotate in plane 03", "3")                                               \
-    X(rotate_xw_back, pressed, "rotate back in plane 03", "Shift+3")                               \
-    X(rotate_yz, pressed, "rotate in plane 12", "4")                                               \
-    X(rotate_yz_back, pressed, "rotate back in plane 12", "Shift+4")                               \
-    X(rotate_yw, pressed, "rotate in plane 13", "5")                                               \
-    X(rotate_yw_back, pressed, "rotate back in plane 13", "Shift+5")                               \
-    X(rotate_zw, pressed, "rotate in plane 23", "6")                                               \
-    X(rotate_zw_back, pressed, "rotate back in plane 23", "Shift+6")                               \
-    X(face_x, pressed, "face +x (held together: the diagonal)", "F1")                              \
-    X(face_y, pressed, "face +y", "F2")                                                            \
-    X(face_z, pressed, "face +z", "F3")                                                            \
-    X(face_w, pressed, "face +w", "F4")                                                            \
-    X(face_x_minus, pressed, "face -x", "Shift+F1")                                                \
-    X(face_y_minus, pressed, "face -y", "Shift+F2")                                                \
-    X(face_z_minus, pressed, "face -z", "Shift+F3")                                                \
-    X(face_w_minus, pressed, "face -w", "Shift+F4")                                                \
-    X(face_cut, pressed, "face the fixed cut, straight on (3D)")                                   \
+    X(roll_left, held, "roll left (plane 01; 4th: plane 23)", "Q")                                 \
+    X(roll_right, held, "roll right", "E")                                                         \
+    X(faster, pressed, "move and turn faster", "+", "=", "Keypad +")                               \
+    X(slower, pressed, "move and turn slower", "-", "Keypad -")                                    \
+    X(mouse_look, pressed, "fly / orbit (3D): the mouse turns the view about the eye; Esc leaves", \
+      "M")                                                                                         \
+    X(undo, pressed, "undo the last change of the view", "Ctrl+Z")                                 \
+    X(dial, pressed, "the wheel to the last dial, or the next one (a command without a value)",    \
+      "Tab")                                                                                       \
     X(reset, pressed, "back to the view in the state file", "R", "Home")                           \
-    X(autofocus, pressed, "depth of field, focused on the autofocus point (3D)", "F")              \
-    X(autofocus_lock, pressed, "autofocus lock: the focus follows the view (3D)", "Shift+F")       \
-    X(mouse_look, pressed, "mouse look on/off (3D; Esc leaves)", "M")                              \
-    X(approach, pressed, "approach on/off: moving stops before the set (3D)", "G")                 \
-    X(upright, pressed, "upright on/off: world +y stays up, no roll (3D)", "U")                    \
-    X(overlay, pressed, "this panel", "Tab", "Return")                                             \
-    X(overlay_anywhere, physical, "this panel, also while typing in it", "`")                      \
+    X(console, pressed, "type a command (opens this panel at its console)", "Return")              \
+    X(overlay_anywhere, physical, "this panel on/off, also while typing in it", "`")               \
     X(fullscreen, pressed, "fullscreen", "F11")                                                    \
     X(screenshot, pressed, "screenshot next to the state file", "F12")                             \
     X(export_image, pressed, "export a large image: the panel's section, again starts it",         \
@@ -89,23 +75,59 @@ enum class ActionKind : std::uint8_t { held, pressed, physical };
     X(path_forward, pressed, "path open: 1 s forward", ".")                                        \
     X(path_back_frame, pressed, "path open: one frame back", "Shift+,")                            \
     X(path_forward_frame, pressed, "path open: one frame forward", "Shift+.")                      \
-    X(path_leave, pressed, "path open: leave it", "Escape")
+    X(path_leave, pressed, "path open: leave it", "Escape")                                        \
+    X(overlay, pressed, "this panel on/off")                                                       \
+    X(autofocus, pressed, "depth of field, focused on the autofocus point (3D; command: focus)")   \
+    X(autofocus_lock, pressed,                                                                     \
+      "autofocus lock: the focus follows the view (3D; command: focus lock)")                      \
+    X(approach, pressed, "approach on/off: moving stops before the set (3D; command: approach)")   \
+    X(upright, pressed, "upright on/off: world +y stays up, no roll (3D; command: upright)")       \
+    X(carry_light, held, "carry the light in front of the eye (3D; command: light carry)")         \
+    X(face_cut, pressed, "face the fixed cut, straight on (3D)")                                   \
+    X(move_up, held, "move along axis 1, in 2D too")                                               \
+    X(move_down, held, "move back along axis 1")                                                   \
+    X(move_forward, held, "move along axis 2, in 2D too")                                          \
+    X(move_back, held, "move back along axis 2")                                                   \
+    X(move_4d_plus, held, "move along axis 3")                                                     \
+    X(move_4d_minus, held, "move back along axis 3")                                               \
+    X(rotate_xy, pressed, "rotate a step in plane 01")                                             \
+    X(rotate_xy_back, pressed, "rotate back in plane 01")                                          \
+    X(rotate_xz, pressed, "rotate a step in plane 02")                                             \
+    X(rotate_xz_back, pressed, "rotate back in plane 02")                                          \
+    X(rotate_xw, pressed, "rotate a step in plane 03")                                             \
+    X(rotate_xw_back, pressed, "rotate back in plane 03")                                          \
+    X(rotate_yz, pressed, "rotate a step in plane 12")                                             \
+    X(rotate_yz_back, pressed, "rotate back in plane 12")                                          \
+    X(rotate_yw, pressed, "rotate a step in plane 13")                                             \
+    X(rotate_yw_back, pressed, "rotate back in plane 13")                                          \
+    X(rotate_zw, pressed, "rotate a step in plane 23")                                             \
+    X(rotate_zw_back, pressed, "rotate back in plane 23")                                          \
+    X(face_x, pressed, "face +x (held together: the diagonal; command: look)")                     \
+    X(face_y, pressed, "face +y")                                                                  \
+    X(face_z, pressed, "face +z")                                                                  \
+    X(face_w, pressed, "face +w")                                                                  \
+    X(face_x_minus, pressed, "face -x")                                                            \
+    X(face_y_minus, pressed, "face -y")                                                            \
+    X(face_z_minus, pressed, "face -z")                                                            \
+    X(face_w_minus, pressed, "face -w")
 
 // Mouse buttons ("Left", "Middle", "Right", "X1", "X2", "Wheel") and what a drag or a turn of
 // the wheel with them does. Modifiers are written as for keys, and may include one other
 // button held down ("Middle+Wheel"). A button with modifiers that no binding names falls back
-// to its binding with the most of them, as keys do. In 2D, orbit and look pan.
+// to its binding with the most of them, as keys do: so Shift+drag is the drag, which turns into
+// the 4th dimension (`fourth`) if it is a turning one (orbit, 2D tilt, flying), and Ctrl+drag and
+// Ctrl+wheel are the plain ones 10x finer, unless a binding names Ctrl.
 // X(name, description, default buttons...)
 #define MJ_MANIPULATORS(X)                                                                         \
-    X(orbit, "drag: 3D orbit about the focus point; 2D pan", "Left")                               \
-    X(pan, "drag: pan (3D: moves the focus point in its plane)", "Right", "Middle", "Shift+Left")  \
-    X(roll, "drag: roll about the view axis, following the angle around the centre")               \
-    X(zoom, "drag up / wheel: 3D dolly to the focus point; 2D zoom (wheel: about the cursor)",     \
-      "Wheel")                                                                                     \
-    X(zoom_to_mouse, "drag up / wheel: zoom towards the point under the cursor")                   \
-    X(rotate_4d_y, "wheel / drag up: rotate in plane 13, y into w (Jan's wheel)", "Shift+Wheel")   \
-    X(rotate_4d_x, "wheel / drag right: rotate in plane 03, x into w", "Alt+Wheel")                \
-    X(look, "click: start mouse look (3D); drag (2D): pan")                                        \
+    X(orbit, "drag: 3D orbit (turn the view); 2D pan", "Left")                                     \
+    X(tilt, "drag: 2D turn the slice out of its plane; 3D pan", "Right")                           \
+    X(pan, "drag: pan (3D: moves the centre in its plane)", "Middle")                              \
+    X(zoom, "wheel / drag up: 2D zoom (wheel: about the cursor); 3D dolly to the centre", "Wheel") \
+    X(zoom_to_mouse, "wheel / drag up: zoom towards the point under the cursor")                   \
+    X(roll, "drag: roll about the view axis, following the angle around the middle")               \
+    X(rotate_4d_y, "wheel / drag up: rotate in plane 13, y into w (Jan's wheel)")                  \
+    X(rotate_4d_x, "wheel / drag right: rotate in plane 03, x into w")                             \
+    X(look, "click: start flying (3D); drag (2D): pan")                                            \
     X(light, "held: carry the light in front of the eye; double click: put it there (3D)")
 
 #define MJ_ENUM_ENTRY(name, ...) name,

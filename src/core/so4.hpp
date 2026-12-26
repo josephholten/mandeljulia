@@ -3,6 +3,7 @@
 // Rotations of R^4. Matrices are stored as four columns: m[col][row].
 
 #include <array>
+#include <optional>
 
 namespace mj {
 
@@ -35,6 +36,14 @@ double determinant(const Mat4& m);
 // columns are completed from the coordinate axes x, y, w by Gram-Schmidt, as in Jan's
 // rotation_looking_toward, and column 3 is flipped if needed so the determinant is +1.
 Mat4 looking_toward(const Vec4& direction);
+
+// The same with axis 1 along the part of `up`, and axis 3 along the part of `hidden`,
+// perpendicular to the axes before them (in the order direction, up, hidden); what is not given
+// is completed from the coordinate axes. looking_toward(direction) with neither. Axis 0, or
+// without `hidden` axis 3, takes the sign that makes it a rotation. Nothing if `direction` is 0
+// or a given vector lies in the span of those before it.
+std::optional<Mat4> looking_toward(const Vec4& direction, const std::optional<Vec4>& up,
+                                   const std::optional<Vec4>& hidden);
 
 // The rotation x -> p x q of R^4 = H (coordinates 0-3 = 1, i, j, k) as a pair of unit
 // quaternions; every rotation has exactly two such pairs, (p, q) and (-p, -q).

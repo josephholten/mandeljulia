@@ -8,6 +8,7 @@
 #include "app/views_overlay.hpp"
 #include "app/widgets.hpp"
 #include "core/compat.hpp"
+#include "core/coordinates.hpp"
 #include "core/embedded.hpp"
 #include "core/formulas.hpp"
 #include "core/navigation.hpp"
@@ -18,6 +19,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <utility>
 #include <vector>
 
 namespace mj {
@@ -28,7 +30,8 @@ namespace {
 constexpr float k_side_min_window = 700.0f;
 constexpr float k_side_width = 400.0f, k_side_min_width = 300.0f;
 constexpr float k_drop_fraction = 0.6f, k_drop_min_height = 160.0f; // of the window's height
-constexpr ImVec2 k_view_buttons_size(240.0f, 60.0f);                // with their margin, about
+constexpr float k_margin = 8.0f;                                    // of the view buttons
+ImVec2 view_buttons_size(240.0f, 60.0f); // with their margins, as last drawn
 
 const ImVec4 k_red{1.0f, 0.45f, 0.4f, 1.0f};
 const ImVec4 k_yellow{1.0f, 0.85f, 0.35f, 1.0f};
@@ -46,6 +49,12 @@ void colored(const ImVec4& color, const std::string& s) {
 
 std::string vec4_string(const Vec4& v) {
     return mj::format("({:.6g}, {:.6g}, {:.6g}, {:.6g})", v[0], v[1], v[2], v[3]);
+}
+
+// "Ctrl+S: " in front of a tooltip, or nothing for an action without a key.
+std::string key_prefix(const Bindings& bindings, Action action) {
+    const std::string keys = bindings.keys_text(action);
+    return keys.empty() ? keys : keys + ": ";
 }
 
 // The layout must not jump while navigating: everything that changes often keeps a fixed
@@ -179,13 +188,13 @@ bool edit_look(ViewState& state, const Bindings& bindings, const OverlayInfo& in
         ImGui::SameLine();
         if (ImGui::Button("auto")) requests.action = OverlayAction::focus;
         if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal))
-            ImGui::SetTooltip("%s: focus on what the autofocus point shows",
-                              bindings.keys_text(Action::autofocus).c_str());
+            ImGui::SetTooltip("%sfocus on what the autofocus point shows",
+                              key_prefix(bindings, Action::autofocus).c_str());
         // Jan's autofocus, locked on: the focus follows the view.
         edited |= ImGui::Checkbox("lock", &lens.autofocus);
         if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal))
-            ImGui::SetTooltip("%s: keep focusing on what the autofocus point shows",
-                              bindings.keys_text(Action::autofocus_lock).c_str());
+            ImGui::SetTooltip("%skeep focusing on what the autofocus point shows",
+                              key_prefix(bindings, Action::autofocus_lock).c_str());
         ImGui::SameLine();
         if (ImGui::Button(info.picking_focus ? "click the view###pick" : "pick point###pick"))
             requests.action = OverlayAction::pick_focus;
@@ -302,7 +311,8 @@ bool section_edit(ViewState& state, const Bindings& bindings, const OverlayInfo&
 void section_status(const OverlayInfo& info) {
     if (!ImGui::CollapsingHeader("status", ImGuiTreeNodeFlags_DefaultOpen)) return;
     text(info.cursor_valid ? "cursor " + vec4_string(info.cursor) : "cursor -");
-    text(mj::format("frame  {:.2f} ms   speed {:.3g}", info.frame_ms, info.move_speed));
+    text(mj::format("frame  {:.2f} ms   speed {:.3g}, turning {:.3g}", info.frame_ms,
+                    info.speeds.move, info.speeds.turn));
     text(
         info.sample_progress > 0.0
             ? mj::format("resolution {:.0f}%   samples {} + {:.0f}%", 100.0 * info.resolution,
@@ -344,8 +354,12 @@ void section_keys(const Bindings& bindings) {
             row(bindings.buttons_text(static_cast<Manipulator>(i)), k_manipulators[i].description);
         ImGui::EndTable();
     }
-    ImGui::TextWrapped("Esc leaves mouse look. Click or tap (2D): pick the point for 'Julia at "
-                       "tap'. Click after 'pick point' (3D, by the focus slider): the autofocus "
+    ImGui::TextWrapped("Ctrl with a drag or the wheel: 10x finer. A command without a value (set "
+                       "fov, center c.im, turn yaw4) gives the wheel to it; help in the console "
+                       "lists the commands. Esc goes back a step: typing, the wheel's value, "
+                       "flying. Double click or tap: that point becomes the centre. "
+                       "Click or tap (2D): pick the point for 'Julia at tap'. "
+                       "Click after 'pick point' (3D, by the focus slider): the autofocus "
                        "point. Touch: drag as the left button; two fingers pinch to zoom and pan. "
                        "Drop a .json to open it (one without a frame is a look, applied onto "
                        "this view), a PNG for its view.");
@@ -367,34 +381,37 @@ void section_licenses() {
     }
 }
 
-// The rotations of the keys 1-6 (Shift: back), forwards and back, and the faces F1-F4
-// (Shift: against the axis).
+// The rotations by a step, back and forwards.
 constexpr Action k_rotation_actions[6][2] = {
     {Action::rotate_xy_back, Action::rotate_xy}, {Action::rotate_xz_back, Action::rotate_xz},
     {Action::rotate_xw_back, Action::rotate_xw}, {Action::rotate_yz_back, Action::rotate_yz},
     {Action::rotate_yw_back, Action::rotate_yw}, {Action::rotate_zw_back, Action::rotate_zw},
 };
-constexpr Action k_face_actions[2][4] = {
-    {Action::face_x, Action::face_y, Action::face_z, Action::face_w},
-    {Action::face_x_minus, Action::face_y_minus, Action::face_z_minus, Action::face_w_minus},
-};
 constexpr char k_axis_letters[] = "xyzw";
 
-// What world axis `axis` is for the formula: "Re z0", "k part of c".
+// What world axis `axis` is for the formula: "c.re", "k part of c".
 std::string axis_meaning(Formula formula, int axis) {
-    constexpr const char* pair[] = {"Re z0", "Im z0", "Re c", "Im c"};
     constexpr const char* parts[] = {"i", "j", "k", "real"};
-    if (has_parameter_plane(formula)) return pair[axis];
+    if (has_parameter_plane(formula) || formula == Formula::surface)
+        return coordinate_name(formula, axis);
     const char* of = is_julia(formula) ? "z0" : "c";
     if (algebra(formula) == Algebra::bristorbrot)
         return mj::format("{} of {}", k_axis_letters[axis], of);
     return mj::format("{} part of {}", parts[axis], of);
 }
 
-// "F1: " in front of a tooltip, or nothing for an action without a key.
-std::string key_prefix(const Bindings& bindings, Action action) {
-    const std::string keys = bindings.keys_text(action);
-    return keys.empty() ? keys : keys + ": ";
+// The keys that move along axis `axis` out of the slice: "Shift+Space/C".
+std::string offset_keys(const Bindings& bindings, int slice_dim, int axis) {
+    const bool flat = slice_dim == 2;
+    const std::string plus = bindings.keys_text(flat ? Action::go_up : Action::go_forward);
+    const std::string minus = bindings.keys_text(flat ? Action::go_down : Action::go_back);
+    std::string fourth = bindings.keys_text(Action::fourth);
+    if (fourth.find("Shift") != std::string::npos) fourth = "Shift"; // either one
+    if (!plus.empty() && !minus.empty() && (axis == 2 || !fourth.empty()))
+        return mj::format("{}{}{}/{}", axis == 3 ? fourth : "", axis == 3 ? "+" : "", plus, minus);
+    return mj::format("{}/{}",
+                      bindings.keys_text(axis == 3 ? Action::move_4d_plus : Action::move_forward),
+                      bindings.keys_text(axis == 3 ? Action::move_4d_minus : Action::move_back));
 }
 
 // What the panel remembers between frames.
@@ -467,16 +484,14 @@ bool section_view(ViewState& state, const OverlayInfo& info, const Bindings& bin
                            : "tap: click or tap the view to pick a point");
     }
 
-    // The position along the axes the slice leaves out (W/S in 2D, E/Q).
+    // The position along the axes the slice leaves out.
     for (int axis = state.slice_dim; axis < 4; ++axis) {
         double offset = axis_offset(frame, axis);
         const double min = -2.5, max = 2.5;
-        const Action plus = axis == 3 ? Action::move_4d_plus : Action::move_forward;
-        const Action minus = axis == 3 ? Action::move_4d_minus : Action::move_back;
-        const std::string label =
-            mj::format("{} offset ({}/{})###offset{}", axis == 3 ? "4D" : "3D",
-                       bindings.keys_text(plus), bindings.keys_text(minus), axis);
-        ImGui::PushItemWidth(-ImGui::CalcTextSize("4D offset (E/Q)").x - 8.0f);
+        const std::string shown = mj::format("{} offset ({})", axis == 3 ? "4D" : "3D",
+                                             offset_keys(bindings, state.slice_dim, axis));
+        const std::string label = mj::format("{}###offset{}", shown, axis);
+        ImGui::PushItemWidth(-ImGui::CalcTextSize(shown.c_str()).x - 8.0f);
         if (ImGui::SliderScalar(label.c_str(), ImGuiDataType_Double, &offset, &min, &max, "%.5f")) {
             set_axis_offset(frame, axis, offset);
             edited = true;
@@ -484,8 +499,7 @@ bool section_view(ViewState& state, const OverlayInfo& info, const Bindings& bin
         ImGui::PopItemWidth();
     }
 
-    // The actions of the keys 1-6 and F1-F4 (Shift: back) and R; the rotations repeat while
-    // held.
+    // Rotations by a step, repeating while held (exact angles: the command turn), and the reset.
     constexpr const char* planes[] = {"xy", "xz", "xw", "yz", "yw", "zw"};
     const float width = (ImGui::GetContentRegionAvail().x - 5.0f * 4.0f) / 6.0f;
     ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(4.0f, 4.0f));
@@ -499,33 +513,16 @@ bool section_view(ViewState& state, const OverlayInfo& info, const Bindings& bin
             const Action action = k_rotation_actions[i][back ? 0 : 1];
             if (ImGui::Button(label.c_str(), ImVec2(width, 0.0f))) add(requests.actions, action);
             if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal))
-                ImGui::SetTooltip("%s: rotate in plane %s", bindings.keys_text(action).c_str(),
+                ImGui::SetTooltip("%srotate in plane %s", key_prefix(bindings, action).c_str(),
                                   planes[i]);
         }
         ImGui::PopID();
     }
     ImGui::PopItemFlag();
-    // Two rows: along the world axes, and against them.
-    const auto face_row = [&](bool minus) {
-        for (int axis = 0; axis < 4; ++axis) {
-            if (axis) ImGui::SameLine();
-            const Action action = k_face_actions[minus][axis];
-            const char sign = minus ? '-' : '+';
-            if (ImGui::Button(mj::format("face {}{}", sign, k_axis_letters[axis]).c_str()))
-                add(requests.actions, action);
-            if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal))
-                ImGui::SetTooltip("%slook along world axis %c%c (%s)",
-                                  key_prefix(bindings, action).c_str(), sign,
-                                  k_axis_letters[axis], axis_meaning(state.formula, axis).c_str());
-        }
-    };
-    face_row(false);
-    ImGui::SameLine();
     if (ImGui::Button("reset")) add(requests.actions, Action::reset);
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal))
-        ImGui::SetTooltip("%s: back to the view in the state file",
-                          bindings.keys_text(Action::reset).c_str());
-    face_row(true);
+        ImGui::SetTooltip("%sback to the view in the state file",
+                          key_prefix(bindings, Action::reset).c_str());
     ImGui::PopStyleVar();
     return edited;
 }
@@ -540,8 +537,7 @@ bool section_cut(ViewState& state, const Bindings& bindings, OverlayRequests& re
         ImGui::SetTooltip("draw one side of a plane only (Jan's divider)");
     // Which of the two; choosing one also turns the cut on.
     ImGui::SameLine(0.0f, 16.0f);
-    if (ImGui::RadioButton("follows camera", d.follow_camera) &&
-        !(d.follow_camera && d.enabled)) {
+    if (ImGui::RadioButton("follows camera", d.follow_camera) && !(d.follow_camera && d.enabled)) {
         d.follow_camera = d.enabled = true;
         d.face = CutFace::flat; // what reads well: a cut face lit as a plane
         edited = true;
@@ -794,14 +790,14 @@ bool place_panel() {
         const float max_width = std::max(k_side_min_width, 0.7f * size.x);
         const float width = std::clamp(p.side_width, k_side_min_width, max_width);
         // Below the view buttons (draw_view_buttons) where it would reach them.
-        const float top = size.x - width < k_view_buttons_size.x ? k_view_buttons_size.y : 0.0f;
+        const float top = size.x - width < view_buttons_size.x ? view_buttons_size.y : 0.0f;
         ImGui::SetNextWindowPos(ImVec2(pos.x + size.x - width, pos.y + top));
         ImGui::SetNextWindowSize(ImVec2(width, size.y - top));
         ImGui::SetNextWindowSizeConstraints(ImVec2(k_side_min_width, size.y - top),
                                             ImVec2(max_width, size.y - top));
         return true;
     }
-    const float top = k_view_buttons_size.y, room = size.y - top;
+    const float top = view_buttons_size.y, room = size.y - top;
     const float min_height = std::min(k_drop_min_height, room);
     const float height =
         std::clamp(p.drop_height > 0.0f ? p.drop_height : k_drop_fraction * room, min_height, room);
@@ -814,7 +810,7 @@ bool place_panel() {
 } // namespace
 
 bool draw_overlay(ViewState& state, UserSettings& settings, const OverlayInfo& info,
-                  OverlayRequests& requests) {
+                  bool& focus_console, OverlayRequests& requests) {
     draw_picked(state, info);
     draw_focus_point(state, info);
     const bool side = place_panel();
@@ -880,10 +876,11 @@ bool draw_overlay(ViewState& state, UserSettings& settings, const OverlayInfo& i
             const std::string console =
                 problems ? mj::format("console ({})###console", problems) : "console###console";
             if (problems) ImGui::PushStyleColor(ImGuiCol_Text, k_yellow);
-            const bool console_open = ImGui::BeginTabItem(console.c_str());
+            const bool console_open = ImGui::BeginTabItem(
+                console.c_str(), nullptr, focus_console ? ImGuiTabItemFlags_SetSelected : 0);
             if (problems) ImGui::PopStyleColor();
             if (console_open) {
-                edited |= draw_console(state, requests, panel().mesh);
+                draw_console(state, requests, std::exchange(focus_console, false));
                 ImGui::EndTabItem();
             }
             if (ImGui::BeginTabItem("settings")) {
@@ -908,12 +905,16 @@ bool draw_overlay(ViewState& state, UserSettings& settings, const OverlayInfo& i
     return edited;
 }
 
+const MeshExportOptions& mesh_export_options() {
+    return panel().mesh;
+}
+
 namespace {
 
 constexpr ImVec2 k_pad_button(36.0f, 36.0f); // 8 in a row fit a 360-point phone
 
 void pad_contents(TouchPad& pad) {
-    // Held: move along the view's axes 0-3 (A/D, C/Space, S/W, Q/E).
+    // Held: move along the view's axes 0-3, in 2D as in 3D.
     struct Move {
         const char* label;
         Action action;
@@ -928,7 +929,7 @@ void pad_contents(TouchPad& pad) {
         ImGui::Button(move.label, k_pad_button);
         if (ImGui::IsItemActive()) add(pad.held, move.action);
     }
-    // Repeating while held: rotate in the planes 01 02 03 12 13 23 (keys 1-6, Shift: back).
+    // Repeating while held: rotate in the planes 01 02 03 12 13 23.
     ImGui::PushItemFlag(ImGuiItemFlags_ButtonRepeat, true);
     constexpr const char* planes[] = {"xy", "xz", "xw", "yz", "yw", "zw"};
     for (int i = 0; i < 6; ++i) {
@@ -952,14 +953,15 @@ void pad_contents(TouchPad& pad) {
 
 } // namespace
 
-void draw_view_buttons(bool& overlay_visible, TouchPad& pad) {
+bool draw_view_buttons(bool& overlay_visible, TouchPad& pad, const Steer& steer) {
+    bool release = false;
     constexpr ImGuiWindowFlags flags =
         ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings |
         ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_AlwaysAutoResize |
         ImGuiWindowFlags_NoBringToFrontOnFocus;
     const ImGuiViewport* viewport = ImGui::GetMainViewport();
     ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(10.0f, 8.0f));
-    ImGui::SetNextWindowPos(ImVec2(viewport->WorkPos.x + 8.0f, viewport->WorkPos.y + 8.0f));
+    ImGui::SetNextWindowPos(ImVec2(viewport->WorkPos.x + k_margin, viewport->WorkPos.y + k_margin));
     ImGui::SetNextWindowBgAlpha(0.5f);
     if (ImGui::Begin("view buttons", nullptr, flags)) {
         // Above the overlay, which covers a phone's whole width.
@@ -968,6 +970,31 @@ void draw_view_buttons(bool& overlay_visible, TouchPad& pad) {
             overlay_visible = !overlay_visible;
         ImGui::SameLine();
         if (ImGui::Button(pad.visible ? "hide controls" : "controls")) pad.visible = !pad.visible;
+        // Beside the buttons, on a phone below them.
+        bool same_line = viewport->WorkSize.x >= k_side_min_window;
+        const auto next = [&] {
+            if (std::exchange(same_line, true)) ImGui::SameLine(0.0f, 14.0f);
+            ImGui::AlignTextToFramePadding();
+        };
+        if (!steer.mode.empty()) {
+            next();
+            ImGui::TextUnformatted(steer.mode.c_str());
+        }
+        if (!steer.dial.empty()) {
+            next();
+            ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.75f, 0.5f, 0.1f, 0.9f));
+            release = ImGui::Button(mj::format("{}  x###dial", steer.dial).c_str());
+            ImGui::PopStyleColor();
+            if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal))
+                ImGui::SetTooltip("the wheel changes this (Ctrl: 10x finer);\n"
+                                  "Esc or a click here gives it back to zooming");
+        }
+        if (!steer.speed.empty()) {
+            next();
+            ImGui::TextUnformatted(steer.speed.c_str());
+        }
+        const ImVec2 size = ImGui::GetWindowSize();
+        view_buttons_size = ImVec2(size.x + 2.0f * k_margin, size.y + 2.0f * k_margin);
     }
     ImGui::End();
     pad.held.reset();
@@ -983,6 +1010,7 @@ void draw_view_buttons(bool& overlay_visible, TouchPad& pad) {
         ImGui::PopStyleVar();
     }
     ImGui::PopStyleVar();
+    return release;
 }
 
 bool ui_contains(float x, float y) {

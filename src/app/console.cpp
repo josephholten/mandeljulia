@@ -2,6 +2,7 @@
 
 #include "app/widgets.hpp"
 #include "core/compat.hpp"
+#include "core/coordinates.hpp"
 
 #include <SDL3/SDL_log.h>
 #include <imgui.h>
@@ -63,144 +64,79 @@ std::string_view trim(std::string_view s) {
     return s;
 }
 
-// apply_setting speaks of --set, the command-line option.
-std::string without_prefix(std::string_view message) {
-    return std::string(message.starts_with("--set ") ? message.substr(6) : message);
-}
+constexpr std::string_view k_commands[] = {
+    "approach", "center", "clear", "export", "eye", "focus", "get",  "help",    "light", "look",
+    "mesh",     "png",    "reset", "save",   "set", "turn",  "undo", "upright", "where"};
 
-// field_json writes objects and the axes over several lines; one line here.
-std::string one_line(std::string_view json) {
-    std::string out;
-    bool space = false;
-    for (const char c : json) {
-        if (c == '\n' || c == ' ') {
-            space = true;
-            continue;
-        }
-        if (space && !out.empty() && out.back() != '[' && out.back() != '{' && c != ']' && c != '}')
-            out += ' ';
-        space = false;
-        out += c;
-    }
-    return out;
-}
-
-// Every key a command takes: fields and objects, as dotted paths.
-const std::vector<std::string>& all_keys() {
-    static const std::vector<std::string> keys = [] {
-        std::vector<std::string> out;
-        for (const FieldText& field : list_fields(ViewState{})) {
-            std::string path = field.path.substr(0, field.path.find('['));
-            for (size_t dot = path.find('.'); dot != std::string::npos;
-                 dot = path.find('.', dot + 1))
-                out.push_back(path.substr(0, dot));
-            out.push_back(std::move(path));
-        }
-        std::ranges::sort(out);
-        // Not std::ranges::unique: its subrange breaks Clang 14 with libstdc++ 11 (Ubuntu 22.04).
-        out.erase(std::unique(out.begin(), out.end()), out.end());
-        return out;
-    }();
-    return keys;
-}
-
-constexpr std::string_view k_commands[] = {"clear", "export", "focus", "get",  "help",
-                                           "mesh",  "png",    "reset", "save", "set"};
-
-void help() {
-    for (const char* line : {
-             "set KEY VALUE, set KEY=VALUE   change a field; VALUE is JSON, a bare word a string",
-             "                               e.g. set raymarch.step 0.01, set slice=3,",
-             "                               set light.position [0,1,-2,0]",
-             "get [KEY]                      a field or object; alone: all non-default fields",
-             "reset KEY, reset all           back to the default",
-             "save, png                      as the buttons: save (web: link) and screenshot",
-             "focus                          as F: depth of field, focused on what the",
-             "                               autofocus point (lens.focus_point) shows (3D)",
-             "focus lock                     as Shift+F: the autofocus lock on or off",
-             "mesh [N] [stl|ply] [Nms]       export the 3D slice as a mesh at N^3 voxels,",
-             "                               working at least N ms per frame; the",
-             "                               defaults are those of quick, export mesh",
-             "mesh cancel                    stop a running export",
-             "export [WxH] [ssN] [fit|fill] [jan]",
-             "                               export a large image (quick, export image),",
-             "                               from that section's settings; export cancel",
+void help(const ViewState& state) {
+    struct Entry {
+        std::string_view command, meaning;
+    };
+    static constexpr Entry entries[] = {
+        {"center c=-0.75+0.1i scale=0.01", "puts a point in the middle; += and -= move it"},
+        {"eye z0=0 c=-2", "places the camera (3D), without turning"},
+        {"look c=1, look c=-i", "faces a direction; up=z0.im and hidden=c.im (or components, "
+                                "up.z0=1+i) settle the other axes"},
+        {"look at c=-0.75", "turns to a point (3D), the eye fixed"},
+        {"turn yaw=90 pitch=-5", "degrees: right, up; also roll (as E) and, into the 4th "
+                                 "dimension, yaw4 pitch4 roll4"},
+        {"where", "the view as commands, copied to the clipboard"},
+        {"undo", "as Ctrl+Z"},
+        {"set fov=70, set fov+=5", "a field (+= -= *= /= for numbers); values are JSON, a bare "
+                                   "word a string: set march=distance"},
+        {"set speed.move=2", "the keys' speed; also speed.turn, and reset speed"},
+        {"get [KEY], reset KEY|all", "a field or object; get alone: all that are not default"},
+        {"set fov, center c.im, turn yaw4", "a name without a value puts the wheel on it. Ctrl: "
+                                            "10x finer, Esc: let go, Tab: the last ones"},
+        {"approach, upright [on|off]", "the 3D navigation aids"},
+        {"light, light carry", "the light in front of the eye (3D); riding along there"},
+        {"focus, focus lock", "depth of field, focused on what the autofocus point "
+                              "(lens.focus_point) shows (3D); kept so"},
+        {"save, png", "as the buttons: save (web: link) and screenshot"},
+        {"mesh [N] [stl|ply] [Nms], mesh cancel",
+         "exports the 3D slice as a mesh at N^3 voxels, working at least N ms per frame; the "
+         "defaults are those of quick, export mesh"},
+        {"export [WxH] [ssN] [fit|fill] [jan], export cancel",
+         "exports a large image, from the settings of quick, export image"},
 #ifdef MJ_VIDEO_EXPORT
-             "export video [WxH|720p|1080p|4k|window|x2] [24|30|60|path] [ssN] [shutterN]",
-             "             [h264|hevc|av1] [mp4|mkv|webm|mov] [encoder=NAME|auto] [frames] [jan]",
-             "                               render the path into a video (quick, export",
-             "                               video), from that section's settings;",
-             "                               export video cancel",
+        {"export video [WxH|720p|1080p|4k|window|x2] [24|30|60|path] [ssN] [shutterN] "
+         "[h264|hevc|av1] [mp4|mkv|webm|mov] [encoder=NAME|auto] [frames] [jan], export video "
+         "cancel",
+         "renders the path into a video, from the settings of quick, export video"},
 #endif
-             "clear, help",
-             "Tab completes keys, Up/Down walk the history.",
-         })
-        add_line(Kind::output, line);
+        {"clear", "empties this log"},
+    };
+    for (const Entry& e : entries) {
+        add_line(Kind::command, std::string(e.command));
+        add_line(Kind::output, mj::format("  {}", e.meaning));
+    }
+    add_line(Kind::output, mj::format("Points here: {}. Several commands on a line: separated by "
+                                      ";. Tab completes, Up/Down walk the history.",
+                                      coordinate_help(state.formula)));
 }
 
-void get(const ViewState& state, std::string_view key) {
-    if (!key.empty()) {
-        if (const auto json = field_json(state, key))
-            return add_line(Kind::output, mj::format("{} = {}", key, one_line(*json)));
-        return add_line(Kind::error, mj::format("unknown key \"{}\"", key));
-    }
-    static const std::vector<FieldText> defaults = list_fields(ViewState{});
-    const std::vector<FieldText> fields = list_fields(state);
-    std::string last;
-    for (size_t i = 0; i < fields.size(); ++i) {
-        if (fields[i].value == defaults[i].value) continue;
-        const std::string path = fields[i].path.substr(0, fields[i].path.find('['));
-        if (path == last) continue; // the axes are listed per column
-        last = path;
-        get(state, path);
-    }
-    if (last.empty()) add_line(Kind::output, "all defaults");
+bool fail(std::string message) {
+    add_line(Kind::error, std::move(message));
+    return false;
 }
 
-bool set(ViewState& state, std::string_view arguments) {
-    std::string setting(arguments);
-    const size_t space = arguments.find_first_of(" \t");
-    const size_t equals = arguments.find('=');
-    if (equals == std::string_view::npos || (space != std::string_view::npos && space < equals)) {
-        if (space == std::string_view::npos) {
-            add_line(Kind::error, "set: expected KEY VALUE or KEY=VALUE");
-            return false;
-        }
-        setting =
-            mj::format("{}={}", arguments.substr(0, space), trim(arguments.substr(space + 1)));
-    }
-    if (auto applied = apply_setting(state, setting); !applied) {
-        add_line(Kind::error, without_prefix(applied.error().message));
-        return false;
-    }
-    get(state, trim(std::string_view(setting).substr(0, setting.find('='))));
+// approach and upright: on, off, or the other of the two.
+bool toggle(std::string_view verb, std::string_view arguments, std::optional<bool>& wanted,
+            ActionSet& actions, Action action) {
+    if (arguments.empty())
+        add(actions, action);
+    else if (arguments == "on" || arguments == "off")
+        wanted = arguments == "on";
+    else
+        return fail(mj::format("{}: expected on, off or nothing", verb));
     return true;
 }
 
-bool reset(ViewState& state, std::string_view key) {
-    if (key == "all") {
-        state = ViewState{};
-        add_line(Kind::output, "all fields reset");
-        return true;
-    }
-    const auto json = field_json(ViewState{}, key);
-    if (!json) {
-        add_line(Kind::error, mj::format("unknown key \"{}\"", key));
-        return false;
-    }
-    if (auto applied = apply_setting(state, mj::format("{}={}", key, *json)); !applied) {
-        add_line(Kind::error, without_prefix(applied.error().message));
-        return false;
-    }
-    get(state, key);
-    return true;
-}
-
-// mesh [N] [stl|ply] [Nms], mesh cancel
-void mesh(std::string_view arguments, MeshExportOptions options, OverlayRequests& requests) {
+// mesh [N] [stl|ply] [Nms], mesh cancel. False on an error.
+bool mesh(std::string_view arguments, MeshExportOptions options, OverlayRequests& requests) {
     if (arguments == "cancel") {
         requests.cancel_mesh = true;
-        return;
+        return true;
     }
     while (!arguments.empty()) {
         const size_t space = arguments.find_first_of(" \t");
@@ -217,85 +153,28 @@ void mesh(std::string_view arguments, MeshExportOptions options, OverlayRequests
         else if (word == "stl" || word == "ply")
             options.format = word == "stl" ? MeshFormat::stl : MeshFormat::ply;
         else
-            return add_line(Kind::error,
-                            mj::format("mesh: expected a resolution (8 to {}), stl, ply, a time "
-                                       "per frame such as 8ms, or cancel",
-                                       k_max_mesh_resolution));
+            return fail(mj::format("mesh: expected a resolution (8 to {}), stl, ply, a time per "
+                                   "frame such as 8ms, or cancel",
+                                   k_max_mesh_resolution));
     }
     requests.export_mesh = options;
-}
-
-bool execute(ViewState& state, std::string_view command, OverlayRequests& requests,
-             const MeshExportOptions& mesh_options) {
-    OverlayAction& action = requests.action;
-    command = trim(command);
-    add_line(Kind::command, mj::format("> {}", command));
-    const size_t space = command.find_first_of(" \t");
-    const std::string_view verb = command.substr(0, space);
-    const std::string_view rest =
-        space == std::string_view::npos ? std::string_view() : trim(command.substr(space + 1));
-    if (verb == "set") return set(state, rest);
-    if (verb == "get") {
-        get(state, rest);
-    } else if (verb == "reset") {
-        return reset(state, rest);
-    } else if (verb == "help" || verb == "?") {
-        help();
-    } else if (verb == "clear") {
-        const std::scoped_lock lock(log().mutex);
-        log().lines.clear();
-    } else if (verb == "save") {
-        action = OverlayAction::save;
-    } else if (verb == "png" || verb == "screenshot") {
-        action = OverlayAction::screenshot;
-    } else if (verb == "focus") {
-        if (rest.empty())
-            action = OverlayAction::focus;
-        else if (rest == "lock")
-            add(requests.actions, Action::autofocus_lock);
-        else
-            add_line(Kind::error, "focus: expected nothing or lock");
-    } else if (verb == "mesh") {
-        mesh(rest, mesh_options, requests);
-    } else if (verb == "export" && (rest == "video" || rest.starts_with("video "))) {
-#ifdef MJ_VIDEO_EXPORT
-        if (std::string error = export_video_command(trim(rest.substr(5)), requests.video_export);
-            !error.empty())
-            add_line(Kind::error, error);
-#else
-        add_line(Kind::error, "export video: not in the browser (no video encoder here)");
-#endif
-    } else if (verb == "export") {
-        if (std::string error = export_image_command(rest, requests.image_export); !error.empty())
-            add_line(Kind::error, error);
-    } else if (rest.empty() && command.find('=') != std::string_view::npos) {
-        return set(state, command); // a bare KEY=VALUE, as mjrender --set takes it
-    } else {
-        add_line(Kind::error, mj::format("unknown command \"{}\" (help lists them)", verb));
-    }
-    return false;
+    return true;
 }
 
 struct Prompt {
     std::string input;
     std::vector<std::string> history;
-    int history_position = -1; // -1: a new line
-    bool clear = false;        // empty the line on the next callback (it stays active)
+    int history_position = -1;        // -1: a new line
+    bool clear = false;               // empty the line on the next callback (it stays active)
+    const ViewState* state = nullptr; // this frame's, for the completion
 };
 
-// Tab: the word before the cursor, completed to the longest common prefix of the commands
-// (first word) or keys that start with it; several candidates are listed.
-void complete(ImGuiInputTextCallbackData* data) {
+// Tab: the word before the cursor (core/commands.hpp), completed as far as the candidates agree;
+// several are listed.
+void complete(ImGuiInputTextCallbackData* data, const ViewState& state) {
     const std::string_view text(data->Buf, static_cast<size_t>(data->CursorPos));
-    const size_t start = text.find_last_of(" \t") + 1; // npos + 1 == 0
-    const std::string_view word = text.substr(start);
-    std::vector<std::string_view> candidates;
-    if (start == 0)
-        for (std::string_view c : k_commands)
-            if (c.starts_with(word)) candidates.push_back(c);
-    if (start > 0)
-        for (const std::string& key : all_keys())
-            if (key.starts_with(word)) candidates.push_back(key);
+    const auto [start, candidates] = complete_command(text, state, k_commands);
+    const std::string word(text.substr(start));
     if (candidates.empty()) return;
     std::string_view common = candidates.front();
     for (std::string_view c : candidates) {
@@ -303,11 +182,13 @@ void complete(ImGuiInputTextCallbackData* data) {
         while (n < common.size() && n < c.size() && common[n] == c[n]) ++n;
         common = common.substr(0, n);
     }
-    if (common.size() > word.size()) {
+    // A short name's candidates begin otherwise: replaced only if they agree on more.
+    if (common.size() > word.size() || (candidates.size() == 1 && common != word)) {
         data->DeleteChars(static_cast<int>(start), static_cast<int>(word.size()));
         const std::string insert(common);
         data->InsertChars(data->CursorPos, insert.c_str());
-        if (candidates.size() == 1 && start == 0) data->InsertChars(data->CursorPos, " ");
+        if (candidates.size() == 1 && std::ranges::find(k_commands, insert) != std::end(k_commands))
+            data->InsertChars(data->CursorPos, " ");
         return;
     }
     std::string list;
@@ -321,7 +202,7 @@ int prompt_callback(ImGuiInputTextCallbackData* data) {
         if (prompt.clear) data->DeleteChars(0, data->BufTextLen);
         prompt.clear = false;
     } else if (data->EventFlag == ImGuiInputTextFlags_CallbackCompletion) {
-        complete(data);
+        complete(data, *prompt.state);
     } else if (data->EventFlag == ImGuiInputTextFlags_CallbackHistory) {
         const int count = static_cast<int>(prompt.history.size());
         int& p = prompt.history_position;
@@ -354,7 +235,79 @@ int unseen_console_problems() {
     return log().unseen_problems;
 }
 
-bool draw_console(ViewState& state, OverlayRequests& requests, const MeshExportOptions& mesh) {
+void log_command(std::string_view line) {
+    add_line(Kind::command, mj::format("> {}", trim(line)));
+}
+
+bool run_command(std::string_view command, ViewState& state, Speeds& speeds,
+                 const Steering& steering, const MeshExportOptions& mesh_options,
+                 OverlayRequests& requests) {
+    OverlayAction& action = requests.action;
+    const size_t space = command.find_first_of(" \t");
+    const std::string_view verb = command.substr(0, space);
+    const std::string_view rest =
+        space == std::string_view::npos ? std::string_view() : trim(command.substr(space + 1));
+    const auto view_command = [&](std::string_view name, std::string_view arguments) {
+        auto result = run_view_command(state, speeds, steering, name, arguments);
+        if (!result) return fail(result.error().message);
+        if (!result->output.empty()) add_line(Kind::output, result->output);
+        if (result->copy && ImGui::GetCurrentContext())
+            ImGui::SetClipboardText(result->output.c_str());
+        requests.dial = std::move(result->dial);
+        return true;
+    };
+    if (is_view_command(verb)) return view_command(verb, rest);
+    if (verb == "help" || verb == "?") {
+        help(state);
+    } else if (verb == "clear") {
+        const std::scoped_lock lock(log().mutex);
+        log().lines.clear();
+    } else if (verb == "undo") {
+        add(requests.actions, Action::undo);
+    } else if (verb == "approach") {
+        return toggle(verb, rest, requests.approach, requests.actions, Action::approach);
+    } else if (verb == "upright") {
+        return toggle(verb, rest, requests.upright, requests.actions, Action::upright);
+    } else if (verb == "light") {
+        if (rest.empty())
+            action = OverlayAction::light;
+        else if (rest == "carry")
+            action = OverlayAction::carry_light;
+        else
+            return fail("light: expected nothing or carry (set light. has its settings)");
+    } else if (verb == "save") {
+        action = OverlayAction::save;
+    } else if (verb == "png" || verb == "screenshot") {
+        action = OverlayAction::screenshot;
+    } else if (verb == "focus") {
+        if (rest.empty())
+            action = OverlayAction::focus;
+        else if (rest == "lock")
+            add(requests.actions, Action::autofocus_lock);
+        else
+            return fail("focus: expected nothing or lock");
+    } else if (verb == "mesh") {
+        return mesh(rest, mesh_options, requests);
+    } else if (verb == "export" && (rest == "video" || rest.starts_with("video "))) {
+#ifdef MJ_VIDEO_EXPORT
+        if (std::string error = export_video_command(trim(rest.substr(5)), requests.video_export);
+            !error.empty())
+            return fail(std::move(error));
+#else
+        return fail("export video: not in the browser (no video encoder here)");
+#endif
+    } else if (verb == "export") {
+        if (std::string error = export_image_command(rest, requests.image_export); !error.empty())
+            return fail(std::move(error));
+    } else if (command.find('=') != std::string_view::npos) {
+        return view_command("set", command); // a bare KEY=VALUE, as mjrender --set takes it
+    } else {
+        return fail(mj::format("unknown command \"{}\" (help lists them)", verb));
+    }
+    return true;
+}
+
+void draw_console(const ViewState& state, OverlayRequests& requests, bool focus) {
     static Prompt prompt;
     static bool greeted = false;
     if (!greeted) {
@@ -381,7 +334,8 @@ bool draw_console(ViewState& state, OverlayRequests& requests, const MeshExportO
     }
     ImGui::EndChild();
 
-    bool edited = false;
+    prompt.state = &state;
+    if (focus) ImGui::SetKeyboardFocusHere();
     ImGui::SetNextItemWidth(-FLT_MIN);
     constexpr ImGuiInputTextFlags flags =
         ImGuiInputTextFlags_EnterReturnsTrue | ImGuiInputTextFlags_CallbackCompletion |
@@ -395,7 +349,7 @@ bool draw_console(ViewState& state, OverlayRequests& requests, const MeshExportO
     io.ConfigInputTextEnterKeepActive = keep_active;
     if (entered) {
         if (!trim(prompt.input).empty()) {
-            edited = execute(state, prompt.input, requests, mesh);
+            requests.command = prompt.input;
             if (prompt.history.empty() || prompt.history.back() != prompt.input)
                 prompt.history.push_back(prompt.input);
             if (prompt.history.size() > k_max_history) prompt.history.erase(prompt.history.begin());
@@ -404,7 +358,6 @@ bool draw_console(ViewState& state, OverlayRequests& requests, const MeshExportO
         prompt.clear = true;
         prompt.history_position = -1;
     }
-    return edited;
 }
 
 } // namespace mj

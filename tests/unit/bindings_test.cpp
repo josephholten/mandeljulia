@@ -99,11 +99,22 @@ TEST_CASE("button names") {
     CHECK(!parse_button("Fourth"));
 }
 
-TEST_CASE("the defaults fire today's actions") {
+namespace {
+
+Bindings classic() {
+    Settings s;
+    apply_preset(s, Preset::classic);
+    return Bindings(s);
+}
+
+} // namespace
+
+TEST_CASE("the defaults: what keys and buttons do") {
     const Bindings b;
-    CHECK(b.pressed(press(SDLK_1, SDL_SCANCODE_1)) == only({Action::rotate_xy}));
-    CHECK(b.pressed(press(SDLK_1, SDL_SCANCODE_1, SDL_KMOD_LSHIFT)) ==
-          only({Action::rotate_xy_back}));
+    CHECK(b.pressed(press(SDLK_1, SDL_SCANCODE_1)).none());
+    CHECK(b.pressed(press(SDLK_Z, SDL_SCANCODE_Z, SDL_KMOD_LCTRL)) == only({Action::undo}));
+    CHECK(b.pressed(press(SDLK_TAB, SDL_SCANCODE_TAB)) == only({Action::dial}));
+    CHECK(b.pressed(press(SDLK_RETURN, SDL_SCANCODE_RETURN)) == only({Action::console}));
     // R resets, and restarts an open path; Ctrl+R only reloads; Shift+R falls back to R.
     CHECK(b.pressed(press(SDLK_R, SDL_SCANCODE_R)) == only({Action::reset, Action::path_restart}));
     CHECK(b.pressed(press(SDLK_R, SDL_SCANCODE_R, SDL_KMOD_RCTRL)) == only({Action::reload}));
@@ -113,9 +124,6 @@ TEST_CASE("the defaults fire today's actions") {
           only({Action::path_back_frame}));
     CHECK(b.pressed(press(SDLK_EQUALS, SDL_SCANCODE_EQUALS, SDL_KMOD_LSHIFT)) ==
           only({Action::faster}));
-    CHECK(b.pressed(press(SDLK_F, SDL_SCANCODE_F)) == only({Action::autofocus}));
-    CHECK(b.pressed(press(SDLK_F, SDL_SCANCODE_F, SDL_KMOD_RSHIFT)) ==
-          only({Action::autofocus_lock}));
     CHECK(b.pressed(press(SDLK_M, SDL_SCANCODE_M)) == only({Action::mouse_look}));
     // The backtick by physical key, whatever the layout makes of it.
     CHECK(b.pressed(press(SDLK_CARET, SDL_SCANCODE_GRAVE)) == only({Action::overlay_anywhere}));
@@ -125,28 +133,61 @@ TEST_CASE("the defaults fire today's actions") {
 
     std::array<bool, SDL_SCANCODE_COUNT> keys{};
     keys[SDL_SCANCODE_W] = keys[SDL_SCANCODE_C] = keys[SDL_SCANCODE_F2] = true;
-    CHECK(b.held(keys.data(), SDL_KMOD_NONE) == only({Action::move_forward, Action::move_down}));
+    CHECK(b.held(keys.data(), SDL_KMOD_NONE) == only({Action::go_forward, Action::go_down}));
     // With Ctrl or Alt held the keys are shortcuts (Ctrl+S saves, it does not move back);
     // Shift does not stop them.
     CHECK(b.held(keys.data(), SDL_KMOD_LCTRL).none());
     CHECK(b.held(keys.data(), SDL_KMOD_RALT).none());
-    CHECK(b.held(keys.data(), SDL_KMOD_LSHIFT) == only({Action::move_forward, Action::move_down}));
-    CHECK(b.is_down(Action::face_y, keys.data()));
-    CHECK(!b.is_down(Action::face_x, keys.data()));
+    keys[SDL_SCANCODE_LSHIFT] = true;
+    CHECK(b.held(keys.data(), SDL_KMOD_LSHIFT) ==
+          only({Action::go_forward, Action::go_down, Action::fourth}));
+    // Shift is seen with Ctrl held too (a fine drag into the 4th dimension).
+    CHECK(b.is_down(Action::fourth, keys.data()));
+    CHECK(!b.is_down(Action::go_back, keys.data()));
 
     const SDL_MouseButtonFlags left = SDL_BUTTON_LMASK;
     CHECK(b.manipulator(SDL_BUTTON_LEFT, SDL_KMOD_NONE, left) == Manipulator::orbit);
-    CHECK(b.manipulator(SDL_BUTTON_LEFT, SDL_KMOD_LSHIFT, left) == Manipulator::pan);
-    CHECK(b.manipulator(SDL_BUTTON_LEFT, SDL_KMOD_LCTRL, left) == Manipulator::orbit);
+    CHECK(b.manipulator(SDL_BUTTON_LEFT, SDL_KMOD_LSHIFT, left) == Manipulator::orbit);
+    CHECK(b.manipulator(SDL_BUTTON_RIGHT, SDL_KMOD_NONE, 0) == Manipulator::tilt);
+    CHECK(b.manipulator(SDL_BUTTON_MIDDLE, SDL_KMOD_NONE, 0) == Manipulator::pan);
+    for (const auto mod : {SDL_KMOD_NONE, SDL_KMOD_LSHIFT, SDL_KMOD_LALT, SDL_KMOD_LCTRL})
+        CHECK(b.manipulator(k_wheel, static_cast<SDL_Keymod>(mod), 0) == Manipulator::zoom);
+    // Ctrl: finer.
+    CHECK_FALSE(b.grip(SDL_BUTTON_LEFT, SDL_KMOD_LSHIFT, left)->fine);
+    CHECK(b.grip(SDL_BUTTON_LEFT, static_cast<SDL_Keymod>(SDL_KMOD_LSHIFT | SDL_KMOD_RCTRL), left)
+              ->fine);
+    CHECK(b.grip(k_wheel, SDL_KMOD_LCTRL, 0)->fine);
+    CHECK(!b.manipulator(SDL_BUTTON_X1, SDL_KMOD_NONE, 0));
+}
+
+TEST_CASE("the classic preset") {
+    const Bindings b = classic();
+    CHECK(b.pressed(press(SDLK_1, SDL_SCANCODE_1)) == only({Action::rotate_xy}));
+    CHECK(b.pressed(press(SDLK_1, SDL_SCANCODE_1, SDL_KMOD_LSHIFT)) ==
+          only({Action::rotate_xy_back}));
+    CHECK(b.pressed(press(SDLK_F, SDL_SCANCODE_F)) == only({Action::autofocus}));
+    CHECK(b.pressed(press(SDLK_F, SDL_SCANCODE_F, SDL_KMOD_RSHIFT)) ==
+          only({Action::autofocus_lock}));
+    CHECK(b.pressed(press(SDLK_TAB, SDL_SCANCODE_TAB)) == only({Action::overlay}));
+    std::array<bool, SDL_SCANCODE_COUNT> keys{};
+    keys[SDL_SCANCODE_W] = keys[SDL_SCANCODE_LSHIFT] = keys[SDL_SCANCODE_F2] = true;
+    CHECK(b.held(keys.data(), SDL_KMOD_LSHIFT) == only({Action::move_forward}));
+    CHECK(b.is_down(Action::face_y, keys.data()));
+    CHECK(!b.is_down(Action::face_x, keys.data()));
+    CHECK(b.manipulator(SDL_BUTTON_LEFT, SDL_KMOD_LSHIFT, 0) == Manipulator::pan);
     CHECK(b.manipulator(SDL_BUTTON_RIGHT, SDL_KMOD_NONE, 0) == Manipulator::pan);
-    CHECK(b.manipulator(k_wheel, SDL_KMOD_NONE, 0) == Manipulator::zoom);
     CHECK(b.manipulator(k_wheel, SDL_KMOD_LSHIFT, 0) == Manipulator::rotate_4d_y);
     CHECK(b.manipulator(k_wheel, SDL_KMOD_LALT, 0) == Manipulator::rotate_4d_x);
-    CHECK(!b.manipulator(SDL_BUTTON_X1, SDL_KMOD_NONE, 0));
+    // A binding that names Ctrl is no finer for it.
+    Settings s;
+    apply_preset(s, Preset::paraview);
+    const Bindings paraview(s);
+    CHECK_FALSE(paraview.grip(SDL_BUTTON_LEFT, SDL_KMOD_LCTRL, SDL_BUTTON_LMASK)->fine);
 }
 
 TEST_CASE("Left Shift bound to move down: held, and Shift combinations still work") {
     Settings s;
+    apply_preset(s, Preset::classic);
     s.keys[static_cast<size_t>(Action::move_down)] = {"Left Shift"};
     const Bindings b(s);
     std::array<bool, SDL_SCANCODE_COUNT> keys{};

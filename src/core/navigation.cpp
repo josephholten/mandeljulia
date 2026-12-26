@@ -15,11 +15,6 @@ double length(const Vec4& v) {
     return std::sqrt(dot(v, v));
 }
 
-// The eye's distance from frame.origin.
-double eye_distance(const ViewState& state) {
-    return state.frame.scale / std::tan(0.5 * state.raymarch.fov * std::numbers::pi / 180.0);
-}
-
 // After level_roll: world up, turned to the side axis 1 is on, has the parts v1 and v2 along
 // axes 1 and 2 (v1 >= 0), and rho = hypot(v1, v2).
 struct Level {
@@ -37,6 +32,71 @@ Level level(const Mat4& axes) {
 }
 
 } // namespace
+
+double eye_distance(const ViewState& state) {
+    return state.frame.scale / std::tan(0.5 * state.raymarch.fov * std::numbers::pi / 180.0);
+}
+
+void set_axes(ViewState& state, const Mat4& axes, Pivot pivot) {
+    Frame& frame = state.frame;
+    if (state.slice_dim == 3 && pivot == Pivot::eye)
+        frame.move(eye_distance(state) * (axes[2] - frame.axes[2]));
+    frame.axes = axes;
+}
+
+bool turn_view(ViewState& state, const Turn& turn, const Steering& steering) {
+    const bool upright = steering.upright && state.slice_dim == 3;
+    Mat4 axes = state.frame.axes;
+    const auto rotate = [&](int i, int j, double angle) {
+        if (angle != 0.0) axes = rotate_local(axes, i, j, -angle);
+    };
+    if (upright) {
+        if (turn.yaw != 0.0 || turn.pitch != 0.0) axes = turn_upright(axes, -turn.yaw, -turn.pitch);
+    } else {
+        rotate(0, 2, turn.yaw);
+        rotate(1, 2, turn.pitch);
+        rotate(0, 1, turn.roll);
+    }
+    if (turn.yaw4 != 0.0 || turn.pitch4 != 0.0 || turn.roll4 != 0.0) {
+        rotate(0, 3, turn.yaw4);
+        rotate(1, 3, turn.pitch4);
+        rotate(2, 3, turn.roll4);
+        if (upright) axes = level_roll(axes);
+    }
+    set_axes(state, axes, steering.pivot);
+    return !(upright && turn.roll != 0.0);
+}
+
+void set_eye_distance(ViewState& state, double distance) {
+    const double ratio = distance / eye_distance(state);
+    state.frame.scale *= ratio;
+    Divider& d = state.divider;
+    if (d.follow_camera) d.depth = std::min(d.depth / ratio, 1e3);
+}
+
+Mat4 turned_toward(const Mat4& axes, const Vec4& target) {
+    const Vec4 forward = axes[2];
+    const double c = dot(forward, target);
+    if (c < -1.0 + 1e-12) return rotate_local(axes, 0, 2, std::numbers::pi); // about face
+    Mat4 turned = axes;
+    const Vec4 sum = forward + target;
+    for (Vec4& v : turned)
+        v = v + (-dot(v, sum) / (1.0 + c)) * sum + (2.0 * dot(v, forward)) * target;
+    return orthonormality_error(turned) > 1e-12 ? orthonormalize(turned) : turned;
+}
+
+bool centre_on_surface(ViewState& state) {
+    const Projection projection = state.lens.projection;
+    if (projection != Projection::perspective && projection != Projection::curvilinear)
+        return false;
+    const auto hit = probe_set(state, eye_position(state), state.frame.axes[2]);
+    const double before = eye_distance(state);
+    if (!hit || *hit < k_least_view * before) return false;
+    const double least = before * k_min_3d_scale / state.frame.scale;
+    set_eye_distance(state, std::max(*hit, least));
+    state.frame.move((eye_distance(state) - before) * state.frame.axes[2]);
+    return true;
+}
 
 Vec4 eye_position(const ViewState& state) {
     return to_vec4(state.frame.origin) + (-eye_distance(state)) * state.frame.axes[2];
@@ -146,19 +206,10 @@ std::optional<Frame> facing_cut(const ViewState& state) {
     const Vec4 kept = kept_direction(d);
     const double part = slice_part(frame, kept);
     if (state.slice_dim != 3 || part < k_min_slice_part) return std::nullopt;
-    const Vec4 forward = frame.axes[2];
     const Vec4 target = (1.0 / part) * (kept + (-dot(kept, frame.axes[3])) * frame.axes[3]);
-    const double c = dot(forward, target);
-    if (c < -1.0 + 1e-12) {
-        frame.axes = rotate_local(frame.axes, 0, 2, std::numbers::pi); // about face
-    } else {
-        // The rotation in the plane of `forward` and `target` that takes one to the other.
-        const Vec4 sum = forward + target;
-        for (int i = 0; i < 3; ++i) {
-            const Vec4 v = frame.axes[i];
-            frame.axes[i] = v + (-dot(v, sum) / (1.0 + c)) * sum + (2.0 * dot(v, forward)) * target;
-        }
-    }
+    const Vec4 out = frame.axes[3];
+    frame.axes = turned_toward(frame.axes, target);
+    frame.axes[3] = out; // perpendicular to both: the slice stays, bit for bit
     // Onto the plane, along the view: dot(target, kept) = part.
     const double side = dot(to_vec4(frame.origin) - d.point, kept);
     frame.move((-side / part) * target);

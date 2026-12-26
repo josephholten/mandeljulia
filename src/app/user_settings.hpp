@@ -32,6 +32,7 @@ struct UserSettings {
     std::string location;       // what the settings tab shows: the file or "browser storage"
     std::string error;    // the file does not load: defaults in use, not saved over until asked
     std::string problems; // unknown keys and names that are no key, one per line
+    std::string note;     // what became of a file from before the present bindings
     std::string saved_message; // the last save's result
     // Per name of settings.keys[i] and settings.mouse.buttons[i]: empty, or what is wrong with
     // it or which other actions share its key ("also: reset").

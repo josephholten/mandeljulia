@@ -164,6 +164,12 @@ RayHit march(const ViewState& state, const Ray& ray);
 std::optional<double> focus_distance_at(const ViewState& state, int width, int height,
                                         const ScreenPoint& point);
 
+// The point of the set that `point` of a 3D view shows, on the same ray; the floor is looked
+// past. Nothing if the ray misses or the eye is inside the
+// set, and for 2D views and functions.
+std::optional<Vec4> surface_point_at(const ViewState& state, int width, int height,
+                                     const ScreenPoint& point);
+
 // The autofocus lock: with lens.autofocus and depth of field on, focus_distance becomes
 // focus_distance_at lens.focus_point. Returns whether it changed; a miss keeps it. The viewer
 // calls it when the view changed, mjrender for every image, after place_section.

@@ -309,10 +309,10 @@ bool Bindings::is_down(Action action, const bool* keys) const {
     });
 }
 
-std::optional<Manipulator> Bindings::manipulator(Uint8 button, SDL_Keymod mod,
-                                                 SDL_MouseButtonFlags buttons) const {
+std::optional<Bindings::Grip> Bindings::grip(Uint8 button, SDL_Keymod mod,
+                                             SDL_MouseButtonFlags buttons) const {
     const SDL_Keymod held = plain_modifiers(mod);
-    std::optional<Manipulator> found;
+    std::optional<Grip> found;
     int best = -1;
     for (size_t i = 0; i < k_manipulator_count; ++i)
         for (const ButtonChord& chord : buttons_[i]) {
@@ -321,10 +321,17 @@ std::optional<Manipulator> Bindings::manipulator(Uint8 button, SDL_Keymod mod,
             const int n = count(chord.mods) + (chord.with ? 1 : 0);
             if (n > best) {
                 best = n;
-                found = static_cast<Manipulator>(i);
+                found =
+                    Grip{static_cast<Manipulator>(i), (held & ~chord.mods & SDL_KMOD_CTRL) != 0};
             }
         }
     return found;
+}
+
+std::optional<Manipulator> Bindings::manipulator(Uint8 button, SDL_Keymod mod,
+                                                 SDL_MouseButtonFlags buttons) const {
+    const auto found = grip(button, mod, buttons);
+    return found ? std::optional(found->manipulator) : std::nullopt;
 }
 
 } // namespace mj

@@ -36,7 +36,7 @@ bool store_settings(const std::string& json);
 // The same for the saved views (core/view_store.hpp: TextViewStore), under "mj.views".
 std::string load_views();
 bool store_views(const std::string& json);
-// Whether the page holds the pointer lock that mouse look asks for. The browser grants it
+// Whether the page holds the pointer lock that flying asks for. The browser grants it
 // only after a key press or click, and ends it itself on Esc.
 bool pointer_locked();
 

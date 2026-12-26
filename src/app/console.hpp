@@ -1,23 +1,28 @@
 #pragma once
 
-// The overlay's console tab: commands on the state in mjrender's --set syntax (KEY=VALUE),
-// with history and Tab completion of keys, and the log of everything mj reports through
-// SDL_Log (errors, warnings, information).
+// The console: a line of commands, run by the viewer, and the overlay's tab with the log of
+// everything mj reports through SDL_Log (errors, warnings, information), history and Tab
+// completion.
 //
-//   set KEY VALUE, set KEY=VALUE   change a field (VALUE is JSON; a bare word is a string)
-//   get [KEY]                      a field or object in that syntax; without KEY, every
-//                                  field that differs from the defaults
-//   reset KEY, reset all           back to the default
+//   center, eye, look, turn, where, set, get, reset   the view (core/commands.hpp): NAME=VALUE,
+//                                  and a name alone puts the wheel on it
+//   undo                           as Ctrl+Z
+//   approach [on|off], upright [on|off]   the 3D navigation aids (core/navigation.hpp)
+//   light                          puts the light in front of the eye
+//   light carry                    it rides along there, until the same again
+//   focus                          depth of field, focused on the autofocus point
+//   focus lock                     the autofocus lock on or off
 //   save, png                      the overlay's two buttons
-//   focus                          autofocus, as F
-//   focus lock                     the autofocus lock on or off, as Shift+F
 //   mesh [N] [stl|ply] [Nms]       the quick tab's mesh export, at N^3 voxels
 //   mesh cancel
 //   export [WxH] [ssN] [fit|fill] [jan], export cancel   the quick tab's image export
 //   export video [...], export video cancel             its video export (not on the web)
 //   clear, help
+//
+// Several commands on a line are separated by ; and an error stops there.
 
 #include "app/overlay.hpp"
+#include "core/commands.hpp"
 #include "core/state.hpp"
 
 namespace mj {
@@ -30,8 +35,16 @@ void uninstall_console_log();
 // Errors and warnings logged since the console tab was last shown.
 int unseen_console_problems();
 
-// Draws the tab. Returns true if a command changed `state`; `requests` gets save, png, focus
-// and mesh, the latter starting from `mesh`.
-bool draw_console(ViewState& state, OverlayRequests& requests, const MeshExportOptions& mesh);
+// Draws the tab; a line entered goes into requests.command. `focus` puts the cursor into the
+// input.
+void draw_console(const ViewState& state, OverlayRequests& requests, bool focus);
+
+// Shows a line entered.
+void log_command(std::string_view line);
+// Runs one command (split_commands) on the view and the speeds; what the viewer has to do for it
+// goes into `requests`, a mesh export starting from `mesh`. False on an error, which is shown.
+bool run_command(std::string_view command, ViewState& state, Speeds& speeds,
+                 const Steering& steering, const MeshExportOptions& mesh,
+                 OverlayRequests& requests);
 
 } // namespace mj

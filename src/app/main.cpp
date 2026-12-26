@@ -6,6 +6,9 @@
 // Keys and mouse buttons are bindings of the actions of core/actions.hpp, read with the other
 // user settings from settings.json (core/settings.hpp says where it is; --settings FILE or
 // $MJ_SETTINGS name one, the web build keeps it in localStorage) and changed in the overlay.
+// app/controls.hpp has the rules they follow. The console's commands (app/console.hpp) steer
+// too, the mouse wheel changes a value one of them named (core/dial.hpp), and Ctrl+Z takes back
+// what any of these did to the view (core/undo.hpp).
 //
 // Without a state file, ./state.json is used (created by Ctrl+S). The state file is watched
 // and hot-reloaded; overlay edits stay in memory until Ctrl+S. A state file can also be
@@ -44,7 +47,9 @@
 #ifdef MJ_VIDEO_EXPORT
 #include "app/video_export.hpp"
 #endif
+#include "core/commands.hpp"
 #include "core/compat.hpp"
+#include "core/dial.hpp"
 #include "core/embedded.hpp"
 #include "core/formulas.hpp"
 #include "core/image.hpp"
@@ -52,6 +57,7 @@
 #include "core/looks.hpp"
 #include "core/navigation.hpp"
 #include "core/path.hpp"
+#include "core/undo.hpp"
 #include "core/view_store.hpp"
 #include "gpu/accumulator.hpp"
 #include "gpu/gl.hpp"
@@ -100,14 +106,19 @@ constexpr double k_zoom_per_wheel_step = 0.85;
 constexpr int k_screenshot_supersample = 2;
 constexpr double k_light_follow_distance = 1.5; // Jan's LIGHT_FOLLOW_DISTANCE
 constexpr float k_tap_travel = 8.0f;            // points a click or tap may move and still pick
-// Mouse look turns this many radians per point of mouse motion, times the sensitivity (Jan's
-// MOUSE_SENSITIVITY), and a wheel step turns this far into the fourth dimension (Jan's
-// SCROLL_ROTATION_SPEED).
-constexpr double k_look_per_point = 0.003;
+constexpr double k_double_tap_seconds = 0.35;
+constexpr float k_double_tap_distance = 30.0f; // points
+constexpr double k_fine = 0.1;                 // Ctrl with a drag, flying or the wheel
+constexpr double k_speed_readout = 1.5;        // seconds
+constexpr double k_save_speeds_after = 0.5;    // seconds after a dial last changed one
+// Flying turns this many radians per point of mouse motion, times the sensitivity (Jan's
+// MOUSE_SENSITIVITY), and a wheel step bound to it turns this far into the fourth dimension
+// (Jan's SCROLL_ROTATION_SPEED).
+constexpr double k_fly_per_point = 0.003;
 constexpr double k_wheel_rotation = 0.04;
 #ifdef __EMSCRIPTEN__
 // The browser grants pointer lock asynchronously, after a key press or click; without it after
-// this many seconds, mouse look gives up.
+// this many seconds, flying gives up.
 constexpr double k_pointer_lock_wait = 2.0;
 #endif
 // Adaptive resolution (update_resolution): the frame time aimed at, both while the view moves
@@ -148,16 +159,23 @@ struct App {
     GlslTarget target = GlslTarget::gl460;
     FileWatch watch;
     Controls controls;
-    UserSettings settings;    // and the key and mouse bindings built from them
-    double start_speed = 0.0; // settings.move_speed as last applied to controls
+    UserSettings settings;          // and the key and mouse bindings built from them
+    double speed_shown_until = 0.0; // now_seconds(): the readout after + and -
+    double save_speeds_at = 0.0;    // 0: nothing to save
 
-    // Mouse look: the pointer is captured (relative mouse mode; on the web pointer lock) and
-    // turns the view about the eye. Leaves on Esc, in 2D, and when the browser ends the lock.
-    bool mouse_look = false;
-    double look_since = 0.0;  // now_seconds() when it started
-    bool look_locked = false; // web: the browser granted the lock (losing it ends mouse look)
+    // Flying (controls.fly; the action mouse_look): the pointer is captured (relative mouse mode;
+    // on the web pointer lock) and turns the view about the eye. Leaves on Esc, in 2D, and when
+    // the browser ends the lock.
+    double fly_since = 0.0;   // now_seconds() when it started
+    bool fly_locked = false;  // web: the browser granted the lock (losing it ends flying)
     Uint8 light_button = 0;   // the button carrying the light while held (manipulator light)
+    bool carry_light = false; // the command "light carry"
     float press_x = 0.0f, press_y = 0.0f; // where the last button went down (roll, zoom to it)
+
+    Dials dials; // a value the wheel changes instead of zooming
+    UndoHistory history;
+    bool focus_console = false;              // in the next frame
+    std::vector<SDL_Scancode> shortcut_keys; // down since a shortcut with Ctrl or Alt
 
     std::filesystem::path state_path;
     ViewState state;      // what is drawn
@@ -176,8 +194,13 @@ struct App {
         float travel = 0.0f;
     };
     std::vector<Finger> fingers;
-    bool pinched = false;         // since the first finger went down
-    float mouse_travel = -1.0f;   // since the left button went down on the view; -1: up
+    bool pinched = false;       // since the first finger went down
+    float mouse_travel = -1.0f; // since the left button went down on the view; -1: up
+    bool double_click = false;  // that was the second press of a double click
+    struct Tap {
+        double time = -1.0;
+        float x = 0.0f, y = 0.0f;
+    } tap;                        // the last one, for a double tap
     std::optional<Point4> picked; // the last click or tap on a 2D view, for "Julia at tap"
     // The overlay's "pick point": the next click or tap on the view sets lens.focus_point,
     // and the view does not move until that button is up.
@@ -263,6 +286,48 @@ void report_error(App& app, std::string text) {
 
 void watch_files(App& app);
 
+// --- undo (core/undo.hpp) --------------------------------------------------------------------
+
+// The movement and turning keys held. Not one pressed for a shortcut whose Ctrl was let go first:
+// Ctrl+S does not end in a step back.
+ActionSet held_keys(const App& app) {
+    if (ImGui::GetIO().WantCaptureKeyboard) return {};
+    std::array<bool, SDL_SCANCODE_COUNT> keys{};
+    std::copy_n(SDL_GetKeyboardState(nullptr), keys.size(), keys.begin());
+    for (const SDL_Scancode key : app.shortcut_keys) keys[key] = false;
+    return app.settings.bindings.held(keys.data(), SDL_GetModState());
+}
+
+// Whether something that steers is held: a drag, a finger, a movement key, a slider.
+bool steering_held(const App& app) {
+    const ImGuiIO& io = ImGui::GetIO();
+    if (!app.fingers.empty() || app.pad.held.any()) return true;
+    if (!io.WantCaptureMouse && SDL_GetMouseState(nullptr, nullptr) != 0) return true;
+    if (ImGui::IsAnyItemActive() && !io.WantTextInput) return true;
+    return held_keys(app).any();
+}
+
+// The user's changes so far; a path that plays or is stepped through is none of theirs.
+void observe(App& app) {
+    app.history.observe(app.state, now_seconds(), steering_held(app));
+}
+
+// Before and after a change that is a step of its own (a command, a reset, a double click).
+void end_step(App& app) {
+    observe(app);
+    app.history.end_gesture();
+}
+
+void undo(App& app) {
+    end_step(app);
+    if (auto before = app.history.undo()) {
+        app.state = std::move(*before);
+        app.message = "undone";
+    } else {
+        app.message = "nothing to undo";
+    }
+}
+
 bool is_path_file(const std::filesystem::path& file) {
     return file.filename().string().ends_with(".path.json");
 }
@@ -291,6 +356,7 @@ void append_key(App& app) {
 void open_path(App& app, const std::filesystem::path& file) {
     auto path = load_path_file(file);
     if (!path) return report_error(app, path.error().message);
+    end_step(app); // what the path shows from here on is no step
     const ViewState before = app.playback ? app.playback->before : app.state;
     const double start = path->start();
     app.playback = App::Playback{std::move(*path), file, start, true, before};
@@ -301,7 +367,9 @@ void open_path(App& app, const std::filesystem::path& file) {
 
 void close_path(App& app) {
     if (!app.playback) return;
+    end_step(app); // what was done while it was paused
     app.state = app.playback->before;
+    app.history.absorb(app.state);
     app.playback.reset();
     app.path_error.clear();
     app.message.clear();
@@ -312,15 +380,18 @@ void close_path(App& app) {
 void play_pause(App& app) {
     if (!app.playback) return open_path(app, path_file_for(app.state_path));
     auto& p = *app.playback;
+    end_step(app);
     if (!p.running && p.time >= p.path.end()) p.time = p.path.start();
     p.running = !p.running;
 }
 
 void step_path(App& app, double seconds) {
+    end_step(app);
     auto& p = *app.playback;
     p.running = false;
     p.time = std::clamp(p.time + seconds, p.path.start(), p.path.end());
     app.state = state_at(p.path, p.time);
+    app.history.absorb(app.state);
 }
 
 void advance_playback(App& app, double dt) {
@@ -328,6 +399,7 @@ void advance_playback(App& app, double dt) {
     if (p.running) {
         p.time = std::min(p.time + dt, p.path.end());
         app.state = state_at(p.path, p.time);
+        app.history.absorb(app.state);
         if (p.time >= p.path.end()) p.running = false; // hold the last view
     }
     app.message = mj::format("{} {:.1f} / {:g} s {}   P: {}  R: restart  ,/.: step  Esc: leave",
@@ -456,6 +528,32 @@ void pick(App& app, float x, float y) {
             origin_places(frame.scale));
 }
 
+// A double click or tap: the point there becomes the centre, without turning; in 3D the point of
+// the surface, if there is one.
+void centre_point(App& app, float x, float y) {
+    if (app.playback && app.playback->running) return;
+    end_step(app);
+    if (app.state.slice_dim == 2) {
+        const auto [u, v] = slice_coordinates(app.window, x, y);
+        const Frame& f = app.state.frame;
+        app.state.frame.move((f.scale * u) * f.axes[0] + (f.scale * v) * f.axes[1]);
+    } else {
+        ViewState view = app.state;
+        place_section(view); // as it is drawn
+        int w = 1, h = 1, width = 1, height = 1;
+        SDL_GetWindowSize(app.window, &w, &h);
+        SDL_GetWindowSizeInPixels(app.window, &width, &height);
+        const auto hit = surface_point_at(
+            view, width, height, {static_cast<double>(x) / w, 1.0 - static_cast<double>(y) / h});
+        if (!hit) {
+            app.message = "double click: no surface there";
+            return;
+        }
+        app.state.frame.move(*hit - to_vec4(app.state.frame.origin));
+    }
+    end_step(app);
+}
+
 // Next to the state file: <stem>-<local date>-<time><extension>.
 std::filesystem::path dated_file(const App& app, std::string_view extension) {
     SDL_Time now = 0;
@@ -501,8 +599,8 @@ void screenshot(App& app) {
 #endif
 }
 
-// F: depth of field, focused on what the autofocus point (lens.focus_point, the centre unless
-// picked) of a 3D view shows (core/formulas.hpp).
+// The command focus: depth of field, focused on what the autofocus point (lens.focus_point, the
+// centre unless picked) of a 3D view shows (core/formulas.hpp).
 void autofocus(App& app) {
     if (app.state.slice_dim != 3 || app.state.formula == Formula::surface) return;
     ViewState view = app.state;
@@ -519,7 +617,7 @@ void autofocus(App& app) {
     app.message = mj::format("focus {:.4g}", *focus);
 }
 
-// Shift+F: the autofocus lock on (with depth of field) or off.
+// The command focus lock: the autofocus lock on (with depth of field) or off.
 void lock_focus(App& app) {
     Lens& lens = app.state.lens;
     lens.autofocus = !lens.autofocus;
@@ -749,18 +847,26 @@ void run_views_request(App& app, const ViewsRequest& request) {
     refresh_views(app);
 }
 
-constexpr std::string_view k_look_message = "mouse look: Esc leaves";
+constexpr std::string_view k_fly_message = "flying: Esc or M leaves";
 
-// Captures the pointer for mouse look (3D only), or lets it go. ImGui gets no mouse meanwhile.
-void set_mouse_look(App& app, bool on) {
-    if (on == app.mouse_look) return;
+// Captures the pointer for flying (3D only), or lets it go and orbits: about the surface at the
+// middle of the screen, if there is one, with the picture as it was. ImGui gets no mouse
+// meanwhile.
+void set_fly(App& app, bool on) {
+    if (on == app.controls.fly) return;
     if (on && app.state.slice_dim != 3) {
-        app.message = "mouse look is for the 3D view";
+        app.message = "flying is for the 3D view";
         return;
     }
-    app.mouse_look = on;
-    app.look_since = now_seconds();
-    app.look_locked = false;
+    if (!on && app.state.slice_dim == 3 && !(app.playback && app.playback->running)) {
+        observe(app);
+        place_section(app.state);
+        centre_on_surface(app.state);
+        app.history.absorb(app.state);
+    }
+    app.controls.fly = on;
+    app.fly_since = now_seconds();
+    app.fly_locked = false;
     app.mouse_travel = -1.0f;
     SDL_SetWindowRelativeMouseMode(app.window, on);
     ImGuiIO& io = ImGui::GetIO();
@@ -768,25 +874,25 @@ void set_mouse_look(App& app, bool on) {
         ImGuiConfigFlags_NoMouse | ImGuiConfigFlags_NoMouseCursorChange;
     io.ConfigFlags = on ? io.ConfigFlags | no_mouse : io.ConfigFlags & ~no_mouse;
     if (on)
-        app.message = k_look_message;
-    else if (app.message == k_look_message)
+        app.message = k_fly_message;
+    else if (app.message == k_fly_message)
         app.message.clear();
 }
 
-// Ends mouse look when the view is no longer 3D or the pointer was let go: by the browser
+// Ends flying when the view is no longer 3D or the pointer was let go: by the browser
 // (Esc, a lost focus) or because it never granted the lock.
-void check_mouse_look(App& app) {
-    if (!app.mouse_look) return;
+void check_fly(App& app) {
+    if (!app.controls.fly) return;
     bool captured = app.state.slice_dim == 3;
 #ifdef __EMSCRIPTEN__
     if (web::pointer_locked())
-        app.look_locked = true;
-    else if (app.look_locked || now_seconds() - app.look_since > k_pointer_lock_wait)
+        app.fly_locked = true;
+    else if (app.fly_locked || now_seconds() - app.fly_since > k_pointer_lock_wait)
         captured = false;
 #else
     captured = captured && SDL_GetWindowRelativeMouseMode(app.window);
 #endif
-    if (!captured) set_mouse_look(app, false);
+    if (!captured) set_fly(app, false);
 }
 
 constexpr std::string_view k_approach_message = "approach: stopped before the set";
@@ -803,13 +909,53 @@ void apply_navigation(App& app) {
 
 void apply_settings(App& app, bool force_save = false);
 
-// G and U: a navigation aid on or off, saved in the settings.
+// The navigation aids (the actions and commands approach and upright), saved in the settings.
 void toggle_navigation(App& app, bool NavigationSettings::* aid, std::string_view name,
                        std::string_view what) {
     bool& on = app.settings.settings.navigation.*aid;
     on = !on;
-    apply_settings(app);
+    end_step(app);
+    apply_settings(app); // upright may straighten the view
+    end_step(app);
     app.message = on ? mj::format("{} on: {} (3D)", name, what) : mj::format("{} off", name);
+}
+
+void toggle_approach(App& app) {
+    toggle_navigation(app, &NavigationSettings::approach, "approach",
+                      "moving stops before the set");
+}
+
+void toggle_upright(App& app) {
+    toggle_navigation(app, &NavigationSettings::upright, "upright", "world +y stays up");
+}
+
+// Speeds from a command or a dial: the settings' from now on, + and - starting from there.
+void set_speeds(App& app, const Speeds& speeds) {
+    if (speeds == app.controls.speeds()) return;
+    app.controls.speed = speeds;
+    app.controls.speed_factor = 1.0;
+    app.settings.settings.move_speed = speeds.move;
+    app.settings.settings.turn_speed = speeds.turn;
+}
+
+// In front of the eye, where Jan's light grab carries it.
+void light_before_eye(App& app) {
+    if (app.state.slice_dim != 3) return;
+    app.state.light.position = camera_ray(app.state, 1, 1, 0, 0).origin +
+                               k_light_follow_distance * app.state.frame.axes[2];
+}
+
+// Tab: the wheel on the last dial, or the next.
+void next_dial(App& app) {
+    if (app.dials.next())
+        app.message = "wheel: " + dial_command(*app.dials.active());
+    else
+        app.message = "no dial yet: a command without a value starts one, e.g. set fov";
+}
+
+// The overlay with the cursor in the console's input.
+void show_console(App& app) {
+    app.overlay_visible = app.focus_console = true;
 }
 
 // What key presses, the overlay's and the pad's buttons asked for.
@@ -830,24 +976,37 @@ void run_actions(App& app, const ActionSet& fired) {
         if (has(fired, Action::path_forward_frame)) return step_path(app, frame);
         // While it plays, the path drives the view; these still work.
         ActionSet allowed;
-        for (const Action a :
-             {Action::keyframe, Action::screenshot, Action::fullscreen, Action::overlay,
-              Action::overlay_anywhere, Action::reload, Action::export_video})
+        for (const Action a : {Action::keyframe, Action::screenshot, Action::fullscreen,
+                               Action::overlay, Action::console, Action::overlay_anywhere,
+                               Action::dial, Action::reload, Action::export_video})
             add(allowed, a);
         if (app.playback->running && (fired & allowed).none()) return;
     }
+    if (has(fired, Action::undo)) return undo(app);
     const bool* keys = SDL_GetKeyboardState(nullptr);
+    ActionSet steps; // one after the other they are one step: held buttons repeat them
+    for (const Action a :
+         {Action::rotate_xy, Action::rotate_xy_back, Action::rotate_xz, Action::rotate_xz_back,
+          Action::rotate_xw, Action::rotate_xw_back, Action::rotate_yz, Action::rotate_yz_back,
+          Action::rotate_yw, Action::rotate_yw_back, Action::rotate_zw, Action::rotate_zw_back})
+        add(steps, a);
+    if ((fired & steps).none()) end_step(app);
     if (handle_navigation(app.state, app.file_state.frame, app.controls, fired,
                           app.settings.bindings, keys)) {
         // Jan: facing an axis also lets the mouse go.
         for (const Action face :
              {Action::face_x, Action::face_y, Action::face_z, Action::face_w, Action::face_x_minus,
               Action::face_y_minus, Action::face_z_minus, Action::face_w_minus, Action::face_cut})
-            if (has(fired, face)) set_mouse_look(app, false);
+            if (has(fired, face)) set_fly(app, false);
+        if (has(fired, Action::faster) || has(fired, Action::slower))
+            app.speed_shown_until = now_seconds() + k_speed_readout;
+        if ((fired & steps).none()) end_step(app);
         return;
     }
     if (has(fired, Action::overlay) || has(fired, Action::overlay_anywhere))
         app.overlay_visible = !app.overlay_visible;
+    if (has(fired, Action::console)) show_console(app);
+    if (has(fired, Action::dial)) next_dial(app);
     if (has(fired, Action::screenshot)) screenshot(app);
     if (has(fired, Action::export_image)) {
         app.overlay_visible = true;
@@ -870,23 +1029,24 @@ void run_actions(App& app, const ActionSet& fired) {
     if (has(fired, Action::keyframe)) append_key(app);
     if (has(fired, Action::autofocus)) autofocus(app);
     if (has(fired, Action::autofocus_lock)) lock_focus(app);
-    if (has(fired, Action::mouse_look)) set_mouse_look(app, !app.mouse_look);
-    if (has(fired, Action::approach))
-        toggle_navigation(app, &NavigationSettings::approach, "approach",
-                          "moving stops before the set");
-    if (has(fired, Action::upright))
-        toggle_navigation(app, &NavigationSettings::upright, "upright", "world +y stays up");
+    if (has(fired, Action::mouse_look)) set_fly(app, !app.controls.fly);
+    if (has(fired, Action::approach)) toggle_approach(app);
+    if (has(fired, Action::upright)) toggle_upright(app);
 #ifdef MJ_HOT_RELOAD
     if (has(fired, Action::reload_code)) hot_host->reload_requested = true;
 #endif
 }
 
-// After the settings tab changed the settings: bindings, saving, the start speed, navigation.
+// After the settings changed: bindings, saving, the speeds, navigation.
 void apply_settings(App& app, bool force_save) {
     settings_changed(app.settings, force_save);
-    // A new start speed is also the speed from now on.
-    if (app.settings.settings.move_speed != app.start_speed)
-        app.controls.move_speed = app.start_speed = app.settings.settings.move_speed;
+    app.save_speeds_at = 0.0;
+    // New speeds are what + and - start from.
+    const Speeds speeds{app.settings.settings.move_speed, app.settings.settings.turn_speed};
+    if (speeds != app.controls.speed) {
+        app.controls.speed = speeds;
+        app.controls.speed_factor = 1.0;
+    }
     apply_navigation(app);
 }
 
@@ -1014,7 +1174,7 @@ SDL_AppResult SDL_AppInit(void** appstate, int argc, char** argv) {
     load_user_settings(app->settings, process_settings_environment(settings_file));
     open_views(*app); // next to the settings
     const Settings& settings = app->settings.settings;
-    app->controls.move_speed = app->start_speed = settings.move_speed;
+    app->controls.speed = {settings.move_speed, settings.turn_speed};
     app->controls.approach = settings.navigation.approach;
     app->controls.upright = settings.navigation.upright;
     app->overlay_visible = settings.overlay;
@@ -1086,20 +1246,28 @@ SDL_AppResult SDL_AppInit(void** appstate, int argc, char** argv) {
     return SDL_APP_CONTINUE;
 }
 
-// A drag by (dx, dy) window points: in 3D an orbit about the focus point unless `pan`, else
-// a pan. The view height at the focus point is 2 scale in 3D as in 2D, so the focus plane
-// follows the pointer.
-void drag_view(App& app, float dx, float dy, bool pan) {
+// Whether the 4th dimension's key (Shift) is down, with whatever else.
+bool fourth_held(const App& app) {
+    return !ImGui::GetIO().WantCaptureKeyboard &&
+           app.settings.bindings.is_down(Action::fourth, SDL_GetKeyboardState(nullptr));
+}
+
+// A turning drag by (dx, dy) window points, grabbing what is seen: half a turn per height at
+// sensitivity 1.
+void turn_by_drag(App& app, double dx, double dy) {
+    int w = 1, h = 1;
+    SDL_GetWindowSize(app.window, &w, &h);
+    const double radians_per_point = std::numbers::pi / h * app.settings.settings.mouse.sensitivity;
+    turn_by_mouse(app.state, dx * radians_per_point, dy * radians_per_point, fourth_held(app),
+                  app.controls.steering());
+}
+
+// A pan. The view height at the centre is 2 scale in 3D as in 2D, so the plane through the
+// centre follows the pointer.
+void pan_view(App& app, double dx, double dy) {
     Frame& frame = app.state.frame;
     int w = 1, h = 1;
     SDL_GetWindowSize(app.window, &w, &h);
-    if (app.state.slice_dim == 3 && !pan) {
-        // Half a turn per height at sensitivity 1.
-        const double radians_per_point =
-            std::numbers::pi / h * app.settings.settings.mouse.sensitivity;
-        orbit(frame, dx * radians_per_point, dy * radians_per_point, app.controls.upright);
-        return;
-    }
     const double world_per_point = 2.0 * frame.scale / h;
     frame.move((-dx * world_per_point) * frame.axes[0] + (dy * world_per_point) * frame.axes[1]);
 }
@@ -1126,41 +1294,61 @@ void zoom_view(App& app, double factor, float x, float y, bool to_cursor = false
     app.state.frame.zoom(factor, u, v);
 }
 
-// A mouse drag by (dx, dy) window points to (x, y) with a manipulator of core/actions.hpp.
-void manipulate(App& app, Manipulator manipulator, float dx, float dy, float x, float y) {
+// A mouse drag to (x, y) by (dx, dy) window points, with a manipulator of core/actions.hpp, which
+// moves the view by `fine` of that.
+void manipulate(App& app, Manipulator manipulator, float dx, float dy, float x, float y,
+                double fine) {
     int w = 1, h = 1;
     SDL_GetWindowSize(app.window, &w, &h);
+    const bool flat = app.state.slice_dim == 2;
+    const double right = fine * dx, down = fine * dy;
     const double per_point = std::numbers::pi / h; // half a turn per height
-    const double zoom = std::exp(2.0 * dy / h);    // up: in, e^2 per height
+    const double zoom = std::exp(2.0 * down / h);  // up: in, e^2 per height
     switch (manipulator) {
     case Manipulator::orbit:
-    case Manipulator::look: // in 3D a click starts mouse look; a drag in 2D pans
-        return drag_view(app, dx, dy, manipulator == Manipulator::look);
+        return flat ? pan_view(app, right, down) : turn_by_drag(app, right, down);
+    case Manipulator::tilt:
+        return flat ? turn_by_drag(app, right, down) : pan_view(app, right, down);
+    case Manipulator::look: // in 3D a click starts flying
     case Manipulator::pan:
-        return drag_view(app, dx, dy, true);
+        return pan_view(app, right, down);
     case Manipulator::roll: {
         // The angle the pointer sweeps around the centre of the view (ParaView's roll),
         // counter-clockwise on the screen.
         const double cx = 0.5 * w, cy = 0.5 * h;
         const double ax = x - dx - cx, ay = cy - (y - dy), bx = x - cx, by = cy - y;
         if (std::hypot(ax, ay) < 1.0 || std::hypot(bx, by) < 1.0) return;
-        if (app.controls.upright && app.state.slice_dim == 3) {
+        const double angle = fine * std::atan2(ax * by - ay * bx, ax * bx + ay * by);
+        if (!turn_view(app.state, {.roll = angle}, app.controls.steering()))
             app.message = "upright: the view does not roll";
-            return;
-        }
-        return roll(app.state.frame, std::atan2(ax * by - ay * bx, ax * bx + ay * by));
+        return;
     }
     case Manipulator::zoom:
         return zoom_view(app, zoom, 0.5f * static_cast<float>(w), 0.5f * static_cast<float>(h));
     case Manipulator::zoom_to_mouse:
         return zoom_view(app, zoom, app.press_x, app.press_y, true);
     case Manipulator::rotate_4d_y:
-        return rotate_view(app.state, 1, 3, -dy * per_point, app.controls.upright);
+        turn_view(app.state, {.pitch4 = down * per_point}, app.controls.steering());
+        return;
     case Manipulator::rotate_4d_x:
-        return rotate_view(app.state, 0, 3, dx * per_point, app.controls.upright);
+        turn_view(app.state, {.yaw4 = -right * per_point}, app.controls.steering());
+        return;
     case Manipulator::light:
     case Manipulator::count:
         return;
+    }
+}
+
+// The dial's turn of the wheel.
+void turn_active_dial(App& app, double steps) {
+    Speeds speeds = app.controls.speeds();
+    if (const auto done =
+            turn_dial(*app.dials.active(), app.state, speeds, app.controls.steering(), steps);
+        !done)
+        app.message = done.error().message;
+    if (speeds != app.controls.speeds()) {
+        set_speeds(app, speeds);
+        app.save_speeds_at = now_seconds() + k_save_speeds_after;
     }
 }
 
@@ -1169,13 +1357,16 @@ void turn_wheel(App& app, Manipulator manipulator, double steps, float x, float 
     switch (manipulator) {
     case Manipulator::zoom:
     case Manipulator::zoom_to_mouse:
+        if (app.dials.active()) return turn_active_dial(app, steps);
         // 2D always about the cursor; 3D a dolly, or towards the cursor.
         return zoom_view(app, std::pow(k_zoom_per_wheel_step, steps), x, y,
                          manipulator == Manipulator::zoom_to_mouse);
     case Manipulator::rotate_4d_y: // Jan's wheel: his apply_rotation(.., 1, 3, y * 0.04)
-        return rotate_view(app.state, 1, 3, steps * k_wheel_rotation, app.controls.upright);
+        turn_view(app.state, {.pitch4 = -steps * k_wheel_rotation}, app.controls.steering());
+        return;
     case Manipulator::rotate_4d_x: // with his middle button held: (0, 3)
-        return rotate_view(app.state, 0, 3, steps * k_wheel_rotation, app.controls.upright);
+        turn_view(app.state, {.yaw4 = -steps * k_wheel_rotation}, app.controls.steering());
+        return;
     default:
         return;
     }
@@ -1185,8 +1376,7 @@ void turn_wheel(App& app, Manipulator manipulator, double steps, float x, float 
 void press_light(App& app, Uint8 button, int clicks) {
     if (app.state.slice_dim != 3) return;
     if (clicks >= 2) {
-        app.state.light.position = camera_ray(app.state, 1, 1, 0, 0).origin +
-                                   k_light_follow_distance * app.state.frame.axes[2];
+        light_before_eye(app);
         app.light_button = 0;
     } else {
         app.light_button = button;
@@ -1259,9 +1449,17 @@ void handle_finger(App& app, const SDL_TouchFingerEvent& finger) {
     }
     if (found == fingers.end()) return;
     if (finger.type != SDL_EVENT_FINGER_MOTION) {
-        if (finger.type == SDL_EVENT_FINGER_UP && !app.pinched && found->travel < k_tap_travel)
-            pick(app, x, y);
+        const bool tapped =
+            finger.type == SDL_EVENT_FINGER_UP && !app.pinched && found->travel < k_tap_travel;
         fingers.erase(found);
+        if (!tapped) return;
+        pick(app, x, y);
+        // SDL counts clicks for mice only.
+        const double now = now_seconds();
+        const bool again = now - app.tap.time < k_double_tap_seconds &&
+                           std::hypot(x - app.tap.x, y - app.tap.y) < k_double_tap_distance;
+        app.tap = {again ? -1.0 : now, x, y};
+        if (again) centre_point(app, x, y);
         return;
     }
     const App::Finger before = *found;
@@ -1269,7 +1467,8 @@ void handle_finger(App& app, const SDL_TouchFingerEvent& finger) {
     found->y = y;
     found->travel += std::hypot(x - before.x, y - before.y);
     if (app.playback && app.playback->running) return; // the path drives the view
-    if (fingers.size() == 1) return drag_view(app, x - before.x, y - before.y, false);
+    if (fingers.size() == 1)
+        return manipulate(app, Manipulator::orbit, x - before.x, y - before.y, x, y, 1.0);
     const auto index = found - fingers.begin();
     if (index > 1) return;
     const App::Finger& other = fingers[1 - index];
@@ -1280,7 +1479,7 @@ void handle_finger(App& app, const SDL_TouchFingerEvent& finger) {
     if (old_distance < 1.0f || new_distance < 1.0f) return;
     const float old_mid_x = 0.5f * (before.x + other.x), old_mid_y = 0.5f * (before.y + other.y);
     zoom_view(app, old_distance / new_distance, old_mid_x, old_mid_y);
-    drag_view(app, 0.5f * (x - before.x), 0.5f * (y - before.y), true);
+    pan_view(app, 0.5 * (x - before.x), 0.5 * (y - before.y));
 }
 
 // The mouse moved with buttons down: the first of them bound to a manipulator, with the
@@ -1289,8 +1488,9 @@ void drag(App& app, const SDL_MouseMotionEvent& motion) {
     const Bindings& bindings = app.settings.bindings;
     for (const Uint8 button : k_drag_buttons) {
         if (!(motion.state & SDL_BUTTON_MASK(button))) continue;
-        if (const auto manipulator = bindings.manipulator(button, SDL_GetModState(), motion.state))
-            return manipulate(app, *manipulator, motion.xrel, motion.yrel, motion.x, motion.y);
+        if (const auto grip = bindings.grip(button, SDL_GetModState(), motion.state))
+            return manipulate(app, grip->manipulator, motion.xrel, motion.yrel, motion.x, motion.y,
+                              grip->fine ? k_fine : 1.0);
     }
 }
 
@@ -1304,28 +1504,46 @@ SDL_AppResult SDL_AppEvent(void* appstate, SDL_Event* event) {
     if (app.settings.capture && capture_binding(app, *event)) return SDL_APP_CONTINUE;
     // A key press fires the actions bound to it (app/bindings.hpp). The overlay's own key (the
     // backtick, by scancode: the key left of 1 on every layout) toggles it even while typing in
-    // it (a Quake console); its text event, which follows, is dropped. Esc leaves mouse look
-    // before it does anything else.
+    // it (a Quake console); its text event, which follows, is dropped. Esc goes back one step
+    // at a time: typing (ImGui's), the dial, flying, an open path (its action).
     ActionSet fired;
     if (event->type == SDL_EVENT_KEY_DOWN) {
         fired = app.settings.bindings.pressed(event->key);
         if (has(fired, Action::overlay_anywhere)) {
-            app.overlay_visible = !app.overlay_visible;
+            if (app.overlay_visible)
+                app.overlay_visible = false;
+            else
+                show_console(app);
             app.swallow_text = true;
             return SDL_APP_CONTINUE;
         }
-        if (app.mouse_look && event->key.scancode == SDL_SCANCODE_ESCAPE) {
-            set_mouse_look(app, false);
+        if (fired.any() && (event->key.mod & (SDL_KMOD_CTRL | SDL_KMOD_ALT)))
+            app.shortcut_keys.push_back(event->key.scancode);
+        const bool typing = ImGui::GetIO().WantCaptureKeyboard;
+        if (!typing && event->key.scancode == SDL_SCANCODE_ESCAPE) {
+            if (app.dials.active()) {
+                app.dials.release();
+                return SDL_APP_CONTINUE;
+            }
+            if (app.controls.fly) {
+                set_fly(app, false);
+                return SDL_APP_CONTINUE;
+            }
+        }
+        // Not ImGui's: it would go to an input with Tab, and enter the console's empty line.
+        if (!typing && (has(fired, Action::dial) || has(fired, Action::console))) {
+            run_actions(app, fired);
             return SDL_APP_CONTINUE;
         }
     }
+    if (event->type == SDL_EVENT_KEY_UP) std::erase(app.shortcut_keys, event->key.scancode);
     if (event->type == SDL_EVENT_TEXT_INPUT && std::exchange(app.swallow_text, false))
         return SDL_APP_CONTINUE;
     if (event->type == SDL_EVENT_KEY_DOWN) app.swallow_text = false;
-    // While mouse look holds the pointer, the overlay gets no mouse: except a button coming
-    // up. It saw the press that started the look, and without the release it takes the button
+    // While flying holds the pointer, the overlay gets no mouse: except a button coming
+    // up. It saw the press that started it, and without the release it takes the button
     // for held since a click on the view, and leaves every later click over it to the view.
-    if (!(app.mouse_look && is_mouse_event(event->type)) ||
+    if (!(app.controls.fly && is_mouse_event(event->type)) ||
         event->type == SDL_EVENT_MOUSE_BUTTON_UP)
         ImGui_ImplSDL3_ProcessEvent(event);
     const ImGuiIO& io = ImGui::GetIO();
@@ -1358,20 +1576,26 @@ SDL_AppResult SDL_AppEvent(void* appstate, SDL_Event* event) {
         }
         app.press_x = b.x;
         app.press_y = b.y;
+        end_step(app); // a drag is a step of its own
         const auto manipulator =
             bindings.manipulator(b.button, SDL_GetModState(), SDL_GetMouseState(nullptr, nullptr));
         if (manipulator == Manipulator::look && app.state.slice_dim == 3)
-            set_mouse_look(app, true);
+            set_fly(app, true);
         else if (manipulator == Manipulator::light)
             press_light(app, b.button, b.clicks);
-        if (b.button == SDL_BUTTON_LEFT && !app.mouse_look) app.mouse_travel = 0.0f;
+        if (b.button == SDL_BUTTON_LEFT && !app.controls.fly) {
+            app.mouse_travel = 0.0f;
+            app.double_click = b.clicks == 2;
+        }
         break;
     }
     case SDL_EVENT_MOUSE_BUTTON_UP:
         if (event->button.button == app.light_button) app.light_button = 0;
         if (event->button.button == SDL_BUTTON_LEFT && app.mouse_travel >= 0.0f &&
-            app.mouse_travel < k_tap_travel)
+            app.mouse_travel < k_tap_travel) {
             pick(app, event->button.x, event->button.y);
+            if (app.double_click) centre_point(app, event->button.x, event->button.y);
+        }
         if (event->button.button == SDL_BUTTON_LEFT) app.focus_click = false;
         app.mouse_travel = -1.0f;
         break;
@@ -1379,12 +1603,14 @@ SDL_AppResult SDL_AppEvent(void* appstate, SDL_Event* event) {
         const SDL_MouseMotionEvent& m = event->motion;
         if (app.mouse_travel >= 0.0f) app.mouse_travel += std::hypot(m.xrel, m.yrel);
         if (m.which == SDL_TOUCH_MOUSEID || app.focus_click) break;
-        if (app.mouse_look) {
+        if (app.controls.fly) {
             // Jan's look: yaw by -dx, pitch by dy, 0.003 radians per point.
             if (app.playback && app.playback->running) break;
             const MouseSettings& mouse = app.settings.settings.mouse;
-            const double k = k_look_per_point * mouse.sensitivity;
-            turn(app.state, m.xrel * k, (mouse.invert_y ? -k : k) * m.yrel, app.controls.upright);
+            const double k = k_fly_per_point * mouse.sensitivity *
+                             (SDL_GetModState() & SDL_KMOD_CTRL ? k_fine : 1.0);
+            turn_by_mouse(app.state, m.xrel * k, (mouse.invert_y ? -k : k) * m.yrel,
+                          fourth_held(app), app.controls.steering());
             break;
         }
         if (!io.WantCaptureMouse && m.state) drag(app, m);
@@ -1396,9 +1622,10 @@ SDL_AppResult SDL_AppEvent(void* appstate, SDL_Event* event) {
         // Shift+wheel arrives as a sideways wheel on some systems (macOS, browsers on Windows).
         const double steps = w.y != 0.0f ? w.y : (SDL_GetModState() & SDL_KMOD_SHIFT) ? w.x : 0.0f;
         if (steps == 0.0) break;
-        if (const auto manipulator = bindings.manipulator(k_wheel, SDL_GetModState(),
-                                                          SDL_GetMouseState(nullptr, nullptr)))
-            turn_wheel(app, *manipulator, steps, w.mouse_x, w.mouse_y);
+        if (const auto grip =
+                bindings.grip(k_wheel, SDL_GetModState(), SDL_GetMouseState(nullptr, nullptr)))
+            turn_wheel(app, grip->manipulator, grip->fine ? k_fine * steps : steps, w.mouse_x,
+                       w.mouse_y);
         break;
     }
     default:
@@ -1619,6 +1846,82 @@ void precision_status(const App& app, OverlayInfo& info) {
     }
 }
 
+namespace {
+
+// What the overlay or a command asked for; the window's size in pixels.
+void run_requests(App& app, const OverlayRequests& requests, int width, int height) {
+    if (requests.action == OverlayAction::open) open_file(app);
+    if (!requests.example.empty()) show_view(app, load_example(requests.example), requests.example);
+    run_views_request(app, requests.views);
+    if (requests.action == OverlayAction::save) save_state(app);
+    if (requests.action == OverlayAction::screenshot) screenshot(app);
+    if (requests.action == OverlayAction::focus) autofocus(app);
+    if (requests.action == OverlayAction::light) light_before_eye(app);
+    if (requests.action == OverlayAction::carry_light) {
+        app.carry_light = !app.carry_light;
+        app.message = app.carry_light ? "the light rides in front of the eye (3D)"
+                                      : "the light stays where it is";
+    }
+    if (requests.action == OverlayAction::pick_focus) {
+        app.picking_focus = !app.picking_focus;
+        set_fly(app, false); // the click needs the pointer
+    }
+    if (requests.cancel_mesh) app.mesh_export.cancel();
+    if (requests.export_mesh)
+        app.mesh_export.start(app.state, *requests.export_mesh, dated_file(app, ".stl"));
+    if (requests.image_export.cancel) app.image_export.cancel();
+    if (requests.image_export.start)
+        app.image_export.start(app.state, width, height, *requests.image_export.start,
+                               dated_file(app, ".png"));
+#ifdef MJ_VIDEO_EXPORT
+    if (requests.video_export.cancel) app.video_export.cancel();
+    if (const auto& settings = requests.video_export.start) {
+        std::string name, problem;
+        if (const Path* path = export_path(app, name, problem)) {
+            const bool frames = settings->png_frames || !video_libraries_linked();
+            app.video_export.start(*path, *settings, width, height,
+                                   dated_file(app, frames ? "-frames" : settings->container),
+                                   app.renderer->shader_source(), app.target);
+            if (!app.video_export.busy()) app.message = app.video_export.status();
+        } else {
+            report_error(app, "export video: " + problem);
+        }
+    }
+#endif
+    if (requests.dial) app.dials.start(*requests.dial);
+    const NavigationSettings& navigation = app.settings.settings.navigation;
+    if (requests.approach && *requests.approach != navigation.approach) toggle_approach(app);
+    if (requests.upright && *requests.upright != navigation.upright) toggle_upright(app);
+    run_actions(app, requests.actions);
+    if (requests.settings_changed || requests.save_settings)
+        apply_settings(app, requests.save_settings);
+}
+
+// A line entered in the console: its commands one after the other, up to the first error, as one
+// step of undo.
+void run_command_line(App& app, std::string_view line, int width, int height) {
+    log_command(line);
+    end_step(app);
+    const ViewState before = app.state;
+    for (const std::string& command : split_commands(line)) {
+        OverlayRequests requests;
+        Speeds speeds = app.controls.speeds();
+        const bool done = run_command(command, app.state, speeds, app.controls.steering(),
+                                      mesh_export_options(), requests);
+        if (speeds != app.controls.speeds()) {
+            set_speeds(app, speeds);
+            apply_settings(app);
+        }
+        run_requests(app, requests, width, height);
+        if (!done) break;
+    }
+    // A path that plays would overwrite it at once.
+    if (app.playback && app.playback->running && app.state != before) play_pause(app);
+    end_step(app);
+}
+
+} // namespace
+
 SDL_AppResult SDL_AppIterate(void* appstate) {
     App& app = *static_cast<App*>(appstate);
 
@@ -1634,23 +1937,23 @@ SDL_AppResult SDL_AppIterate(void* appstate) {
 #endif
 
     if (app.playback) advance_playback(app, std::min(dt, 0.1));
-    check_mouse_look(app);
+    check_fly(app);
     if (!app.playback || !app.playback->running) {
         // The keys held, and the pad's buttons held in the last frame.
         ActionSet held = app.pad.held;
-        if (!ImGui::GetIO().WantCaptureKeyboard)
-            held |= app.settings.bindings.held(SDL_GetKeyboardState(nullptr), SDL_GetModState());
+        held |= held_keys(app);
         const Movement moved = apply_held_actions(app.state, app.controls, held, std::min(dt, 0.1));
         if (moved == Movement::stopped)
             app.message = k_approach_message;
         else if (moved == Movement::free && app.message == k_approach_message)
             app.message.clear();
-        // Jan's light grab: while L (or his right button) is held, the light rides in front
-        // of the eye; it stays where it is on release.
-        if (app.state.slice_dim == 3 && (has(held, Action::carry_light) || app.light_button))
-            app.state.light.position = camera_ray(app.state, 1, 1, 0, 0).origin +
-                                       k_light_follow_distance * app.state.frame.axes[2];
+        // Jan's light grab: while its key (or his right button) is held, or after the command
+        // "light carry", the light rides in front of the eye; it stays where it is after.
+        if (has(held, Action::carry_light) || app.light_button || app.carry_light)
+            light_before_eye(app);
+        observe(app);
     }
+    if (app.save_speeds_at > 0.0 && now_seconds() > app.save_speeds_at) apply_settings(app);
 
     for (const auto& changed : app.watch.poll(now_seconds())) {
         if (changed == app.state_path) {
@@ -1674,6 +1977,7 @@ SDL_AppResult SDL_AppIterate(void* appstate) {
                 app.playback->time = std::clamp(app.playback->time, app.playback->path.start(),
                                                 app.playback->path.end());
                 app.state = state_at(app.playback->path, app.playback->time);
+                app.history.absorb(app.state);
             }
         } else {
             app.renderer->reload_shaders();
@@ -1688,12 +1992,14 @@ SDL_AppResult SDL_AppIterate(void* appstate) {
     }
 
     app.mesh_export.update(app.renderer->shader_source(), app.target);
-    place_section(app.state); // the divider follows the camera
+    if (!app.playback || !app.playback->running) observe(app); // a file loaded again
+    place_section(app.state);                                  // the divider follows the camera
     int width = 0, height = 0;
     SDL_GetWindowSizeInPixels(app.window, &width, &height);
     follow_focus(app, width, height);
     update_reference(app);
     update_iterations(app, width, height);
+    app.history.absorb(app.state); // what mj adjusted is no step
     if (app.screenshot_waiting && !screenshot_needs_reference(app)) screenshot(app);
     update_resolution(app, dt);
     const bool changed = app.state != app.resolution.drawn;
@@ -1750,7 +2056,7 @@ SDL_AppResult SDL_AppIterate(void* appstate) {
         info.samples = app.accumulator->samples();
         info.sample_progress = app.accumulator->progress();
         info.resolution = app.resolution.scale;
-        info.move_speed = app.controls.move_speed;
+        info.speeds = app.controls.speeds();
         precision_status(app, info);
         info.picked = app.picked;
         info.picking_focus = app.picking_focus;
@@ -1782,45 +2088,18 @@ SDL_AppResult SDL_AppIterate(void* appstate) {
         video.encoder = app.video_export.encoder();
         video.status = app.video_export.status();
 #endif
-        draw_overlay(app.state, app.settings, info, requests);
+        draw_overlay(app.state, app.settings, info, app.focus_console, requests);
     }
-    draw_view_buttons(app.overlay_visible, app.pad);
-    if (requests.action == OverlayAction::open) open_file(app);
-    if (!requests.example.empty()) show_view(app, load_example(requests.example), requests.example);
-    run_views_request(app, requests.views);
-    if (requests.action == OverlayAction::save) save_state(app);
-    if (requests.action == OverlayAction::screenshot) screenshot(app);
-    if (requests.action == OverlayAction::focus) autofocus(app);
-    if (requests.action == OverlayAction::pick_focus) {
-        app.picking_focus = !app.picking_focus;
-        set_mouse_look(app, false); // the click needs the pointer
-    }
-    if (requests.cancel_mesh) app.mesh_export.cancel();
-    if (requests.export_mesh)
-        app.mesh_export.start(app.state, *requests.export_mesh, dated_file(app, ".stl"));
-    if (requests.image_export.cancel) app.image_export.cancel();
-    if (requests.image_export.start)
-        app.image_export.start(app.state, width, height, *requests.image_export.start,
-                               dated_file(app, ".png"));
-#ifdef MJ_VIDEO_EXPORT
-    if (requests.video_export.cancel) app.video_export.cancel();
-    if (const auto& settings = requests.video_export.start) {
-        std::string name, problem;
-        if (const Path* path = export_path(app, name, problem)) {
-            const bool frames = settings->png_frames || !video_libraries_linked();
-            app.video_export.start(*path, *settings, width, height,
-                                   dated_file(app, frames ? "-frames" : settings->container),
-                                   app.renderer->shader_source(), app.target);
-            if (!app.video_export.busy()) app.message = app.video_export.status();
-        } else {
-            report_error(app, "export video: " + problem);
-        }
-    }
-#endif
-    run_actions(app, requests.actions);
+    Steer steer;
+    if (app.state.slice_dim == 3) steer.mode = app.controls.fly ? "fly" : "orbit";
+    if (now_seconds() < app.speed_shown_until)
+        steer.speed = mj::format("speed {:.2g}x", app.controls.speed_factor);
+    if (const Dial* dial = app.dials.active())
+        steer.dial = dial_text(*dial, app.state, app.controls.speeds());
+    if (draw_view_buttons(app.overlay_visible, app.pad, steer)) app.dials.release();
+    run_requests(app, requests, width, height);
     run_actions(app, app.pad.pressed);
-    if (requests.settings_changed || requests.save_settings)
-        apply_settings(app, requests.save_settings);
+    if (!requests.command.empty()) run_command_line(app, requests.command, width, height);
     ImGui::Render();
     ImGui_ImplOpenGL3_RenderDrawData(ImGui::GetDrawData());
     SDL_GL_SwapWindow(app.window);
@@ -1860,6 +2139,7 @@ void close_app(App& app) {
 void SDL_AppQuit(void* appstate, SDL_AppResult) {
     std::unique_ptr<App> app(static_cast<App*>(appstate));
     if (!app) return;
+    if (app->save_speeds_at > 0.0) apply_settings(*app);
     close_app(*app);
     if (app->gl) SDL_GL_DestroyContext(app->gl);
     if (app->window) SDL_DestroyWindow(app->window);
@@ -1879,9 +2159,9 @@ std::string utf8(const std::filesystem::path& path) {
 }
 
 // What survives a reload, as JSON: the view, the state file and how it relates to the view,
-// the message, the overlay, mouse look, the speed, the navigation aids, the open path and where
-// it is, the file dialogs' event types, and ImGui's window sizes. The settings come from their
-// file again.
+// the message, the overlay, flying, what + and - made of the speeds, the dials, the undo steps,
+// the navigation aids, the open path and where it is, the file dialogs' event types, and ImGui's
+// window sizes. The settings come from their file again.
 std::string save_app(const App& app) {
     yyjson_mut_doc* doc = yyjson_mut_doc_new(nullptr);
     yyjson_mut_val* root = yyjson_mut_obj(doc);
@@ -1897,8 +2177,19 @@ std::string save_app(const App& app) {
     yyjson_mut_obj_add_bool(doc, root, "conflict", app.conflict);
     text("message", app.message);
     yyjson_mut_obj_add_bool(doc, root, "overlay", app.overlay_visible);
-    yyjson_mut_obj_add_bool(doc, root, "mouse_look", app.mouse_look);
-    yyjson_mut_obj_add_real(doc, root, "move_speed", app.controls.move_speed);
+    yyjson_mut_obj_add_bool(doc, root, "mouse_look", app.controls.fly);
+    yyjson_mut_obj_add_real(doc, root, "speed_factor", app.controls.speed_factor);
+    yyjson_mut_obj_add_bool(doc, root, "carry_light", app.carry_light);
+    const auto list = [&](const char* key, const std::vector<std::string>& values) {
+        yyjson_mut_val* array = yyjson_mut_obj_add_arr(doc, root, key);
+        for (const std::string& v : values)
+            yyjson_mut_arr_add_strncpy(doc, array, v.data(), v.size());
+    };
+    std::vector<std::string> dials; // as the commands that start them
+    for (const Dial& dial : app.dials.all()) dials.push_back(dial_command(dial));
+    list("dials", dials);
+    yyjson_mut_obj_add_bool(doc, root, "dial_active", app.dials.active() != nullptr);
+    list("undo", app.history.save());
     yyjson_mut_obj_add_bool(doc, root, "approach", app.controls.approach);
     yyjson_mut_obj_add_bool(doc, root, "upright", app.controls.upright);
     yyjson_mut_obj_add_uint(doc, root, "open_event", app.open_event);
@@ -1949,7 +2240,31 @@ void restore_app(App& app, std::string_view saved) {
     app.conflict = yyjson_get_bool(value("conflict"));
     app.message = text("message");
     app.overlay_visible = yyjson_get_bool(value("overlay"));
-    app.controls.move_speed = yyjson_get_real(value("move_speed"));
+    // Older code saved none of the following.
+    if (yyjson_val* v = value("speed_factor"); yyjson_is_real(v))
+        app.controls.speed_factor = yyjson_get_real(v);
+    app.carry_light = yyjson_get_bool(value("carry_light"));
+    const auto list = [&](const char* key) {
+        std::vector<std::string> values;
+        yyjson_val* array = value(key);
+        for (size_t i = 0; i < yyjson_arr_size(array); ++i)
+            if (yyjson_val* v = yyjson_arr_get(array, i); yyjson_is_str(v))
+                values.emplace_back(yyjson_get_str(v), yyjson_get_len(v));
+        return values;
+    };
+    const std::vector<std::string> dials = list("dials");
+    for (size_t i = dials.size(); i-- > 0;) { // the latest last, which is then the active one
+        ViewState scratch = app.state;
+        scratch.slice_dim = 3; // for an eye dial
+        Speeds speeds;
+        const size_t space = dials[i].find(' ');
+        if (space == std::string::npos) continue;
+        const std::string_view command = dials[i];
+        if (auto dial = run_view_command(scratch, speeds, {}, command.substr(0, space),
+                                         command.substr(space)))
+            if (dial->dial) app.dials.start(*dial->dial);
+    }
+    if (!yyjson_get_bool(value("dial_active"))) app.dials.release();
     // As the settings file says, unless saving them failed (a broken file is not saved over);
     // code from before them saved neither.
     NavigationSettings& navigation = app.settings.settings.navigation;
@@ -1972,7 +2287,8 @@ void restore_app(App& app, std::string_view saved) {
         }
     }
     watch_files(app);
-    if (yyjson_get_bool(value("mouse_look"))) set_mouse_look(app, true);
+    app.history.restore(list("undo"), app.state);
+    if (yyjson_get_bool(value("mouse_look"))) set_fly(app, true);
     const std::string ini = text("imgui");
     ImGui::LoadIniSettingsFromMemory(ini.data(), ini.size());
 }

@@ -98,10 +98,14 @@ there, and it works, but the Mac version gets less testing than the others.
 
 ## Using mj
 
-- **Tab** (or Enter) shows and hides the side panel with the current settings and all keys.
-- Drag with the mouse to move, and scroll to zoom.
-- The panel's **settings** tab changes the keys and the mouse (with presets for Jan's
-  original program, Minecraft-style flying and ParaView's mouse). mj saves them in
+- The **backtick** (the key left of 1) or the *menu* button shows and hides the side panel with
+  the current settings; its *help* tab lists all keys.
+- Drag with the mouse to move, and scroll to zoom. W/A/S/D and Space/C move too, the arrows and
+  Q/E turn, and Shift takes them into the 4th dimension. Ctrl+Z undoes.
+- **Enter** opens the panel at its console, where commands such as `center c=-0.75+0.1i` go to
+  exact places; `help` lists them.
+- The panel's **settings** tab changes the keys and the mouse (with presets for mj's
+  earlier keys, Jan's original program, Minecraft-style flying and ParaView's mouse). mj saves them in
   `%APPDATA%\mj\settings.json` on Windows and `~/Library/Application Support/mj/settings.json`
   on macOS, or in a `settings.json` next to `mj.exe` if one is there (a portable copy).
 - **F12** saves a picture next to the state file. Opening that picture later (Ctrl+O, dropping
@@ -138,7 +142,8 @@ they are removed when mj exits.
 A reload goes through text: the old code saves the view, tears itself down and the new code
 starts from that. What survives: the view, the state file and whether the view differs from
 it, an open path, where it is and whether it plays, the overlay shown or hidden and its size,
-mouse look, the movement speed, approach and upright, and the last message. What starts
+flying, what +/− made of the speeds, the values given to the wheel, the undo steps, approach and
+upright, and the last message. What starts
 afresh: the other settings (read from `settings.json` again), the console's log, the overlay's tab, the resolution (it climbs
 back within a second), and a running mesh export or reference orbit.
 
