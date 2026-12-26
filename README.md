@@ -101,31 +101,52 @@ run everything else. CI builds and tests on all three (job `distros`), and once 
 
 ### Keys
 
-They follow Jan's application where it makes sense. These are the defaults; every key and
-mouse binding can be changed in the overlay's *settings* tab or in `settings.json` (see
-[Settings](#settings)), and the *help* tab lists the ones in effect.
+Four rules cover them:
+
+1. The left hand moves, the arrows turn.
+2. Shift means the 4th dimension.
+3. Ctrl with the mouse (a drag, flying or the wheel) is 10× finer; + and − set the speed of the
+   keys.
+4. A [console](#commands) command is `name=value`, and a name without a value gives the mouse
+   wheel to it.
+
+These are the defaults; every key and mouse binding can be changed in the overlay's *settings*
+tab or in `settings.json` (see [Settings](#settings)), whose presets include the keys mj had
+before (*classic*), and the *help* tab lists the ones in effect. The view's axes are 0 right,
+1 up, 2 forward and 3, the hidden fourth.
+
+| Key | 2D | 3D |
+| --- | --- | --- |
+| W/S | up / down in the picture (axis 1) | forward / back (axis 2); Shift: along axis 3 |
+| A/D | left / right (axis 0) | left / right (axis 0) |
+| Space/C | out of the picture and back (axis 2); Shift: along axis 3 | up / down (axis 1) |
+| Left/Right | turn in plane 02; Shift: plane 03 | the same |
+| Up/Down | turn in plane 12; Shift: plane 13 | the same |
+| Q/E | roll, plane 01; Shift: plane 23 | the same |
+| left drag | pan | orbit (planes 02 and 12; Shift: 03 and 13) |
+| right drag | turn the slice (planes 02 and 12; Shift: 03 and 13) | pan |
+| middle drag | pan | pan |
+| wheel | zoom about the cursor | dolly to the centre |
+| double click or tap | that point becomes the centre | the point of the surface there does |
+
+In 3D, M switches between two ways to turn. **Orbit** (the default): every turn, by drag, key or
+command, is about the centre of the view. **Fly**: every turn is about the eye, and the mouse
+turns the view without a button. Nothing else differs, and a small label shows which it is; see
+[Flying](#settings).
 
 | Key | Action |
 | --- | --- |
-| A/D, Space/C, W/S, E/Q | move along the view's axes 0, 1, 2, 3 |
-| +/- | movement speed |
-| arrows | turn (3D: about the eye, like Jan's camera) |
-| 1–6 (Shift: back) | rotate in the planes 01 02 03 12 13 23 |
-| F1–F4 | face +x, +y, +z, +w; held together: the diagonal |
+| +/− | speed of moving and turning, by 1.25; the factor shows for a moment |
+| M (3D) | fly / orbit |
 | R | back to the view in the state file |
-| mouse drag / wheel | 2D: pan / zoom about the cursor; 3D: orbit / dolly about the focus point |
-| right, middle or Shift+drag | pan (3D: moves the focus point in its plane) |
-| Shift+wheel / Alt+wheel | rotate smoothly into the fourth axis: plane 13 (Jan's wheel) / plane 03 |
-| M (3D) | mouse look: the mouse turns the view about the eye, without a button; M or Esc leaves |
-| G (3D) | approach on/off: moving and the dolly stop just before the set (Jan's Shift+movement; see [Settings](#settings)) |
-| U (3D) | upright on/off: world +y stays up, the view never rolls (Jan's world-up lock) |
-| L (held, 3D) | carry the light 1.5 in front of the eye (Jan's right-button light) |
-| F (3D) | depth of field, focused on what the autofocus point shows, the centre unless picked (the overlay's *auto* by the focus slider) |
-| Shift+F (3D) | autofocus lock (`lens.autofocus`, Jan's autofocus): the focus follows the view (the overlay's *lock*; *pick point*, then a click, moves the point) |
-| \` (backtick), Tab or Enter, or the *menu* button | overlay (the backtick also while typing in it) |
+| Ctrl+Z | undo: whatever changed the view or its look, by hand or by command; a drag, a held key or a burst of the wheel is one step (up to 100) |
+| Enter | a command: the overlay with the cursor in its console |
+| \` (backtick), or the *menu* button | overlay on/off (the backtick also while typing in it, and it opens at the console) |
+| Tab | the wheel back on the last value a command gave it, again: the next one |
+| Esc | back one step: typing, the wheel's value, flying, an open path |
 | click or tap (2D) | pick the point for the overlay's *Julia at tap* |
 | touch: one finger / two fingers | as the left mouse button / pinch to zoom and pan |
-| the *controls* button | on-screen buttons for moving, the six rotations and speed (phones) |
+| the *controls* button | on-screen buttons for moving along the four axes, the six rotations and speed (phones) |
 | F11 | fullscreen |
 | Ctrl+O | open a state, path or PNG (a file dialog; also the overlay's *open* button) |
 | Ctrl+S / Ctrl+R | save to / reload from the state file |
@@ -145,6 +166,43 @@ into every binary: the overlay's *examples* menu shows one, and `mj`, `mjrender`
 `mjrender tour/seahorse`; `mjstate --list` lists them). Errors and warnings appear in the
 overlay and on stderr.
 
+Depth of field, the autofocus lock, approach, upright and carrying the light have commands
+(below) and no default keys; the *settings* tab can give them some.
+
+### Commands
+
+Enter opens the console. Every command is `name=value`, several on a line are separated by `;`,
+Tab completes and Up/Down walk the history. A line is one step for Ctrl+Z.
+
+| Command | |
+| --- | --- |
+| `center c=-0.7436+0.1318i scale=1e-6` | puts that point in the middle, without turning; what is left out stays. `+=` and `-=` move it. Every digit typed counts, however deep the zoom |
+| `eye z0=0 c=-2` | 3D: the same, placing the camera; `scale` then moves the centre along the view |
+| `look c=1`, `look c=-i` | faces a direction; what is left out is 0 |
+| `look c=1 up=z0.im hidden=c.im` | also says where up and the hidden axis point: an axis, `up=-c.re`, or components, `up.z0=1+i up.c=2`. They need not be perpendicular; left out, they are what facing an axis always gave (up is Im z₀ where that is possible) |
+| `look at c=-0.75` | 3D: turns to a point, the eye staying; it becomes the centre, and what is left out is the present centre's |
+| `turn yaw=90 pitch=-5 roll=10` | exact degrees, in the order written: yaw right (plane 02), pitch up (12), roll as E (01), and with Shift's planes `yaw4` (03), `pitch4` (13), `roll4` (23) |
+| `where` | the view as commands that bring it back, also in the clipboard |
+| `undo` | as Ctrl+Z |
+| `set fov=70`, `set fov+=5` | any field, as `mjrender --set` takes it; `+=`, `-=`, `*=`, `/=` for numbers. `fov` is short for `raymarch.fov`; an ambiguous short name lists what it may mean |
+| `get [KEY]`, `reset KEY`, `reset all` | a field or all that are not default; the defaults |
+| `set speed.move=2`, `set speed.turn=0.3`, `reset speed` | the speeds of the keys, in view heights and radians per second (0.01 to 20 and 0.05 to 4). They are settings of mj, not of the view |
+| `approach`, `upright` `[on\|off]` | the [navigation aids](#settings) |
+| `light`, `light carry` | puts the light 1.5 in front of the eye; carries it there until the same again (3D) |
+| `focus`, `focus lock` | depth of field, focused on what the autofocus point shows, the centre unless picked (the overlay's *auto* by the focus slider); the autofocus lock (`lens.autofocus`, Jan's autofocus): the focus follows the view (the overlay's *lock*; *pick point*, then a click, moves the point) |
+| `save`, `png`, `mesh`, `export`, `export video` | see [Overlay](#overlay) |
+
+The names of the coordinates are the formula's: `z0` and `c`, complex (`-0.7436+0.1318i`, `i`,
+`1e-3-2e-5i`), or their parts `z0.re z0.im c.re c.im`, for the complex pair, the Burning Ship
+and the Tricorn; `x y z w` for the quaternion, bicomplex and bristorbrot formulas; `z` and `w`,
+complex, for the graphs of functions.
+
+**Dials.** A name without a value, such as `set fov`, `center c.im`, `center scale` or
+`turn yaw4`, gives the mouse wheel to it: a label shows the name and value, the wheel changes it
+(Ctrl: 10× finer), and Esc, or a click on the label, gives the wheel back to zooming. A step is a
+part of the field's range or, for ranges over many decades, 10% of the value; a position moves by
+a fraction of the view, an angle by 2°, and names and switches step through their values.
+
 ### Overlay
 
 One panel: along the right edge of a landscape window (drag its left edge to widen it), a
@@ -153,8 +211,8 @@ tabs are the state file, errors, the open, save and screenshot buttons (on the w
 copy a link and download the state, download a PNG), the examples menu and the look menu.
 
 - *quick*: 2D/3D; in 2D, the Julia set of the c at the view's centre or at the last click or
-  tap, and back to the Mandelbrot set; the offsets out of the slice (what W/S and E/Q
-  change); buttons for the rotations 1–6, the views F1–F4 and R; *saved views* (below); the
+  tap, and back to the Mandelbrot set; the offsets out of the slice (what Space/C and
+  Shift change); buttons for rotations by a step and R; *saved views* (below); the
   common look settings; the cut (divider and section mode, below); *export mesh* (3D, below);
   *export image*; *export video* (not on the web); status.
   The status shows the frame time, the resolution the view is drawn at and the samples
@@ -166,13 +224,12 @@ copy a link and download the state, download a PNG), the examples menu and the l
 - *fields*: every field of the state, generated from its description, with a filter. Fields
   that differ from the defaults are highlighted; a right click resets one or copies it as a
   console command.
-- *console*: `set KEY VALUE` or `set KEY=VALUE` (the syntax of `mjrender --set`), `get [KEY]`,
-  `reset KEY`, `save`, `png`, `focus` (as F), `focus lock` (as Shift+F),
+- *console*: the [commands](#commands), also `set KEY VALUE`, `save`, `png`,
   `mesh [N] [stl|ply] [Nms]`, `mesh cancel`, `export [WxH] [ssN] [fit|fill] [jan]`,
-  `export video [...]` (below), `export cancel`, `export video cancel`,
-  `help`; Tab completes keys, Up/Down walk the history. Below the commands is the log of errors, warnings and messages; the tab
+  `export video [...]` (below), `export cancel`, `export video cancel`, `clear` and
+  `help`. Above the input is the log of errors, warnings and messages; the tab
   counts new problems.
-- *settings*: key and mouse bindings, presets, mouse sensitivity; see [Settings](#settings).
+- *settings*: key and mouse bindings, presets, mouse sensitivity, speeds; see [Settings](#settings).
 - *help*: the keys, the fields that differ from the defaults, credits and licences.
 
 **Section mode** (3D): flying into the solid turns the screen one colour, since every ray
@@ -206,7 +263,7 @@ Ctrl+S downloads it).
 ### Settings
 
 mj keeps its own settings, apart from the state files: key and mouse bindings, mouse
-sensitivity, inverted mouse look, the movement speed, the navigation aids (below), whether the
+sensitivity, inverted flying, the speeds of moving and turning, the navigation aids (below), whether the
 overlay shows at start,
 and optionally a state to start with (`"start": "tour/seahorse"`, used when mj is started
 without a file). The overlay's *settings* tab edits them and saves every change; it shows the
@@ -225,12 +282,13 @@ The file is the first of:
 The working directory is never searched. On the web, the settings live in the browser's
 local storage (`mj.settings`). An unknown key in the file is reported and ignored; a broken
 file is reported, mj runs with the defaults, and the file is left alone until the *settings*
-tab is told to replace it. Any field may be left out:
+tab is told to replace it. Any field but `layout` may be left out:
 
 ```json
 {
+  "layout": 2,
   "keys": {
-    "move_down": ["Left Shift"],
+    "autofocus": ["F"],
     "mouse_look": ["M", "Ctrl+L"],
     "screenshot": ["F12", "Shift+P"]
   },
@@ -240,11 +298,18 @@ tab is told to replace it. Any field may be left out:
     "buttons": { "roll": ["Ctrl+Left"], "zoom_to_mouse": ["Ctrl+Wheel"] }
   },
   "move_speed": 0.5,
+  "turn_speed": 1.0,
   "navigation": { "approach": false, "upright": false },
   "overlay": true,
   "start": "jan_default"
 }
 ```
+
+`layout` says which defaults the bindings were written against. A file without it is from before
+the present controls: bindings that were still the old defaults become the new ones, those you
+had changed stay (a new default gives way where it would share their key), and a file that held
+the Jan, Minecraft or ParaView preset keeps it whole. mj says so once and writes `layout` when it
+next saves.
 
 Keys are written as SDL names them (`"Space"`, `"Return"`, `"Keypad +"`, `"Left Shift"`,
 `"F1"`, letters and symbols as themselves), with modifiers `Ctrl`, `Shift`, `Alt` and `GUI`
@@ -258,40 +323,51 @@ right click removes it, and *add* adds another. A key already in use elsewhere i
 with the choice of removing it there or keeping both.
 
 Mouse bindings map a button (`Left`, `Middle`, `Right`, `X1`, `X2`, or `Wheel`) with
-modifiers, and possibly one other button held (`"Middle+Wheel"`), to a manipulator: `orbit`,
-`pan`, `roll` (around the view axis, following the pointer's angle about the window's
-centre), `zoom` (drag up, or the wheel: dolly towards the focus point), `zoom_to_mouse`
-(towards the point under the cursor), `rotate_4d_y` and `rotate_4d_x` (the wheel, or a drag,
-rotates in the planes 13 and 03, out of the 3D slice into the fourth axis), `look` (a click
-starts mouse look) and `light` (held: carry the light; double click: leave it 1.5 in front of
-the eye). In 2D, orbit and look pan. Shift+wheel arrives as a sideways wheel on macOS and is
-taken as the wheel there. The defaults keep Ctrl+wheel free, as browsers deliver touchpad
-pinching as Ctrl+wheel.
+modifiers, and possibly one other button held (`"Middle+Wheel"`), to a manipulator: `orbit` (2D:
+pan), `tilt` (2D: turn the slice, 3D: pan), `pan`, `roll` (around the view axis, following the
+pointer's angle about the window's centre), `zoom` (drag up, or the wheel: dolly towards the
+centre), `zoom_to_mouse` (towards the point under the cursor), `rotate_4d_y` and `rotate_4d_x`
+(the wheel, or a drag, rotates in the planes 13 and 03, out of the 3D slice into the fourth
+axis), `look` (a click starts flying; 2D: pan) and `light` (held: carry the light; double click:
+leave it 1.5 in front of the eye). Ctrl makes a drag or the wheel 10× finer unless its binding
+names Ctrl. Shift+wheel arrives as a sideways wheel on macOS and is taken as the wheel there.
+Browsers deliver touchpad pinching as Ctrl+wheel; it zooms at the normal rate.
 
-**Mouse look** (3D; M by default, or a `look` button): the pointer disappears, and moving the
+**Flying** (3D; M by default, or a `look` button): the pointer disappears, and moving the
 mouse turns the view about the eye, 0.003 radians per point times the sensitivity, as in Jan's
-MandelJulia.py; the movement keys fly as usual. Esc or M leaves it, so do F1–F4 and switching
-to 2D. On the web it uses pointer lock; when the browser ends it (Esc, switching tabs), mj
-leaves mouse look too.
+MandelJulia.py. Everything else is as when orbiting, except that all turns are about the eye. Esc
+or M leaves it, so does switching to 2D. Neither way changes the picture: back to orbiting, the
+centre moves onto the surface in the middle of the screen, if there is one, with the eye where it
+was. (Only fog, which starts at the centre, changes; and the projections other than perspective
+and curvilinear, whose picture depends on the centre's distance, leave it alone.) On the web it
+uses pointer lock; when the browser ends it (Esc, switching tabs), mj stops flying too.
 
 The *settings* tab's **presets** replace the key and mouse bindings and keep the rest:
 
 - **mj**: the bindings in [Keys](#keys), the default.
-- **Jan**: MandelJulia.py's mouse. A left click starts mouse look; the wheel rotates in plane
+- **classic**: mj's bindings before these, which the next three build on. W/S move along axis 2
+  and E/Q along axis 3, in 2D too, Space/C along axis 1; 1–6 rotate by a step in the planes 01
+  02 03 12 13 23 (Shift: back); F1–F4 face +x, +y, +z, +w, held together the diagonal (Shift:
+  against the axis); right, middle and Shift+drag pan; Shift+wheel and Alt+wheel rotate in the
+  planes 13 and 03; F and Shift+F are `focus` and `focus lock`, G approach, U upright, L held
+  carries the light; Tab and Enter show the overlay. There is no key into the 4th dimension for
+  turning.
+- **Jan**: MandelJulia.py's mouse. A left click starts flying; the wheel rotates in plane
   13, with the middle button held in plane 03; the right button held carries the light, a
   double right click leaves it in front of the eye. No orbit, pan or zoom by mouse.
 - **Minecraft**: Shift (left) moves down instead of C, and Shift does nothing else with the
-  mouse: a left click starts mouse look, the right button orbits, the middle one pans,
+  mouse: a left click starts flying, the right button orbits, the middle one pans,
   Alt+wheel and middle+wheel rotate into the fourth axis. Shift+1–6 and Shift+`,`/`.` still
   rotate back and step frames, and move down while held.
 - **ParaView**: ParaView's default 3D camera mouse (its `Camera3DManipulators`, from
   `Remoting/Views/Resources/views_remotingviews.xml` in ParaView's sources): left rotates,
   middle pans, right zooms; Shift+left rolls, Shift+middle rotates; Ctrl+left zooms,
   Ctrl+middle rotates, Ctrl+right zooms to the mouse; the wheel zooms, Ctrl+wheel to the
-  mouse. ParaView's Shift+right (skybox rotation) has no counterpart and zooms. mj's
-  Shift/Alt+wheel into the fourth axis stay.
+  mouse. ParaView's Shift+right (skybox rotation) has no counterpart and zooms.
+  Shift+wheel and Alt+wheel rotate into the fourth axis as in *classic*.
 
-**Navigation aids** (3D; the *settings* tab's *navigation*, or G and U; both off by default, as
+**Navigation aids** (3D; the *settings* tab's *navigation*, or the commands `approach` and
+`upright`; both off by default, as
 in MandelJulia.py):
 
 - **approach** (`navigation.approach`): a movement stops just before the set instead of
@@ -303,10 +379,10 @@ in MandelJulia.py):
   the wheel's dolly (and zoom to the mouse) stops the same way. The overlay says
   "approach: stopped before the set" while it holds the view back.
 - **upright** (`navigation.upright`, Jan's world-up lock): world +y (Im z₀, Jan's Y) stays
-  up. The arrows, mouse look, orbiting and the keys 2 and 4 turn about world up and stop 1°
+  up. Turns in the planes 02 and 12 are about world up and stop 1°
   short of straight up or down; W/S stay level and Space/C go straight up and down; the view
-  never rolls, so the key 1 and the roll manipulator do nothing. Switching it on straightens
-  the view. Rotations into the fourth axis (3, 5, 6, Shift/Alt+wheel) keep working: each is
+  never rolls, so Q/E do nothing. Switching it on straightens
+  the view. Rotations into the fourth axis (with Shift) keep working: each is
   followed by the roll that puts up back up, which leaves the slice as the rotation chose it
   (Jan's lock undoes them instead).
 

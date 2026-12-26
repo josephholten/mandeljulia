@@ -21,21 +21,23 @@ is a gallery of views worth knowing, with the mathematics behind each.
 ./build/release/mj docs/tour/mandelbrot.json
 ```
 
-- **Navigation.** Drag to pan and scroll to zoom about the cursor, in 2D. In 3D, drag orbits
-  the focus point and the wheel dollies towards it; right, middle or Shift+drag pans, carrying
-  the focus point along. Holding L carries the light in front of the eye. When the view rests,
-  frames are averaged into a smoother image (up to 64 samples, shown in the overlay). A/D, Space/C, W/S and E/Q move along the
-  four axes of the view. E/Q is the interesting one: it moves the slice through the fourth
-  dimension. 1–6 rotate in the six planes spanned by pairs of the view's axes (Shift turns
-  back), so the slice can be turned anywhere in ℂ². F1–F4 face along an axis, and held
-  together they face the diagonal. The arrows turn the camera; +/− change the speed.
+- **Navigation.** Drag to pan and scroll to zoom about the cursor, in 2D; the right button turns
+  the slice out of its plane. In 3D, drag orbits the centre and the wheel dollies towards it; the
+  right button pans, carrying the centre along, and M flies: the mouse turns the view about the
+  eye. A double click makes the point under it the centre. When the view rests, frames are
+  averaged into a smoother image (up to 64 samples, shown in the overlay). W/A/S/D and Space/C
+  move, the arrows and Q/E turn, +/− change their speed, and Ctrl makes the mouse 10 times finer.
+  Shift is the interesting key: with it, moving and turning go through the fourth dimension, so
+  the slice can be moved and turned anywhere in ℂ². Ctrl+Z undoes.
+- **Commands.** Enter opens the console: `center c=-0.75+0.1i scale=0.01` goes to a point,
+  `look c=1` faces along an axis, `turn yaw4=90` turns exactly, `where` prints the view as such
+  commands. A name without a value, `set fov` or `center c.im`, puts the mouse wheel on it until
+  Esc.
 - **The state file is the UI.** Ctrl+S writes the view into the file, R jumps back to the
   view the file holds, and Ctrl+R reloads it. The file is watched, so editing it in an
-  editor next to the window updates the picture on every save. Precise things, like typing
-  in a coordinate, rotating exactly 90° or setting a flag, are easier in the file than
-  through sliders. The backtick (or Tab) shows the overlay: switches for 2D/3D and
-  Mandelbrot/Julia, the common sliders, every field of the state under *fields*, a console
-  for `set raymarch.step 0.01`-style commands and the log, the frame time and every key.
+  editor next to the window updates the picture on every save. The backtick shows the overlay: switches for 2D/3D and
+  Mandelbrot/Julia, the common sliders, every field of the state under *fields*, the
+  console and the log, the frame time and every key.
 - **Screenshots remember their view.** F12 writes a PNG next to the state file, 2×2
   supersampled, with the state embedded in it. Dropping that PNG, or any state file, onto
   the window opens its view.
@@ -478,7 +480,7 @@ coordinates: `cartesian` (Re w, Im w), `polar` (|w|, arg w) or `log_polar` (log 
 With `log_polar`, axes (Re z, Im z, log |w|) and arg w dropped, the 3D view is the analytic
 landscape, the classical picture of |f| over the plane. `clip` clamps the moduli (or Re w and
 Im w) to ±clip and flattens the spikes at poles. Both expressions are typed in the overlay's
-edit section (Tab) or in the file, with u, x = Re u, y = Im u, i, pi, e, + − * / ^, implicit
+edit section (the overlay) or in the file, with u, x = Re u, y = Im u, i, pi, e, + − * / ^, implicit
 products (2u, u(u+1)) and exp, log, sqrt, sin, cos, tan, sinh, cosh, tanh, conj, abs, arg,
 re, im and gamma. A broken expression is reported with its column, in the overlay and on
 stderr, and the last good one keeps drawing.

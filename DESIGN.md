@@ -179,10 +179,11 @@ Touch (all platforms, made for the web build on phones): one finger drags like t
 mouse button, two pinch to zoom about their midpoint and pan with it (SDL finger events; the
 mouse events SDL synthesises from touches only reach the overlay). Two buttons in the top
 left corner toggle the overlay and an on-screen pad whose buttons stand in for the movement
-keys (held), the rotations 1–6 and speed (repeating while held); touches that start on the
+keys (held), rotations by a step and speed (repeating while held); touches that start on the
 overlay or a button do not move the view. Windows narrower than 700 points start with the
 overlay hidden, and portrait windows get it as a drop-down below those buttons, with larger
-widgets. A tap that moves less than 8 points (and a click) picks a point on a 2D view.
+widgets. A tap that moves less than 8 points (and a click) picks a point on a 2D view; a double
+one centres it.
 
 Materials, floor, divider and lens (`material.*`, `floor.*`, `divider.*`, `lens.*`, all off
 by default):
@@ -599,7 +600,7 @@ No second window and no floating panels. The render fills the window.
 - Applying a look or a saved view is an in-memory edit like any overlay edit: the state differs from the file, Ctrl+S writes it.
 
 **The overlay is one panel at a window edge**, toggled with a key (the backtick, Quake-style,
-also while typing in it; Tab and Enter) and drawn with ImGui: a strip along the right edge of
+also while typing in it; Enter opens it at the console) and drawn with ImGui: a strip along the right edge of
 landscape windows, a drop-down from the top of portrait ones, resizable at its free edge.
 On a landscape screen a top drop-down would cover the middle of the picture, where the view
 centre is; on a phone a 300-point strip would cover all of it, while a drop-down leaves the
@@ -610,8 +611,8 @@ and writer, so every field has a widget and a new field needs no UI work: a slid
 bounds (logarithmic where they span decades), a drag where they are open or huge, combos for
 enumerations and small integer ranges, checkboxes, colour and 4-vector drags, trees for
 objects; the defaults are paired with the fields by walking both in description order. The
-console (app/console.cpp) takes `mjrender --set` settings through `apply_setting` and
-shows what mj logs through SDL. It shows:
+console (app/console.cpp) runs the commands of core/commands.hpp (see Controls) and
+shows what mj logs through SDL. The overlay shows:
 
 - the state file name, its reload status and any errors;
 - the current state, by default only values that differ from the defaults (formula, slice frame, zoom, iterations, palette, flags);
@@ -619,6 +620,46 @@ shows what mj logs through SDL. It shows:
 - timings: ms per pass, march steps per ray, iterations per pixel.
 
 Simple edits happen in the overlay: iterations, exposure, palette, and flag toggles. Overlay edits stay in memory and are marked as unsaved until Ctrl+S writes the file. A file change on disk with unsaved edits shows a conflict instead of overwriting silently.
+
+### Controls
+
+Four rules, so that a key need not be looked up: the left hand moves and the arrows turn; Shift is
+the 4th dimension; Ctrl with the mouse is 10× finer; a command is `name=value`, and a name alone
+gives the wheel to it. They replaced a layout grown key by key (E/Q along axis 3, 1–6 and F1–F4,
+Shift+wheel for one 4D plane and Alt+wheel for another), which stays as the preset *classic*.
+
+- **One set of turns.** `Turn` (core/navigation.hpp) has the six angles by name, and every input,
+  a held key, a drag, flying or a command, goes through `turn_view`. The plane of an axis pair
+  with 2 (yaw, pitch) becomes that with 3 (yaw4, pitch4) under Shift, and the roll 01 becomes 23.
+  Positive is right, up and E's roll; each is the rotation that takes the plane's second axis
+  towards its first, which carries the signs over to the 4D planes.
+- **Orbit and fly differ in the pivot only** (and in the button): turns leave the centre or the
+  eye in place. Before, a drag orbited and the arrows turned about the eye, in one mode. Both
+  modes use one frame: eye = origin − scale/tan(fov/2) · axis 2. Orbit to fly changes nothing.
+  Fly to orbit puts the centre on the surface in the middle of the screen (`centre_on_surface`):
+  the scale goes with the distance, so the eye and all rays stay. What was measured in the scale
+  follows: a cut that follows the camera has its depth adjusted; the light and the focus are
+  absolute. Not kept: fog, which starts at the centre and thins out in units of the scale; the
+  keys' speed and pan, which go with the scale by design; and the samples averaged so far. The
+  parallel, reverse and morph projections show a picture that depends on the scale itself, so
+  there the centre stays.
+- **2D and 3D share the keys by what they show**, not by axis: W/S is up/down in a picture and
+  forward/back in space. The actions `go_*` are these; `move_*` along fixed axes remain for the
+  presets and the touch pad.
+- **Commands are pure** (core/commands.cpp): text and `ViewState` in, `ViewState`, output or an
+  error out, an error leaving everything as it was. Positions are `Decimal` from the text to the
+  frame, so no digit is lost in a deep zoom, and `+=` is exact. Coordinates have the formula's own
+  names, one set per formula (core/coordinates.cpp); the other set is an error that names the right
+  ones, since `c` and `z` would otherwise mean different axes of the same four. `where` leaves out
+  what `looking_toward` would choose anyway, and turns before it moves, since turning may move the
+  centre.
+- **Dials** (core/dial.cpp) know their step from the field's description: linear over a short
+  range, a ratio over one that spans decades, a fraction of the view's height for positions.
+- **Undo watches the state** (core/undo.cpp) instead of being told: the viewer shows it the view
+  once a frame, and whatever changed it, a slider too, is a step. Changes run together while
+  something is held or until half a second of rest; a command or a click ends the step before it.
+  What mj adjusts itself (adaptive iterations, the autofocus lock, the cut that follows the
+  camera) and a path that plays are absorbed.
 
 **What text files can't do, and the window does:**
 
