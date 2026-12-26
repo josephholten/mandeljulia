@@ -1322,8 +1322,12 @@ SDL_AppResult SDL_AppEvent(void* appstate, SDL_Event* event) {
     if (event->type == SDL_EVENT_TEXT_INPUT && std::exchange(app.swallow_text, false))
         return SDL_APP_CONTINUE;
     if (event->type == SDL_EVENT_KEY_DOWN) app.swallow_text = false;
-    // While mouse look holds the pointer, the overlay gets no mouse.
-    if (!(app.mouse_look && is_mouse_event(event->type))) ImGui_ImplSDL3_ProcessEvent(event);
+    // While mouse look holds the pointer, the overlay gets no mouse: except a button coming
+    // up. It saw the press that started the look, and without the release it takes the button
+    // for held since a click on the view, and leaves every later click over it to the view.
+    if (!(app.mouse_look && is_mouse_event(event->type)) ||
+        event->type == SDL_EVENT_MOUSE_BUTTON_UP)
+        ImGui_ImplSDL3_ProcessEvent(event);
     const ImGuiIO& io = ImGui::GetIO();
     const Bindings& bindings = app.settings.bindings;
 
