@@ -570,8 +570,10 @@ development builds it reads the shaders from `shaders/` instead, so edits there 
 hot-reloaded. A packaged build can be edited the same way with
 `mj --export-shaders DIR` and then `mj --shaders DIR`.
 
-CI builds `mj-windows-x64.exe` and `mj-linux-x86_64` on every push (under *Actions*, as
-build artifacts). When a `v*` tag is pushed, both are attached to a GitHub release, together
+CI builds `mj-windows-x64.exe` and `mj-linux-x86_64` on every push: under *Actions*, the run's
+page has them as the artifacts `mj-windows-x64` and `mj-linux-x86_64` (for 30 days, and only
+when signed in to GitHub). They are uploaded before the tests run, so a red run has them too, as
+long as they compiled. When a `v*` tag is pushed, both are attached to a GitHub release, together
 with a zip of the Windows build and a tarball of the Linux build, which also hold the
 command-line tools and the example states:
 
@@ -651,10 +653,10 @@ the NVIDIA driver 550 or newer.
 
 CI's `linux-release` job builds them in an `ubuntu:22.04` container with
 `packaging/linux/build-release.sh`, which fails if a program needs a shared library other
-than glibc's, then smoke-tests the tarball under Xvfb: `mjrender` images compared with the
-Arch build's, a short AV1 video (checked with `ffprobe`), a small mesh, `mjstate`, and `mj`
-started and screenshot (the job's artifacts). `linux-portable` runs the same test on Debian 12
-and current Arch, with only Mesa and X installed. The script first builds the static video
+than glibc's. `linux-portable` then smoke-tests the tarball under Xvfb on Ubuntu 22.04, Debian 12
+and current Arch, with only Mesa and X installed: `mjrender` images compared with the Arch
+build's, a short AV1 video (checked with `ffprobe` on Ubuntu), a small mesh, `mjstate`, and `mj`
+started and screenshot (the job's artifacts). The script first builds the static video
 libraries (libdrm, libva, nv-codec-headers, SVT-AV1 and FFmpeg, versions and hashes in
 `packaging/linux/build-deps.sh`) into `build/linux-deps`, once: about seven minutes on two
 cores (`CMAKE_BUILD_PARALLEL_LEVEL`), and CI caches them. That needs `meson nasm curl

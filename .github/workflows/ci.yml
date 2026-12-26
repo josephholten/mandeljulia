@@ -7,11 +7,11 @@ on:
   pull_request:
   workflow_dispatch:
 
-# A newer push to the same branch cancels the older run (saves Actions minutes), except on
-# main, where every commit gets its Windows builds and the dependency caches get filled.
+# Every pushed commit gets a run of its own, which no newer push cancels, so that each has its
+# downloads (jobs linux-release and windows-mingw). Only a pull request's older runs are cancelled.
 concurrency:
-  group: ci-${{ github.ref }}
-  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+  group: ci-${{ github.ref }}-${{ github.event_name != 'pull_request' && github.sha || 'pr' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   linux:
@@ -170,9 +170,8 @@ jobs:
     # (all four programs, the example states, licences, desktop entry and icon). Everything but
     # glibc is linked in, mjrender's static FFmpeg (packaging/linux/build-deps.sh) too; the
     # script fails otherwise. The dependencies are built once per change to that script or its
-    # libva patch, and come from the cache otherwise. Then the smoke test: mjrender images
-    # compared with the Arch build's, an AV1 video, a small mesh, mjstate, and mj under Xvfb.
-    needs: linux
+    # libva patch, and come from the cache otherwise. Waits for no test, so that every commit
+    # that compiles has its download; linux-portable tests it.
     runs-on: ubuntu-24.04
     container: ubuntu:22.04
     env:
@@ -181,10 +180,8 @@ jobs:
       CCACHE_MAXSIZE: 500M
     steps:
       - uses: actions/checkout@v4
-      - name: Install toolchain, libraries and the smoke test's tools (ffmpeg for ffprobe)
-        run: >
-          sh .github/scripts/apt-deps.sh meson nasm curl xz-utils bzip2
-          python3 xvfb xauth x11-apps imagemagick ffmpeg
+      - name: Install toolchain and libraries
+        run: sh .github/scripts/apt-deps.sh meson nasm curl xz-utils bzip2
       - name: Restore ccache
         uses: actions/cache@v4
         with:
@@ -212,14 +209,6 @@ jobs:
           export CCACHE_DIR=$PWD/.ccache
           packaging/linux/build-release.sh build/linux-release
           cp build/linux-release/dist/* .
-      - uses: actions/download-artifact@v8
-        with:
-          name: smoke-references
-          path: smoke-references
-      - name: Smoke test (mjrender, AV1 video, mjmesh, mjstate, mj under Xvfb)
-        run: |
-          mkdir unpacked && tar -C unpacked -xzf mj-linux-x86_64.tar.gz
-          .github/scripts/linux-smoke.sh unpacked/mj-linux-x86_64 linux-smoke smoke-references
       - uses: actions/upload-artifact@v7
         with:
           name: mj-linux-x86_64
@@ -227,17 +216,12 @@ jobs:
             mj-linux-x86_64
             mj-linux-x86_64.tar.gz
           retention-days: 30
-      - uses: actions/upload-artifact@v7
-        if: always()
-        with:
-          name: linux-smoke
-          path: linux-smoke
-          retention-days: 14
 
   linux-portable:
-    # The same smoke test of linux-release's programs on newer distributions than the one they
-    # were built on, with only Mesa and X installed: nothing else is needed. The AV1 video is
-    # checked by its header here, as there is no ffprobe.
+    # The smoke test of linux-release's programs, on the distribution they were built on and on
+    # newer ones, with only Mesa and X installed: nothing else is needed. mjrender images compared
+    # with the Arch build's, an AV1 video, a small mesh, mjstate, and mj under Xvfb. The video is
+    # checked with ffprobe on Ubuntu 22.04, by its header on the others.
     name: linux-release on ${{ matrix.image }}
     needs: [linux, linux-release]
     runs-on: ubuntu-24.04
@@ -246,6 +230,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          - { image: "ubuntu:22.04", artifact: ubuntu-22.04, extra: ffmpeg }
           - { image: "debian:12", artifact: debian-12 }
           - { image: "archlinux:latest", artifact: arch }
     steps:
@@ -257,7 +242,7 @@ jobs:
             apt-get update -q
             DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends \
               libgl1 libglx-mesa0 libegl1 libegl-mesa0 libgl1-mesa-dri \
-              xvfb xauth x11-apps imagemagick python3 > /dev/null
+              xvfb xauth x11-apps imagemagick python3 ${{ matrix.extra }} > /dev/null
           fi
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v8
@@ -334,7 +319,8 @@ jobs:
     # The Windows download, cross-compiled on Linux with MinGW-w64 (cmake/mingw): mj.exe is
     # self-contained (SDL3, the C++ runtime, shaders and licences built in); the zip adds the
     # example states and licences. The dependencies are built once per change to cmake/mingw
-    # or to the compiler, and come from the cache otherwise.
+    # or to the compiler, and come from the cache otherwise. Uploaded before the checks (compiler
+    # warnings, unit tests), so that every commit that compiles has its download.
     runs-on: ubuntu-24.04
     container: archlinux:latest
     env:
@@ -366,11 +352,11 @@ jobs:
           path: build/mingw-deps
           key: ${{ steps.deps.outputs.cache-primary-key }}
       - name: Configure
-        run: cmake --preset mingw
+        run: cmake --preset mingw -DMJ_WARNINGS_AS_ERRORS=OFF
       - name: Build
-        run: cmake --build --preset mingw
-      - name: Test (unit, under wine)
-        run: ctest --preset mingw
+        id: build
+        shell: bash # with pipefail
+        run: cmake --build --preset mingw 2>&1 | tee mingw-build.log
       - name: Package
         run: |
           cmake --install build/mingw --component app --prefix mj-windows-x64 --strip
@@ -394,6 +380,12 @@ jobs:
           name: mj-windows-x64-tests
           path: mj-windows-x64-tests
           retention-days: 7
+      - name: No compiler warnings in mj's own code
+        run: |
+          if grep -E "^$PWD/(src|tests)/.*warning:" mingw-build.log; then exit 1; fi
+      - name: Test (unit, under wine)
+        if: always() && steps.build.outcome == 'success'
+        run: ctest --preset mingw
 
   windows-smoke:
     # The MinGW build on Windows itself, with nothing built here: the unit tests, mjrender's
