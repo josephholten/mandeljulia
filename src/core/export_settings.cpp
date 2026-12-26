@@ -37,7 +37,7 @@ ViewState with_quality(ViewState state, const ExportQuality& quality) {
     // The ranges of the fields (core/state_fields.hpp).
     if (quality.iterations) state.max_iterations = std::clamp(*quality.iterations, 1, 100'000'000);
     if (quality.max_steps) state.raymarch.max_steps = std::clamp(*quality.max_steps, 1, 1'000'000);
-    if (quality.step) state.raymarch.step = std::clamp(*quality.step, 1e-9, 10.0);
+    if (quality.step) state.raymarch.step = std::clamp(*quality.step, 0.0, 10.0);
     if (quality.shadow_steps)
         state.raymarch.shadow_steps = std::clamp(*quality.shadow_steps, 1, 100'000);
     return state;

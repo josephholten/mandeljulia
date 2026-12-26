@@ -82,7 +82,7 @@ TEST_CASE("quality overrides change only the export's fields") {
     CHECK(with_quality(view, some) == expected);
     some.step = -1.0; // clamped to the field's range
     some.shadow_steps = 0;
-    CHECK(with_quality(view, some).raymarch.step == 1e-9);
+    CHECK(with_quality(view, some).raymarch.step == 0.0);
     CHECK(with_quality(view, some).raymarch.shadow_steps == 1);
 }
 

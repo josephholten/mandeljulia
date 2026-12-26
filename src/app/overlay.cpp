@@ -144,7 +144,7 @@ bool edit_look(ViewState& state, const Bindings& bindings, const OverlayInfo& in
     bool edited = combo("march", state.raymarch.march, k_march_step_names);
     if (state.raymarch.march == MarchStep::distance) {
         float threshold = static_cast<float>(state.raymarch.step);
-        if (ImGui::SliderFloat("DE threshold", &threshold, 1e-4f, 0.05f, "%.4f",
+        if (ImGui::SliderFloat("DE threshold", &threshold, 0.0f, 0.05f, "%.6f",
                                ImGuiSliderFlags_Logarithmic)) {
             state.raymarch.step = threshold;
             edited = true;
@@ -530,8 +530,8 @@ bool section_cut(ViewState& state) {
         const Raymarch& r = state.raymarch;
         const OrbitSample orbit =
             orbit_sample(state, camera_ray(state, 1, 1, 0, 0).origin, state.max_iterations);
-        const bool inside = orbit.escape < 0 || (r.march == MarchStep::distance &&
-                                                 orbit.distance <= std::max(r.step, 1e-5));
+        const bool inside =
+            orbit.escape < 0 || (r.march == MarchStep::distance && orbit.distance <= r.step);
         if (state.formula != Formula::surface && inside)
             colored(k_yellow, "the eye is inside the set: turn on section");
         return edited;

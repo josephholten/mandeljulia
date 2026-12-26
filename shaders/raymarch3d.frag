@@ -266,7 +266,9 @@ Hit march(vec4 origin, vec4 direction, float t, float t_end, int max_steps) {
         } else {
             escape = escape_step(p, u_max_iterations);
         }
-        bool distance_hit = use_distance && estimate > 0.0 && estimate <= max(u_step, 1e-5);
+        // u_step may be 0: then a hit where fp32 no longer resolves the step (formulas.cpp).
+        bool distance_hit = use_distance && estimate > 0.0 &&
+                            estimate <= max(u_step, 1e-7 * max(t, length(p)));
         if (escape < 0 || distance_hit) {
             result.hit = true;
             result.t = t;

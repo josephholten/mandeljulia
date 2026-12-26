@@ -105,7 +105,7 @@ template <class V, same_or_const<Raymarch> Self> void describe(V& v, Self& r) {
     v.number("max_distance", r.max_distance, {1e-3, 1e6});
     v.number("bound_radius", r.bound_radius, {1e-3, 1e6});
     v.integer("max_steps", r.max_steps, 1, 1'000'000);
-    v.number("step", r.step, {1e-9, 10.0});
+    v.number("step", r.step, {0.0, 10.0});
     v.number("bailout", r.bailout, {2.0, 1e300});
     v.integer("shading_iterations", r.shading_iterations, 1, 100'000'000);
     v.boolean("shadows", r.shadows);

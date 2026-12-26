@@ -39,6 +39,7 @@ namespace mj {
 namespace {
 
 constexpr int k_bisection_steps = 10;
+constexpr double k_march_resolution = 1e-7; // fp32 relative to the sample; as raymarch3d.frag
 
 double degrees_to_radians(double degrees) {
     return degrees * 3.14159265358979323846 / 180.0;
@@ -468,8 +469,11 @@ RayHit march(const ViewState& state, const Ray& ray) {
         } else {
             escape = fractal.escape(p, iterations);
         }
+        // r.step may be 0. The floor is where the GPU's fp32 no longer resolves the step:
+        // below it t + 0.9 estimate rounds to t and the march would stand still.
         const bool distance_hit =
-            use_distance && estimate > 0.0 && estimate <= std::max(r.step, 1e-5);
+            use_distance && estimate > 0.0 &&
+            estimate <= std::max(r.step, k_march_resolution * std::max(t, std::sqrt(dot(p, p))));
         if (escape < 0 || distance_hit) {
             result.hit = true;
             result.t = t;

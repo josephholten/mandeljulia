@@ -164,7 +164,7 @@ struct Raymarch {
     double max_distance = 8.0; // ray length from the eye
     double bound_radius = 2.5; // the set is searched inside this sphere about 0
     int max_steps = 600;
-    double step = 0.005;          // smallest step; also the DE hit threshold
+    double step = 0.005;          // smallest step; also the DE hit threshold (0: fp32's limit)
     double bailout = 2.0;         // escape radius in 3D (Jan: 2)
     int shading_iterations = 160; // iterations for normals and shadows
     bool shadows = true;
