@@ -332,7 +332,7 @@ TEST_CASE("cut mandelbrot: the set as the cut face, from any view") {
         run.state.slice_dim = dim;
         run("look c=i; center z0=1 scale=0.01; set divider.keep_positive=false");
         Run typed = run;
-        typed("set slice=3; look z0=1 up=c.im hidden=z0.im; center z0=0 c=-0.5 scale=1.4");
+        typed("set slice=3; look z0=1 up=c.im hidden=z0.im; center z0=0 c=0 scale=1.25");
         typed("set divider={\"enabled\":true,\"point\":[0,0,0,0],\"normal\":[1,0,0,0],"
               "\"keep_positive\":true,\"follow_camera\":false,\"face\":\"flat\"}");
         CHECK(run("cut mandelbrot") == "set surface.color_mode=period makes the set stand out");

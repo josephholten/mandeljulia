@@ -200,7 +200,7 @@ void show_mandelbrot(ViewState& state, const Point4& point, double scale) {
 }
 
 void show_mandelbrot_cut(ViewState& state) {
-    show_mandelbrot(state, {Decimal(0.0), Decimal(0.0), Decimal(-0.5), Decimal(0.0)}, 1.4);
+    show_mandelbrot(state, {});
     state.slice_dim = 3;
     Divider& d = state.divider;
     d.enabled = true;
