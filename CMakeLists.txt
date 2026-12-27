@@ -79,6 +79,7 @@ add_library(mj_core STATIC
     src/core/field_catalogue.cpp
     src/core/fields.cpp
     src/core/formulas.cpp
+    src/core/help.cpp
     src/core/image.cpp
     src/core/iterations.cpp
     src/core/looks.cpp

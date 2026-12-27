@@ -5,6 +5,7 @@ add_executable(mj_unit_tests
     unit/export_test.cpp
     unit/expression_test.cpp
     unit/formulas_test.cpp
+    unit/help_test.cpp
     unit/image_test.cpp
     unit/iterations_test.cpp
     unit/looks_test.cpp
