@@ -178,7 +178,11 @@ early web measurement had shown 3D frames at twice the native median (50 vs 23 m
 `3d_jan_default`, minimum 26 ms). That did not reproduce later (22.4 ms), so it was most
 likely the GPU clocking down at the browser's light load.
 
-### 4. 3D: coarser steps while moving (`bc7c728`)
+### 4. 3D: coarser steps while moving (`bc7c728`), since removed
+
+Removed later: longer steps jump over thin filaments, so the moving picture had another shape
+than the still one. Now only bisection is left out while moving, and a slow view is drawn with
+fewer pixels. What was measured at the time:
 
 While the view moves, and for three frames after (so a drag slower than the frame rate
 does not alternate), the viewer draws 3D samples with twice the march and shadow step and

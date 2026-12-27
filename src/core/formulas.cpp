@@ -472,7 +472,7 @@ RayHit march(const ViewState& state, const Ray& ray) {
             escape = fractal.escape(p, iterations);
         }
         // r.step may be 0. The floor is where the GPU's fp32 no longer resolves the step:
-        // below it t + 0.9 estimate rounds to t and the march would stand still.
+        // below it t + 0.45 estimate rounds to t and the march would stand still.
         const bool distance_hit =
             use_distance && estimate > 0.0 &&
             estimate <= std::max(r.step, k_march_resolution * std::max(t, std::sqrt(dot(p, p))));
@@ -487,7 +487,7 @@ RayHit march(const ViewState& state, const Ray& ray) {
         double step_size = std::max(r.step, 1.0 / (escape + 75.0));
         if (use_distance && estimate > 0.0)
             step_size =
-                std::min(0.9 * estimate,
+                std::min(0.45 * estimate,
                          std::max(1e-7, std::min(0.35, std::max(r.step, 0.1 * r.max_distance))));
         if (r.mid_guard && step_size > std::max(0.02, 4.0 * r.step)) {
             const double t_mid = t + 0.5 * step_size;

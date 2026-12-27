@@ -130,7 +130,7 @@ constexpr double k_min_resolution = 0.2;
 // Frame times are kept for this many bands of rows of the image: in 3D the rows of the
 // background take far less than those of the set, so a slice is sized by the rows it covers.
 constexpr int k_profile_bands = 32;
-// 3D views draw coarser steps (Renderer::DrawOptions::preview) until the view has stayed the
+// 3D views skip bisection (Renderer::DrawOptions::preview) until the view has stayed the
 // same for this many frames, so that a drag slower than the frame rate does not alternate.
 constexpr int k_preview_frames = 3;
 constexpr const char* k_default_state_file = "state.json";
