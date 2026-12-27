@@ -31,7 +31,7 @@ public:
     // sample if the mean is not complete, at `scale` times the resolution, then the mean.
     // `slice` is the share of the sample's rows to draw at most, continuing where the last
     // call stopped (1: the rest of it). Returns whether it drew the fractal. `preview` (the
-    // view moves) draws coarser 3D samples (Renderer::DrawOptions::preview); the mean
+    // view moves) draws 3D samples without bisection (Renderer::DrawOptions::preview); the mean
     // restarts when it changes. Falls back to drawing directly at full resolution if
     // half-float render targets are not available.
     bool draw(Renderer& renderer, const ViewState& state, int width, int height, double scale = 1.0,

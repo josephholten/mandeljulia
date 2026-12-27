@@ -71,8 +71,8 @@ public:
         // draw offscreen. The viewer sets this: its sample 0, the one shown while the view
         // moves, gets ambient occlusion instead of a bounce.
         bool preview_first = false;
-        // The viewer's view is moving: 3D marches and shadow rays take k_preview_coarse times
-        // longer steps and skip bisection. Iteration counts stay, they define the shape; an
+        // The viewer's view is moving: no bisection. Steps and iteration counts stay as they
+        // are, since longer steps jump over filaments; a slow view gets fewer pixels instead. An
         // image drawn without preview is the state's exactly.
         bool preview = false;
         // Only rows [row_begin, row_end) of the image (row_end 0: all of them); the viewer
@@ -92,7 +92,6 @@ public:
         };
         std::optional<Region> region; // none: the framebuffer is the whole view
     };
-    static constexpr float k_preview_coarse = 2.0f;
     void draw(const ViewState& state, int width, int height, DrawOptions options);
     void draw(const ViewState& state, int width, int height) { draw(state, width, height, {}); }
     // Stretches `texture` over the current framebuffer, width x height (gpu/accumulator).
@@ -201,7 +200,6 @@ public:
         u_bla,
         u_bla_tree,
         u_bla_min_level,
-        u_coarse,
         u_tile,
         u_fixed,
         u_julia,

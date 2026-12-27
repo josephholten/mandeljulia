@@ -30,7 +30,7 @@ constexpr const char* k_usage = R"(usage: mjbench [options] SCENE...
   --set KEY=VALUE   override a state field in every scene, e.g. --set raymarch.march=distance
                     (repeatable)
   --shaders DIR     read shaders from DIR
-  --preview         time the viewer's drawing of a moving view (coarser 3D steps)
+  --preview         time the viewer's drawing of a moving view (3D: without bisection)
   --adapt           iterations_mode adaptive: before timing, adapt the iterations as the
                     viewer does at rest (2D slices of z^2 + c), and report the count
   --against F       image quality against F times the iterations: the share of pixels whose
