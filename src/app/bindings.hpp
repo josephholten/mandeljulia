@@ -81,8 +81,13 @@ public:
     struct Grip {
         Manipulator manipulator;
         bool fine;
+        bool plain; // the binding names no modifier and no other button
     };
     std::optional<Grip> grip(Uint8 button, SDL_Keymod mod, SDL_MouseButtonFlags buttons) const;
+    // Whether a turn of the wheel goes to the dial (core/dial.hpp) that has it: the plain wheel
+    // whatever it is bound to, and zooming in any form; not Middle+Wheel or the like bound to
+    // something else.
+    bool wheel_turns_dial(SDL_Keymod mod, SDL_MouseButtonFlags buttons) const;
     std::optional<Manipulator> manipulator(Uint8 button, SDL_Keymod mod,
                                            SDL_MouseButtonFlags buttons) const;
 

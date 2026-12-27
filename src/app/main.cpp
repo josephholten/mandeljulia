@@ -1357,7 +1357,6 @@ void turn_wheel(App& app, Manipulator manipulator, double steps, float x, float 
     switch (manipulator) {
     case Manipulator::zoom:
     case Manipulator::zoom_to_mouse:
-        if (app.dials.active()) return turn_active_dial(app, steps);
         // 2D always about the cursor; 3D a dolly, or towards the cursor.
         return zoom_view(app, std::pow(k_zoom_per_wheel_step, steps), x, y,
                          manipulator == Manipulator::zoom_to_mouse);
@@ -1622,8 +1621,11 @@ SDL_AppResult SDL_AppEvent(void* appstate, SDL_Event* event) {
         // Shift+wheel arrives as a sideways wheel on some systems (macOS, browsers on Windows).
         const double steps = w.y != 0.0f ? w.y : (SDL_GetModState() & SDL_KMOD_SHIFT) ? w.x : 0.0f;
         if (steps == 0.0) break;
-        if (const auto grip =
-                bindings.grip(k_wheel, SDL_GetModState(), SDL_GetMouseState(nullptr, nullptr)))
+        const SDL_Keymod mods = SDL_GetModState();
+        const SDL_MouseButtonFlags buttons = SDL_GetMouseState(nullptr, nullptr);
+        if (app.dials.active() && bindings.wheel_turns_dial(mods, buttons))
+            turn_active_dial(app, mods & SDL_KMOD_CTRL ? k_fine * steps : steps);
+        else if (const auto grip = bindings.grip(k_wheel, mods, buttons))
             turn_wheel(app, grip->manipulator, grip->fine ? k_fine * steps : steps, w.mouse_x,
                        w.mouse_y);
         break;
@@ -1897,6 +1899,17 @@ void run_requests(App& app, const OverlayRequests& requests, int width, int heig
         apply_settings(app, requests.save_settings);
 }
 
+// A click on a choice in the console: one step of undo, and no line in the log, so that the list
+// stays under the pointer; its mark shows the change.
+void set_choice(App& app, std::string_view setting) {
+    end_step(app);
+    const ViewState before = app.state;
+    if (const auto done = apply_setting(app.state, setting); !done)
+        app.message = done.error().message;
+    if (app.playback && app.playback->running && app.state != before) play_pause(app);
+    end_step(app);
+}
+
 // A line entered in the console: its commands one after the other, up to the first error, as one
 // step of undo.
 void run_command_line(App& app, std::string_view line, int width, int height) {
@@ -2099,6 +2112,7 @@ SDL_AppResult SDL_AppIterate(void* appstate) {
     if (draw_view_buttons(app.overlay_visible, app.pad, steer)) app.dials.release();
     run_requests(app, requests, width, height);
     run_actions(app, app.pad.pressed);
+    if (!requests.choice.empty()) set_choice(app, requests.choice);
     if (!requests.command.empty()) run_command_line(app, requests.command, width, height);
     ImGui::Render();
     ImGui_ImplOpenGL3_RenderDrawData(ImGui::GetDrawData());

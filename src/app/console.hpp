@@ -17,7 +17,12 @@
 //   mesh cancel
 //   export [WxH] [ssN] [fit|fill] [jan], export cancel   the quick tab's image export
 //   export video [...], export video cancel             its video export (not on the web)
-//   clear, help
+//   clear, help [TOPIC]            core/help.hpp
+//
+// Lists of commands and settings (help, "set GROUP") are rows to click or tap: a group opens its
+// list and a setting takes the wheel, by running the command that does it, which the log shows. A
+// choice is set at once. The mark at the present choice is drawn from the view shown, so it
+// follows the wheel, clicks and undo.
 //
 // Several commands on a line are separated by ; and an error stops there.
 

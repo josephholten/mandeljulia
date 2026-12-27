@@ -73,6 +73,7 @@ struct OverlayRequests {
     OverlayAction action = OverlayAction::none;
     ActionSet actions;                     // buttons standing in for keys (rotations, reset)
     std::string command;                   // a line entered in the console, to be run
+    std::string choice;                    // "FIELD=VALUE", one clicked in a list of choices
     std::optional<Dial> dial;              // for the wheel
     std::optional<bool> approach, upright; // the navigation aids on or off
     std::optional<MeshExportOptions> export_mesh;

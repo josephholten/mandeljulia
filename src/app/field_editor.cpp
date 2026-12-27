@@ -2,6 +2,9 @@
 
 #include "app/widgets.hpp"
 #include "core/compat.hpp"
+#include "core/field_catalogue.hpp"
+#include "core/fields.hpp"
+#include "core/help.hpp"
 #include "core/state_fields.hpp"
 
 #include <imgui.h>
@@ -262,8 +265,8 @@ private:
         return filter_.empty() || lowercase(path).find(filter_) != std::string::npos;
     }
 
-    // The name in the first column: highlighted if not the default, the default and the
-    // --set syntax in its tooltip, reset and copy on a right click.
+    // The name in the first column: highlighted if not the default, what it does in its tooltip,
+    // reset and copy on a right click.
     template <class T> void name_cell(std::string_view name, T& field, bool node, bool& open) {
         const std::string path = join_path(path_, name);
         const T& fallback = context_.default_of(field);
@@ -282,10 +285,7 @@ private:
                                                  ImGuiTreeNodeFlags_FramePadding);
         }
         if (changed) ImGui::PopStyleColor();
-        if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal) && !node) {
-            const auto json = field_json(context_.defaults, path);
-            ImGui::SetTooltip("%s\ndefault: %s", path.c_str(), json ? json->c_str() : "?");
-        }
+        if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal)) tooltip(path, node);
         if (ImGui::BeginPopupContextItem()) {
             ImGui::TextDisabled("%s", path.c_str());
             if (ImGui::MenuItem("reset to default", nullptr, false, changed)) {
@@ -297,6 +297,24 @@ private:
                     ImGui::SetClipboardText(mj::format("set {} {}", path, *json).c_str());
             ImGui::EndPopup();
         }
+    }
+
+    // What the field does, when, and its default.
+    void tooltip(const std::string& path, bool node) const {
+        const FieldInfo* info = field_info(path);
+        if (!info || !ImGui::BeginTooltip()) return;
+        ImGui::PushTextWrapPos(24.0f * ImGui::GetFontSize());
+        ImGui::TextDisabled("%s", path.c_str());
+        ImGui::TextUnformatted(info->summary.data(), info->summary.data() + info->summary.size());
+        if (!info->detail.empty())
+            ImGui::TextUnformatted(info->detail.data(), info->detail.data() + info->detail.size());
+        if (const std::string needs = field_condition(path, &context_.state); !needs.empty())
+            ImGui::TextDisabled("no effect now, needs %s", needs.c_str());
+        if (!node)
+            ImGui::TextDisabled("%s\ndefault: %s", range_text(path).c_str(),
+                                value_text(context_.defaults, path).c_str());
+        ImGui::PopTextWrapPos();
+        ImGui::EndTooltip();
     }
 
     template <class T> bool open_node(std::string_view name, T& value) {

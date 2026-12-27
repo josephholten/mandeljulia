@@ -321,11 +321,17 @@ std::optional<Bindings::Grip> Bindings::grip(Uint8 button, SDL_Keymod mod,
             const int n = count(chord.mods) + (chord.with ? 1 : 0);
             if (n > best) {
                 best = n;
-                found =
-                    Grip{static_cast<Manipulator>(i), (held & ~chord.mods & SDL_KMOD_CTRL) != 0};
+                found = Grip{static_cast<Manipulator>(i), (held & ~chord.mods & SDL_KMOD_CTRL) != 0,
+                             n == 0};
             }
         }
     return found;
+}
+
+bool Bindings::wheel_turns_dial(SDL_Keymod mod, SDL_MouseButtonFlags buttons) const {
+    const auto found = grip(k_wheel, mod, buttons);
+    return !found || found->plain || found->manipulator == Manipulator::zoom ||
+           found->manipulator == Manipulator::zoom_to_mouse;
 }
 
 std::optional<Manipulator> Bindings::manipulator(Uint8 button, SDL_Keymod mod,
