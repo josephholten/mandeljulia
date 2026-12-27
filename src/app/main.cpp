@@ -1928,6 +1928,10 @@ void run_command_line(App& app, std::string_view line, int width, int height) {
         run_requests(app, requests, width, height);
         if (!done) break;
     }
+    // "cut off", or another cut: the wheel goes back to what it did before the dial.
+    if (const Dial* dial = app.dials.active();
+        dial && has_cut(*dial, before) && !has_cut(*dial, app.state))
+        app.dials.release();
     // A path that plays would overwrite it at once.
     if (app.playback && app.playback->running && app.state != before) play_pause(app);
     end_step(app);
@@ -2268,15 +2272,7 @@ void restore_app(App& app, std::string_view saved) {
     };
     const std::vector<std::string> dials = list("dials");
     for (size_t i = dials.size(); i-- > 0;) { // the latest last, which is then the active one
-        ViewState scratch = app.state;
-        scratch.slice_dim = 3; // for an eye dial
-        Speeds speeds;
-        const size_t space = dials[i].find(' ');
-        if (space == std::string::npos) continue;
-        const std::string_view command = dials[i];
-        if (auto dial = run_view_command(scratch, speeds, {}, command.substr(0, space),
-                                         command.substr(space)))
-            if (dial->dial) app.dials.start(*dial->dial);
+        if (auto dial = dial_of_command(app.state, dials[i])) app.dials.start(std::move(*dial));
     }
     if (!yyjson_get_bool(value("dial_active"))) app.dials.release();
     // As the settings file says, unless saving them failed (a broken file is not saved over);
