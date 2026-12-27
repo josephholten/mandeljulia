@@ -654,6 +654,17 @@ Shift+wheel for one 4D plane and Alt+wheel for another), which stays as the pres
   ones, since `c` and `z` would otherwise mean different axes of the same four. `where` leaves out
   what `looking_toward` would choose anyway, and turns before it moves, since turning may move the
   centre.
+- **`cut` sets the divider and the view together** (core/navigation.cpp, `cut_across`), since a cut
+  seen from its side shows nothing. Which half stays follows from the eye: what lies beyond the
+  plane, so the view never has to go round the set. The turn is `facing_cut`'s, the smallest one
+  within the slice. Flying, the eye stays as for all turns, except where it is within a tenth of
+  its distance to the centre of the plane: there it would see one colour, and the centre goes onto
+  the face as when orbiting. A coordinate that the slice leaves out has no cut face; the error says
+  how to turn it into view. `cut mandelbrot` needs both directions of c in the slice and so sets
+  the whole frame: that of `mandelbrot`, with z0.re as the third direction. Turning a cut on sets
+  `face` to flat, and one that is on keeps the face the user chose, but `cut mandelbrot` always
+  sets it: the orbit's lighting hides the set. The dial of a fixed cut moves only the plane. When
+  a command removes the cut that the active dial moves, the wheel is let go.
 - **Dials** (core/dial.cpp) know their step from the field's useful range in the catalogue: a
   hundredth of it, or a ratio where it spans decades; for positions a fraction of the view's
   height. The field's own limits are where they stop. An active dial has the plain wheel whatever
