@@ -123,6 +123,10 @@ void draw_settings_tab(UserSettings& user, OverlayRequests& requests) {
     changed |= ImGui::Checkbox("upright", &s.navigation.upright);
     tooltip("world +y stays up: turning yaws about it and stops short of straight up and down, "
             "W/S stay level, the view never rolls (Jan's world-up lock)");
+    ImGui::SameLine();
+    changed |= ImGui::Checkbox("orientation axes", &s.axes);
+    tooltip("the world axes in the bottom left corner: how the view is turned, which axis it "
+            "looks along and which one is hidden (not in screenshots and exports)");
 
     ImGui::SeparatorText("mouse, speed and start");
     ImGui::PushItemWidth(-140.0f);
