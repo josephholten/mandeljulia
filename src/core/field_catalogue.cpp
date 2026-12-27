@@ -554,7 +554,7 @@ constexpr FieldInfo k_catalogue[] = {
      .useful = {0, 2},
      .when = "lens.projection=morph"},
     {.path = "lens.distortion",
-     .summary = "bends straight lines near the edges: above 0 outwards, below 0 inwards",
+     .summary = "bends straight lines near the edges: above 0 outwards (barrel), below 0 inwards",
      .useful = {-0.25, 0.25}},
     {.path = "lens.depth_of_field", .summary = "blurs what is nearer or farther than the focus"},
     {.path = "lens.focus_distance",

@@ -212,7 +212,8 @@ by default):
   also skips the normal's orbit there.
 - `lens.*`: his projections (`perspective`, `orthographic`, `isometric`, `oblique`,
   `curvilinear`, `reverse`, `morph` with `morph` 0–2), radial `distortion` (screen ×
-  1 + k\|s\|² · 0.18), `depth_of_field` (`focus_distance`, `aperture`, `samples`; his
+  1 + k\|s\|² · 0.18: k > 0 samples further out, which is barrel, k < 0 pincushion),
+  `depth_of_field` (`focus_distance`, `aperture`, `samples`; his
   autofocus as `autofocus` at `focus_point`, (u, v) with v up: `focus_distance` follows the
   depth along the view axis of what that point shows, marched on the CPU
   (`apply_autofocus`) by the viewer whenever the view changes and by mjrender for every

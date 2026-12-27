@@ -259,7 +259,7 @@ TEST_CASE("autofocus: off-centre points are the march of their pixel") {
         }
     CHECK(hits > 10);
 
-    // Orthographic, with barrel distortion: the ray starts in the image plane at the
+    // Orthographic, with pincushion distortion: the ray starts in the image plane at the
     // distorted screen point and runs along the view axis.
     ViewState ortho = jan_startup_view();
     ortho.lens.projection = Projection::orthographic;
