@@ -83,6 +83,13 @@ void clean_axes(Mat4& axes) {
         }
 }
 
+// Where the fixed cut that a dial moves is now.
+std::optional<double> cut_of(const Dial& dial, const ViewState& state) {
+    const auto at = find_coordinate(state.formula, dial.name);
+    if (!at || at->count != 1 || state.slice_dim != 3) return std::nullopt;
+    return cut_position(state.divider, at->first);
+}
+
 } // namespace
 
 void Dials::start(Dial dial) {
@@ -145,6 +152,8 @@ std::string dial_command(const Dial& dial) {
         return "turn " + dial.name;
     case Dial::Kind::speed:
         return "set speed." + dial.name;
+    case Dial::Kind::cut:
+        return "cut " + dial.name;
     }
     return "";
 }
@@ -172,8 +181,22 @@ std::string dial_text(const Dial& dial, const ViewState& state, const Speeds& sp
     case Dial::Kind::speed:
         return mj::format("speed.{} {:.3g}", dial.name,
                           dial.name == "move" ? speeds.move : speeds.turn);
+    case Dial::Kind::cut: {
+        const auto position = cut_of(dial, state);
+        return mj::format(
+            "cut {} {}", dial.name,
+            position ? Decimal(*position).rounded(origin_places(state.frame.scale) - 17).to_string()
+                     : "-");
+    }
     }
     return "";
+}
+
+bool has_cut(const Dial& dial, const ViewState& state) {
+    if (dial.kind == Dial::Kind::cut) return cut_of(dial, state).has_value();
+    if (dial.kind == Dial::Kind::field && dial.name == "divider.depth")
+        return state.divider.enabled && state.divider.follow_camera;
+    return true;
 }
 
 Result<void> turn_dial(Dial& dial, ViewState& state, Speeds& speeds, const Steering& steering,
@@ -215,6 +238,18 @@ Result<void> turn_dial(Dial& dial, ViewState& state, Speeds& speeds, const Steer
         const SpeedRange range = move ? k_move_speeds : k_turn_speeds;
         double& speed = move ? speeds.move : speeds.turn;
         speed = std::clamp(scaled(speed, steps, range.min, range.max), range.min, range.max);
+        return {};
+    }
+    case Dial::Kind::cut: {
+        const auto position = cut_of(dial, state);
+        if (!position)
+            return mj::unexpected(
+                Error{mj::format("no cut across {0} now: cut {0} makes one", dial.name)});
+        const size_t k = static_cast<size_t>(find_coordinate(state.formula, dial.name)->first);
+        const double step = k_view_share * state.frame.scale * steps;
+        state.divider.point[k] = (Decimal(*position) + Decimal(step))
+                                     .rounded(origin_places(state.frame.scale))
+                                     .to_double();
         return {};
     }
     }

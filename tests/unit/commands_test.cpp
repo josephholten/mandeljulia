@@ -269,6 +269,301 @@ TEST_CASE("turn: signs are the keys', quarter turns are exact") {
     CHECK(run("turn roll=10") == "upright: the view does not roll");
 }
 
+// The view looks straight at the fixed cut's face, from the side that is cut away, with the centre
+// on the face.
+void check_facing(const ViewState& state) {
+    const Divider& d = state.divider;
+    const Vec4 kept = kept_direction(d);
+    const double part = slice_part(state.frame, kept);
+    CHECK(d.enabled);
+    CHECK_FALSE(d.follow_camera);
+    CHECK(orthonormality_error(state.frame.axes) < 1e-12);
+    CHECK(dot(state.frame.axes[2], kept) == doctest::Approx(part));
+    CHECK(dot(eye_position(state) - d.point, kept) < 0.0);
+}
+double off_the_face(const ViewState& state) {
+    return std::abs(
+        dot(to_vec4(state.frame.origin) - state.divider.point, kept_direction(state.divider)));
+}
+
+TEST_CASE("mandelbrot and julia: the flat pictures, and nothing but the view") {
+    Run run = in_3d();
+    run("look c=1 up=z0.im; center z0=1+2i c=0.3-0.4i scale=1e-3; set surface.palette=fire");
+    run.steering = {Pivot::eye, true};
+    ViewState expected = run.state;
+    Run typed{expected, {}, {}, {}};
+    CHECK(typed("set slice=2; look z0=1 up=c.im hidden=z0.im; center z0=0 c=-0.5 scale=1.25") ==
+          "slice = 2");
+    Run julia = run, given = run;
+    CHECK(run("mandelbrot") == "");
+    CHECK(run.state == typed.state);
+    CHECK(run.state.surface.palette == SurfacePalette::fire);
+    CHECK(run.state.slice_dim == 2);
+    // Without c, the one looked at.
+    CHECK(typed("look c=1; center z0=0 c=0.3-0.4i scale=1.5") == "");
+    CHECK(julia("julia") == "");
+    CHECK(julia.state == typed.state);
+    typed("center c=-0.8+0.15612345678901234567890123i");
+    CHECK(given("julia c=-0.8+0.15612345678901234567890123i") == "");
+    CHECK(given.state == typed.state);
+    CHECK(given("julia c.im+=1") == "");
+    CHECK(given.state.frame.origin[3].to_string() == "1.15612345678901234567890123");
+    CHECK(given.state.frame.origin[2].to_string() == "-0.8");
+
+    CHECK(run("julia z0=1").find("takes c, c.re and c.im") != std::string::npos);
+    CHECK(run("julia c").find("needs a value") != std::string::npos);
+    CHECK(run("mandelbrot c=1").find("center c=") != std::string::npos);
+    for (const Formula formula : {Formula::burning_ship, Formula::tricorn}) {
+        run.state.formula = formula;
+        CHECK(run("julia c=i; mandelbrot; cut mandelbrot").find("error") == std::string::npos);
+        CHECK(run.state.formula == formula);
+    }
+    for (const Formula formula : {Formula::quaternion_mandelbrot, Formula::surface}) {
+        run.state.formula = formula;
+        for (const char* line : {"mandelbrot", "julia", "julia c=1", "cut mandelbrot"})
+            CHECK(run(line).find("only complex_pair, burning_ship and tricorn") !=
+                  std::string::npos);
+    }
+}
+
+TEST_CASE("cut mandelbrot: the set as the cut face, from any view") {
+    for (const int dim : {2, 3}) {
+        Run run;
+        run.state.slice_dim = dim;
+        run("look c=i; center z0=1 scale=0.01; set divider.keep_positive=false");
+        Run typed = run;
+        typed("set slice=3; look z0=1 up=c.im hidden=z0.im; center z0=0 c=-0.5 scale=1.4");
+        typed("set divider={\"enabled\":true,\"point\":[0,0,0,0],\"normal\":[1,0,0,0],"
+              "\"keep_positive\":true,\"follow_camera\":false,\"face\":\"flat\"}");
+        CHECK(run("cut mandelbrot") == "set surface.color_mode=period makes the set stand out");
+        CHECK(run.state == typed.state);
+        CHECK_FALSE(run.dial);
+        check_facing(run.state);
+        const Frame frame = run.state.frame;
+        CHECK(run("cut off") == "");
+        CHECK_FALSE(run.state.divider.enabled);
+        CHECK(run.state.frame == frame);
+        run("set surface.color_mode=period");
+        CHECK(run("cut mandelbrot") == "");
+    }
+}
+
+TEST_CASE("cut: one that faces the viewer, the wheel on its depth") {
+    Run run = in_3d();
+    CHECK(run("cut") == "");
+    const Divider& d = run.state.divider;
+    CHECK(d.enabled);
+    CHECK(d.follow_camera);
+    CHECK(d.depth == 1.0);
+    CHECK(d.face == CutFace::flat);
+    ViewState placed = run.state;
+    place_section(placed);
+    CHECK(placed == run.state);
+    REQUIRE(run.dial);
+    CHECK(dial_command(*run.dial) == "set divider.depth");
+    REQUIRE(turn_dial(*run.dial, run.state, run.speeds, {}, -10.0));
+    CHECK(d.depth == doctest::Approx(0.8));
+    // On already: as deep as it is, lit as the user wants.
+    run("set divider.face=orbit; cut");
+    CHECK(d.depth == doctest::Approx(0.8));
+    CHECK(d.face == CutFace::orbit);
+    CHECK(run.dial);
+    CHECK(run("cut depth=0.7") == "");
+    CHECK(d.depth == 0.7);
+    CHECK_FALSE(run.dial);
+    CHECK(d.face == CutFace::orbit);
+    run("cut depth+=0.1");
+    CHECK(d.depth == 0.8);
+    run("cut depth*=0.5");
+    CHECK(d.depth == 0.4);
+    CHECK(run("cut depth=-1").find("error: cut: ") == 0);
+    CHECK(run("cut depth=x").find("not a number") != std::string::npos);
+    CHECK(run("cut flip").find("follows the camera") != std::string::npos);
+    // Off, and from the start again.
+    CHECK(run("cut off") == "");
+    CHECK_FALSE(d.enabled);
+    CHECK(run("cut off") == "no cut is on");
+    CHECK(run("cut flip").find("no cut is on") != std::string::npos);
+    run("cut");
+    CHECK(d.depth == 1.0);
+    CHECK(d.face == CutFace::flat);
+    // From a fixed one.
+    run("cut c.re=0.5; cut");
+    CHECK(d.follow_camera);
+    CHECK(d.depth == 1.0);
+}
+
+TEST_CASE("cut z0.im=0: a cut that stays, and the view turned to face it") {
+    for (const bool upright : {false, true})
+        for (const Formula formula : {Formula::complex_pair, Formula::bicomplex_mandelbrot})
+            for (int axis = 0; axis < 3; ++axis)
+                for (const double eye_side : {-2.0, 2.0}) {
+                    CAPTURE(axis);
+                    CAPTURE(eye_side);
+                    CAPTURE(upright);
+                    Run run = in_3d();
+                    run.steering.upright = upright;
+                    run.state.formula = formula;
+                    run.state.frame.axes = identity4(); // the fourth coordinate is hidden
+                    const std::string name = coordinate_name(formula, axis);
+                    Point4 eye = eye_point(run.state);
+                    eye[static_cast<size_t>(axis)] = Decimal(0.25 + eye_side);
+                    place_eye(run.state, eye);
+                    CHECK(run(mj::format("cut {}=0.25", name)) == "");
+                    check_facing(run.state);
+                    CHECK(off_the_face(run.state) < 1e-12);
+                    // The far side stays.
+                    CHECK(kept_direction(run.state.divider)[axis] == (eye_side < 0.0 ? 1.0 : -1.0));
+                    CHECK(run.state.divider.point[axis] == 0.25);
+                    CHECK(run.state.divider.face == CutFace::flat);
+                    CHECK(run.state.frame.axes[3] == Vec4{0.0, 0.0, 0.0, 1.0});
+                    if (upright && axis != 1)
+                        CHECK(run.state.frame.axes[1][1] == doctest::Approx(1.0));
+                    // Again: nothing more to turn.
+                    const Frame frame = run.state.frame;
+                    CHECK(run(mj::format("cut {}", name)) == "");
+                    for (int c = 0; c < 4; ++c)
+                        CHECK(distance(run.state.frame.axes[c], frame.axes[c]) < 1e-12);
+                }
+
+    Run run = in_3d();
+    run.state.frame.axes = identity4();
+    run("center c=0");
+    // The eye on the plane, looking along it.
+    CHECK(run("cut z0.im=0") == "");
+    check_facing(run.state);
+    // Exactly as typed, and relative to where it is.
+    CHECK(run("cut z0.im=0.1; cut z0.im+=0.2") == "");
+    CHECK(run.state.divider.point[1] == 0.3);
+    run("cut z0.im-=0.3");
+    CHECK(run.state.divider.point[1] == 0.0);
+    // A lighting that the user chose stays while a cut is on.
+    run("set divider.face=orbit; cut z0.im=0.1");
+    CHECK(run.state.divider.face == CutFace::orbit);
+    // The other side; twice is as before.
+    const ViewState before = run.state;
+    CHECK(run("cut flip") == "");
+    CHECK(run.state.frame == before.frame);
+    CHECK(distance(kept_direction(run.state.divider), -1.0 * kept_direction(before.divider)) ==
+          0.0);
+    run("cut flip");
+    CHECK(run.state == before);
+
+    // An oblique slice: the face is where the plane meets it.
+    run("turn yaw4=30 pitch=20; cut c.re=0.3");
+    check_facing(run.state);
+    CHECK(off_the_face(run.state) < 1e-12);
+
+    CHECK(run("cut z0=1").find("z0.re or z0.im") != std::string::npos);
+    CHECK(run("cut x=1").find("this formula has z0 and c") != std::string::npos);
+    CHECK(run("cut z0.im*=2").find("takes =, += and -=") != std::string::npos);
+    CHECK(run("cut z0.im=1i").find("real number") != std::string::npos);
+    CHECK(run("cut z0.im=0 c.re=1").find("one at a time") != std::string::npos);
+    CHECK(run("cut on").find("unknown name") != std::string::npos);
+    run.state.formula = Formula::surface;
+    CHECK(run("cut").find("no inside") != std::string::npos);
+}
+
+TEST_CASE("cut: flying, the eye stays unless it is at the plane") {
+    Run run = in_3d();
+    run.steering.pivot = Pivot::eye;
+    run.state.frame.axes = identity4();
+    run("eye z0=1i c=-2");
+    const Vec4 eye = eye_position(run.state);
+    run("cut z0.im=0");
+    check_facing(run.state);
+    CHECK(distance(eye_position(run.state), eye) < 1e-12);
+    run("cut z0.im=0.99");
+    check_facing(run.state);
+    CHECK(off_the_face(run.state) < 1e-12);
+}
+
+TEST_CASE("cut: 3D, and not across the hidden direction") {
+    Run run;
+    for (const char* line : {"cut", "cut depth=1", "cut z0.im=0", "cut z0.im", "cut flip"})
+        CHECK(run(line).find("3D only") != std::string::npos);
+    run.state.slice_dim = 3;
+    // The default frame leaves out z0.im, facing c.re leaves out c.im; the advice helps.
+    CHECK(run("cut z0.im=0").find("look z0.im=1") != std::string::npos);
+    CHECK(run("look z0.im=1; cut z0.im=0") == "");
+    run("look c.re=1");
+    const std::string hidden = run("cut c.im=0.5");
+    CHECK(hidden.find("look c.im=1") != std::string::npos);
+    CHECK(hidden.find("cut mandelbrot") != std::string::npos);
+    CHECK(run("cut c.im").find("leaves out") != std::string::npos);
+    CHECK(run("look c.im=1; cut c.im=0.5") == "");
+    check_facing(run.state);
+    run.state.formula = Formula::quaternion_julia;
+    run("look x=1 hidden=w");
+    CHECK(run("cut w=0").find("cut mandelbrot") == std::string::npos);
+}
+
+TEST_CASE("cut z0.im: the wheel moves the cut and not the view") {
+    Run run = in_3d();
+    run.state.frame.axes = identity4();
+    run("center z0=0.1i c=0 scale=0.5");
+    CHECK(run("cut z0.im") == "");
+    CHECK(run.state.divider.point[1] == 0.1); // the centre's
+    REQUIRE(run.dial);
+    Dial dial = *run.dial;
+    CHECK(dial_command(dial) == "cut z0.im");
+    CHECK(dial_text(dial, run.state, run.speeds) == "cut z0.im 0.1");
+    const ViewState before = run.state;
+    REQUIRE(turn_dial(dial, run.state, run.speeds, {}, 1.0));
+    CHECK(run.state.divider.point[1] == doctest::Approx(0.12)); // as center's: 0.04 scale
+    REQUIRE(turn_dial(dial, run.state, run.speeds, {}, -0.1));
+    CHECK(run.state.divider.point[1] == doctest::Approx(0.118));
+    ViewState moved = run.state;
+    moved.divider.point = before.divider.point;
+    CHECK(moved == before);
+    // Without a value it starts where the cut is.
+    run("cut z0.im");
+    CHECK(run.state.divider.point[1] == doctest::Approx(0.118));
+
+    // A reload: from its text, in any view, which stays.
+    ViewState turned = run.state;
+    turned.frame.axes = Frame{}.axes; // z0.im hidden
+    for (const char* command : {"cut z0.im", "set divider.depth", "eye c.re", "turn yaw4"}) {
+        const auto again = dial_of_command(turned, command);
+        REQUIRE(again);
+        CHECK(dial_command(*again) == command);
+    }
+    CHECK_FALSE(dial_of_command(turned, "cut"));
+    CHECK_FALSE(dial_of_command(turned, "cut off"));
+    CHECK_FALSE(dial_of_command(turned, "mandelbrot"));
+    // Its cut gone.
+    const Dial depth{Dial::Kind::field, "divider.depth", 0.0, 0.0};
+    CHECK(has_cut(dial, run.state));
+    CHECK_FALSE(has_cut(depth, run.state));
+    run("cut");
+    CHECK(has_cut(depth, run.state));
+    CHECK_FALSE(has_cut(dial, run.state));
+    CHECK_FALSE(turn_dial(dial, run.state, run.speeds, {}, 1.0));
+    CHECK(dial_text(dial, run.state, run.speeds) == "cut z0.im -");
+    CHECK(has_cut(Dial{Dial::Kind::field, "raymarch.fov", 0.0, 0.0}, run.state));
+}
+
+TEST_CASE("cut, mandelbrot and julia are one step of undo each") {
+    Run run = in_3d();
+    UndoHistory history;
+    history.observe(run.state, 0.0, false);
+    std::vector<ViewState> states;
+    double time = 1.0;
+    for (const char* line : {"cut mandelbrot", "cut flip", "cut off", "cut", "cut depth=0.7",
+                             "cut z0.re=0.2", "julia c=i", "mandelbrot"}) {
+        states.push_back(run.state);
+        history.end_gesture();
+        CHECK(run(line).find("error") == std::string::npos);
+        history.observe(run.state, time += 0.01, false);
+        history.end_gesture();
+    }
+    CHECK(history.steps() == states.size());
+    for (size_t i = states.size(); i-- > 0;) {
+        CAPTURE(i);
+        CHECK(history.undo() == states[i]);
+    }
+}
+
 TEST_CASE("where: the commands bring the view back, wherever they are pasted") {
     std::mt19937_64 rng(11);
     std::uniform_real_distribution<double> angle(-180.0, 180.0);
@@ -467,6 +762,9 @@ TEST_CASE("completion: commands, fields, short names, coordinates") {
     CHECK(complete("look c=1 up.c") == Names{"up.c", "up.c.re", "up.c.im"});
     CHECK(complete("turn yaw=3 r") == Names{"roll", "roll4"});
     CHECK(complete_command("set fov", state, verbs).start == 4);
+    CHECK(complete("cut z") == Names{"z0.re", "z0.im"});
+    CHECK(complete("cut ma") == Names{"mandelbrot"});
+    CHECK(complete("julia ") == Names{"c", "c.re", "c.im"});
 }
 
 TEST_CASE("undo: a gesture is a step, mj's own changes are none") {

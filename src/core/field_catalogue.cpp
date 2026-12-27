@@ -518,7 +518,8 @@ constexpr FieldInfo k_catalogue[] = {
 
     {.path = "divider",
      .summary = "cuts the set open along a plane and shows its inside",
-     .when = k_fractal_3d},
+     .when = k_fractal_3d,
+     .detail = "The command cut does it in one step: help cut."},
     {.path = "divider.enabled", .summary = "makes the cut"},
     {.path = "divider.point",
      .summary = "a point the cut goes through",

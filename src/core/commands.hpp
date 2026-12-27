@@ -13,6 +13,13 @@
 //                                         stays, what is left out is the centre's
 //   turn yaw=90 pitch=-5                  degrees, in the order written; positive is right, up,
 //                                         and the E key's roll. Also roll, yaw4, pitch4, roll4
+//   mandelbrot, julia [c=...]             the flat pictures (z0 = 0, c = const.); view only
+//   cut                                   3D: a cut that faces the viewer, the wheel on its depth
+//   cut depth=0.7                         that cut at an exact depth; also += -= *= /=
+//   cut z0.im=0, cut z0.im                a fixed cut there, the view turned to face it; without a
+//                                         value the wheel moves it. Also += and -=
+//   cut mandelbrot                        the Mandelbrot set as the cut face; sets the view too
+//   cut flip, cut off                     keeps the other side; no cut
 //   where                                 the view as commands that bring it back
 //   set KEY=VALUE, set KEY VALUE          a field, as mjrender --set takes it, or speed.move,
 //                                         speed.turn; numbers also take += -= *= /=
@@ -64,6 +71,10 @@ bool is_view_command(std::string_view verb);
 // Runs one of the commands above. On an error nothing has changed.
 Result<CommandResult> run_view_command(ViewState& state, Speeds& speeds, const Steering& steering,
                                        std::string_view verb, std::string_view arguments);
+
+// The dial that dial_command's text stands for, for a reload; what the view cannot do now is no
+// dial.
+std::optional<Dial> dial_of_command(const ViewState& state, std::string_view command);
 
 // The view (slice and frame) as commands: "set slice=3; look ...; center ...".
 std::string where_text(const ViewState& state);

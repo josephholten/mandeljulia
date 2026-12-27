@@ -183,6 +183,14 @@ TEST_CASE("help COMMAND: forms and examples, which work") {
     CHECK(contains(shown("center"), "z0 and c"));
     CHECK(contains(shown("look at"), "look at c=-0.75"));
     CHECK(contains(shown("export video"), "av1"));
+    CHECK(contains(shown("cut"), "cut z0.re=0"));
+    CHECK(contains(shown("cut"), "z0.re, z0.im, c.re or c.im"));
+    ViewState bicomplex = in_3d();
+    bicomplex.formula = Formula::bicomplex_mandelbrot;
+    CHECK(contains(shown("cut", bicomplex), "x, y, z or w"));
+    CHECK(contains(shown("set divider"), "help cut"));
+    CHECK(contains(shown("mandelbrot"), "Only the view changes"));
+    CHECK(contains(shown("julia"), "julia c=-0.8+0.156i"));
     // light is a command and a group.
     const auto light = help("light", ViewState{}, Speeds{});
     REQUIRE(light);
@@ -197,7 +205,7 @@ TEST_CASE("help COMMAND: forms and examples, which work") {
             CAPTURE(row.text);
             ViewState state = in_3d();
             Speeds speeds;
-            const size_t space = row.text.find(' ');
+            const size_t space = std::min(row.text.find(' '), row.text.size());
             CHECK(run_view_command(state, speeds, {}, row.text.substr(0, space),
                                    row.text.substr(space)));
         }

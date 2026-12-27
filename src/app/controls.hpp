@@ -76,12 +76,6 @@ void set_slice(ViewState& state, int slice_dim);
 enum class Plane { mandelbrot, julia, other };
 Plane classic_plane(const Frame& frame);
 
-// The filled Julia set of the c of `point` (its last two coordinates): the z0 plane centred
-// on z0 = 0, with axes 2 and 3 along c, so Space/C and Shift+Space/C morph it.
-void show_julia(ViewState& state, const Point4& point, double scale = 1.5);
-// The Mandelbrot set (c plane, z0 = 0) centred on the c of `point`.
-void show_mandelbrot(ViewState& state, const Point4& point, double scale = 1.25);
-
 // Position of frame.origin along axis `axis` (what moving out of the slice changes).
 double axis_offset(const Frame& frame, int axis);
 void set_axis_offset(Frame& frame, int axis, double offset);
