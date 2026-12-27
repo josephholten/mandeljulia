@@ -1,5 +1,6 @@
 add_executable(mj_unit_tests
     unit/main.cpp
+    unit/axes_view_test.cpp
     unit/commands_test.cpp
     unit/decimal_test.cpp
     unit/export_test.cpp

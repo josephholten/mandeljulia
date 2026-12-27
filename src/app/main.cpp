@@ -36,6 +36,7 @@
 #ifndef MJ_HOT_RELOAD
 #define SDL_MAIN_USE_CALLBACKS 1
 #endif
+#include "app/axes_widget.hpp"
 #include "app/console.hpp"
 #include "app/controls.hpp"
 #include "app/file_watch.hpp"
@@ -2097,6 +2098,7 @@ SDL_AppResult SDL_AppIterate(void* appstate) {
     if (const Dial* dial = app.dials.active())
         steer.dial = dial_text(*dial, app.state, app.controls.speeds());
     if (draw_view_buttons(app.overlay_visible, app.pad, steer)) app.dials.release();
+    if (app.settings.settings.axes) draw_axes_widget(app.state);
     run_requests(app, requests, width, height);
     run_actions(app, app.pad.pressed);
     if (!requests.command.empty()) run_command_line(app, requests.command, width, height);

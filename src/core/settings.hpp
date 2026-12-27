@@ -1,9 +1,9 @@
 #pragma once
 
 // The viewer's user settings (settings.json): key and mouse bindings, mouse sensitivity, the
-// movement and turning speeds, the navigation aids, whether the overlay starts shown, and
-// what to open when no file is named. Not the view: that stays in state files and PNGs. The
-// headless tools do not read settings.
+// movement and turning speeds, the navigation aids, whether the overlay starts shown, the
+// orientation axes, and what to open when no file is named. Not the view: that stays in state files
+// and PNGs. The headless tools do not read settings.
 //
 // Precedence: the defaults below < the settings file < the command line. Missing keys keep
 // their defaults, so a file can hold just what differs; unknown keys are reported and
@@ -17,7 +17,7 @@
 //               "buttons": {"orbit": ["Left"], "pan": ["Middle"], ...}},
 //     "move_speed": 0.5, "turn_speed": 1,
 //     "navigation": {"approach": false, "upright": false},
-//     "overlay": true,
+//     "overlay": true, "axes": true,
 //     "start": ""
 //   }
 //
@@ -79,6 +79,7 @@ struct Settings {
     double turn_speed = 1.0; // of the keys, radians per second (k_turn_speeds)
     NavigationSettings navigation;
     bool overlay = true; // the overlay starts shown (on narrow windows, phones, it never does)
+    bool axes = true;    // the orientation axes in the corner of a 3D view (app/axes_widget.hpp)
     std::string start;   // opened when mj is started without a file: state, path, PNG, example
     bool operator==(const Settings&) const = default;
 };

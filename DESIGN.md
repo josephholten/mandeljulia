@@ -45,6 +45,7 @@ mj/
       perturbation.* deep zoom: reference orbits (double, double-double, MPFR), CPU twin
       path.*         keyframe paths: state interpolation (SO(4) geodesics, log zoom)
       navigation.*   Jan's navigation aids: approach (stop before the set), upright (no roll)
+      axes_view.*    the world axes as a 3D view shows them, for the orientation axes
       compat.hpp     mj::format, mj::expected: std:: or the {fmt}/tl::expected fallbacks
     gpu/           # GL 4.6 core native, ES 3.0 web; features gated by a caps struct
       caps.*         queried once: compute, SSBO, timer queries, float RT formats, fp64
@@ -618,6 +619,19 @@ shows what mj logs through SDL. The overlay shows:
 - the current state, by default only values that differ from the defaults (formula, slice frame, zoom, iterations, palette, flags);
 - the 4D cursor coordinates, needed to pick c for a Julia view;
 - timings: ms per pass, march steps per ray, iterations per pixel.
+
+**Orientation axes** (core/axes_view.hpp, app/axes_widget.cpp), bottom left in 3D, as in
+ParaView. World axis i is drawn from the middle to (axes[0][i], axes[1][i]), far tips first by
+the depth axes[2][i]; what is missing from its length is depth or axes[3][i], the hidden part.
+Under 10° from the view direction it is a ring (dot: towards the viewer, cross: away), under 10°
+from the hidden one a line of text. Isometric and oblique projections (`lens.projection`) look
+along another direction than axes[2], and the axes follow them; the others are as in the middle of
+the screen. The axis named after *facing* changes only when another is nearer by 2°, so a view
+halfway between two does not flicker. Colours: warm for the first complex number, cool for the
+second, the imaginary parts pale, so that they also differ in lightness. The widget is drawn into
+ImGui's background list, not a window: it takes no mouse input and lies behind the panel.
+Screenshots and exports render the state offscreen and never see it. It sits above the touch pad
+when that is shown; `draw_axes_widget`'s `bottom` keeps a strip along the bottom edge free.
 
 Simple edits happen in the overlay: iterations, exposure, palette, and flag toggles. Overlay edits stay in memory and are marked as unsaved until Ctrl+S writes the file. A file change on disk with unsaved edits shows a conflict instead of overwriting silently.
 

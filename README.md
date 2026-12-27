@@ -260,12 +260,25 @@ the web they are kept in the browser's local storage (`mj.views`). *save to file
 view to a state file chosen in a dialog, and the state file stays the one it is (on the web,
 Ctrl+S downloads it).
 
+### Orientation axes
+
+In 3D the bottom left corner shows how the view lies in ℝ⁴: the four world axes as they point on
+the screen, named as in the commands' coordinates (Re z0, Im z0, Re c, Im c, or x, y, z, w) and
+turning with the view. An axis is shorter the more it points at or away from you, or leans into
+the direction the slice leaves out. One along the view direction is a ring, with a dot where it
+points at you and a cross where it points away; one left out of the slice is named instead,
+`hidden: Im c`. The last line is the direction you look in: `facing +Re c`, or the nearest axis
+and the angle to it, `facing +Re c, 23° off`.
+
+They ignore the mouse and are not in screenshots, exported images or videos. The *orientation
+axes* checkbox in the *settings* tab (`"axes": false` in `settings.json`) turns them off. They
+move up above the on-screen controls and are left out where a small window has no room.
+
 ### Settings
 
 mj keeps its own settings, apart from the state files: key and mouse bindings, mouse
 sensitivity, inverted flying, the speeds of moving and turning, the navigation aids (below), whether the
-overlay shows at start,
-and optionally a state to start with (`"start": "tour/seahorse"`, used when mj is started
+overlay shows at start, the [orientation axes](#orientation-axes), and optionally a state to start with (`"start": "tour/seahorse"`, used when mj is started
 without a file). The overlay's *settings* tab edits them and saves every change; it shows the
 file it uses and offers *reset all*. Nothing is written until something is changed, and the
 command-line tools (`mjrender`, `mjmesh`, `mjstate`, `mjbench`) never read it.
@@ -301,6 +314,7 @@ tab is told to replace it. Any field but `layout` may be left out:
   "turn_speed": 1.0,
   "navigation": { "approach": false, "upright": false },
   "overlay": true,
+  "axes": true,
   "start": "jan_default"
 }
 ```
