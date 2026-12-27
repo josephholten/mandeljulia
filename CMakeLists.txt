@@ -76,6 +76,7 @@ add_library(mj_core STATIC
     src/core/dial.cpp
     src/core/export_settings.cpp
     src/core/expression.cpp
+    src/core/field_catalogue.cpp
     src/core/fields.cpp
     src/core/formulas.cpp
     src/core/image.cpp

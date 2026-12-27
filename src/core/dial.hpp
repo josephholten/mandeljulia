@@ -2,8 +2,9 @@
 
 // Dials: one value that the mouse wheel changes instead of zooming. A console command whose name
 // has no value starts one ("set fov", "center c.im", "turn yaw4"). A wheel step is
-//   a field       1, 2 or 5 times a power of ten, about a hundredth of its range, or 10 % of the
-//                 value where the range spans decades; the next value of an enumeration or switch
+//   a field       1, 2 or 5 times a power of ten, about a hundredth of its useful range
+//                 (core/field_catalogue.hpp), or 10 % of the value where that spans decades; the
+//                 next value of an enumeration or switch. Only the field's limits stop it
 //   a position    a fiftieth of the view's height
 //   an angle      2 degrees
 //   a speed       10 %

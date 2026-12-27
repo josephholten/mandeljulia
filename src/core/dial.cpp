@@ -2,6 +2,7 @@
 
 #include "core/compat.hpp"
 #include "core/coordinates.hpp"
+#include "core/field_catalogue.hpp"
 #include "core/fields.hpp"
 #include "core/settings.hpp"
 
@@ -12,11 +13,10 @@
 namespace mj {
 namespace {
 
-constexpr double k_ratio = 1.1;           // per step, where a value is scaled
-constexpr double k_view_share = 0.04;     // of frame.scale, which is half the view's height
-constexpr double k_degrees = 2.0;         // per step
-constexpr double k_widest_linear = 400.0; // a range wider than this is not divided into steps
-constexpr double k_open_step = 0.02;      // fields without a range that says anything
+constexpr double k_ratio = 1.1;       // per step, where a value is scaled
+constexpr double k_view_share = 0.04; // of frame.scale, which is half the view's height
+constexpr double k_degrees = 2.0;     // per step
+constexpr double k_open_step = 0.02;  // fields without a useful range
 
 // The nearest of 1, 2, 5 times a power of ten.
 double round_step(double x) {
@@ -31,15 +31,11 @@ double tidy(double x) {
     return d.rounded(11 - d.magnitude()).to_double();
 }
 
-// The step to add, or nothing where the value is scaled by k_ratio.
-std::optional<double> linear_step(const NumberField& field, double usual) {
-    const double span = field.max - field.min;
-    if (!std::isfinite(span)) return k_open_step;
-    if (field.min < 0.0) return span <= k_widest_linear ? round_step(span / 100.0) : k_open_step;
-    if (span > k_widest_linear) return std::nullopt;
-    if (field.min > 0.0 ? field.max / field.min >= 1000.0 : usual > 0.0 && usual < span / 50.0)
-        return std::nullopt;
-    return round_step(span / 100.0);
+// The step to add in a field's useful range (core/field_catalogue.hpp), or nothing where the value
+// is scaled by k_ratio.
+std::optional<double> linear_step(const UsefulRange& range) {
+    if (range.logarithmic) return std::nullopt;
+    return range.max > range.min ? round_step((range.max - range.min) / 100.0) : k_open_step;
 }
 
 double scaled(double value, double steps, double min, double max) {
@@ -50,17 +46,17 @@ double scaled(double value, double steps, double min, double max) {
 Result<void> step_field(Dial& dial, ViewState& state, double steps) {
     const auto field = number_field(state, dial.name);
     if (!field) return mj::unexpected(Error{mj::format("{} is not a number", dial.name)});
-    static const ViewState defaults;
-    const double usual = number_field(defaults, dial.name)->value;
+    const FieldInfo* info = field_info(dial.name);
+    const UsefulRange range = info ? info->useful : UsefulRange{};
     using Kind = NumberField::Kind;
     if (field->kind == Kind::real) {
-        const auto step = linear_step(*field, usual);
+        const auto step = linear_step(range);
         const double value = step ? field->value + *step * steps
-                                  : scaled(field->value, steps, field->min, field->max);
+                                  : scaled(field->value, steps, range.min, field->max);
         return set_number_field(state, dial.name, std::clamp(tidy(value), field->min, field->max));
     }
     if (field->kind == Kind::integer) {
-        const auto step = linear_step(*field, 0.0);
+        const auto step = linear_step(range);
         const double by = step ? std::max(1.0, *step) : (k_ratio - 1.0) * field->value;
         // Scaled, but by one at least.
         const double wanted = field->value + dial.rest +
@@ -76,20 +72,6 @@ Result<void> step_field(Dial& dial, ViewState& state, double steps) {
     dial.rest = wanted - whole;
     const double value = std::fmod(std::fmod(field->value + whole, count) + count, count);
     return set_number_field(state, dial.name, value);
-}
-
-std::string number_text(const NumberField& field) {
-    switch (field.kind) {
-    case NumberField::Kind::real:
-        return mj::format("{:.6g}", field.value);
-    case NumberField::Kind::integer:
-        return mj::format("{:.0f}", field.value);
-    case NumberField::Kind::boolean:
-        return field.value != 0.0 ? "true" : "false";
-    case NumberField::Kind::choice:
-        return std::string(field.names[static_cast<size_t>(field.value)]);
-    }
-    return "";
 }
 
 // Axes that are a quarter turn from the coordinate axes come out as such, without 1e-17s.

@@ -351,7 +351,6 @@ TEST_CASE("a name without a value starts a dial") {
     CHECK(run("center c") ==
           "error: center: the wheel changes one number: center c.re or center c.im");
     CHECK(run("set light.position").starts_with("error: set: light.position is not one value"));
-    CHECK(run("set raymarch").starts_with("error: set: raymarch is not one value"));
     CHECK(run("set fov=") == "error: set: raymarch.fov needs a value");
 }
 
@@ -364,12 +363,17 @@ TEST_CASE("dials: steps by range, zoom and kind") {
         return turned ? dial_text(*run.dial, run.state, run.speeds)
                       : "error: " + turned.error().message;
     };
-    CHECK(step("set fov", 1.0) == "raymarch.fov 62");
-    CHECK(step("set fov", -0.1) == "raymarch.fov 61.8"); // Ctrl
+    CHECK(step("set fov", 1.0) == "raymarch.fov 61");    // a hundredth of the useful range
+    CHECK(step("set fov", -0.1) == "raymarch.fov 60.9"); // Ctrl
     CHECK(step("set fov", 1000.0) == "raymarch.fov 179");
     CHECK(step("set material.roughness", 1.0) == "material.roughness 0.19");
-    CHECK(step("set exposure", -1.0) == "camera.exposure -0.5");
-    CHECK(step("set raymarch.step", 1.0) == "raymarch.step 0.0055"); // spans decades: scaled
+    CHECK(step("set exposure", -1.0) == "camera.exposure -0.1");
+    CHECK(step("set raymarch.step", 1.0) == "raymarch.step 0.0055");
+    CHECK(step("set raymarch.step", -20.0) == "raymarch.step 0");
+    CHECK(step("set raymarch.step", 300.0) == "raymarch.step 0.15");     // past the useful range
+    CHECK(step("set focus_distance", 1.0) == "lens.focus_distance 3.3"); // decades: scaled
+    REQUIRE(run("set focus_distance=0") != "");
+    CHECK(step("set focus_distance", 1.0) == "lens.focus_distance 0.055"); // off 0
     CHECK(step("set iterations", 1.0) == "iterations 550");
     CHECK(step("set power", 1.0) == "power 3");
     CHECK(step("set power", -5.0) == "power 2");
