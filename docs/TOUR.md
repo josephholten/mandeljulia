@@ -28,7 +28,8 @@ is a gallery of views worth knowing, with the mathematics behind each.
   averaged into a smoother image (up to 64 samples, shown in the overlay). W/A/S/D and Space/C
   move, the arrows and Q/E turn, +/− change their speed, and Ctrl makes the mouse 10 times finer.
   Shift is the interesting key: with it, moving and turning go through the fourth dimension, so
-  the slice can be moved and turned anywhere in ℂ². Ctrl+Z undoes.
+  the slice can be moved and turned anywhere in ℂ². Ctrl+Z undoes. In 3D the axes in the bottom
+  left corner show how the view is turned, which axis it faces and which one is hidden.
 - **Commands.** Enter opens the console: `center c=-0.75+0.1i scale=0.01` goes to a point,
   `look c=1` faces along an axis, `turn yaw4=90` turns exactly, `where` prints the view as such
   commands. A name without a value, `set fov` or `center c.im`, puts the mouse wheel on it until

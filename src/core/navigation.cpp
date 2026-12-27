@@ -10,6 +10,9 @@ namespace {
 
 // Below this, world up counts as perpendicular to a plane of axes.
 constexpr double k_degenerate = 1e-9;
+// cut_across: the eye stays if the plane is at least this share of the eye's distance to the centre
+// before it.
+constexpr double k_least_before_cut = 0.1;
 
 double length(const Vec4& v) {
     return std::sqrt(dot(v, v));
@@ -182,6 +185,32 @@ double slice_part(const Frame& frame, const Vec4& direction) {
     return std::sqrt(std::max(0.0, dot(direction, direction) - out * out));
 }
 
+void show_julia(ViewState& state, const Point4& point, double scale) {
+    state.slice_dim = 2;
+    state.frame.origin = {Decimal(0.0), Decimal(0.0), point[2], point[3]};
+    state.frame.axes = identity4();
+    state.frame.scale = scale;
+}
+
+void show_mandelbrot(ViewState& state, const Point4& point, double scale) {
+    state.slice_dim = 2;
+    state.frame.origin = {Decimal(0.0), Decimal(0.0), point[2], point[3]};
+    state.frame.axes = Frame{}.axes;
+    state.frame.scale = scale;
+}
+
+void show_mandelbrot_cut(ViewState& state) {
+    show_mandelbrot(state, {});
+    state.slice_dim = 3;
+    Divider& d = state.divider;
+    d.enabled = true;
+    d.follow_camera = false;
+    d.keep_positive = true;
+    d.point = {0.0, 0.0, 0.0, 0.0};
+    d.normal = {1.0, 0.0, 0.0, 0.0};
+    d.face = CutFace::flat;
+}
+
 Divider parameter_plane_cut(const ViewState& state) {
     const Frame& frame = state.frame;
     const Vec4 origin = to_vec4(frame.origin);
@@ -214,6 +243,40 @@ std::optional<Frame> facing_cut(const ViewState& state) {
     const double side = dot(to_vec4(frame.origin) - d.point, kept);
     frame.move((-side / part) * target);
     return frame;
+}
+
+bool cut_across(ViewState& state, int axis, double position, const Steering& steering) {
+    const size_t k = static_cast<size_t>(axis);
+    ViewState next = state;
+    Divider& d = next.divider;
+    d.enabled = true;
+    d.follow_camera = false;
+    d.point = d.normal = {0.0, 0.0, 0.0, 0.0};
+    d.point[k] = position;
+    d.normal[k] = 1.0;
+    const double reach = eye_distance(state);
+    double beyond = position - eye_position(state)[k];
+    if (std::abs(beyond) < k_degenerate * reach) beyond = 0.0; // the eye is on the plane
+    const double ahead = state.frame.axes[2][k];
+    d.keep_positive = beyond != 0.0 ? beyond > 0.0 : ahead > -k_degenerate;
+    const auto facing = facing_cut(next);
+    if (!facing) return false;
+    const double part = slice_part(state.frame, d.normal);
+    if (steering.pivot == Pivot::eye && std::abs(beyond) / part >= k_least_before_cut * reach)
+        set_axes(next, facing->axes, Pivot::eye);
+    else
+        next.frame = *facing;
+    if (steering.upright) next.frame.axes = level_roll(next.frame.axes, true);
+    state = std::move(next);
+    return true;
+}
+
+std::optional<double> cut_position(const Divider& divider, int axis) {
+    const size_t k = static_cast<size_t>(axis);
+    if (!divider.enabled || divider.follow_camera) return std::nullopt;
+    // kept_direction has the renderer's normal, a degenerate one too.
+    if (std::abs(kept_direction(divider)[k]) < 1.0 - 1e-12) return std::nullopt;
+    return divider.point[k];
 }
 
 } // namespace mj

@@ -45,6 +45,7 @@ mj/
       perturbation.* deep zoom: reference orbits (double, double-double, MPFR), CPU twin
       path.*         keyframe paths: state interpolation (SO(4) geodesics, log zoom)
       navigation.*   Jan's navigation aids: approach (stop before the set), upright (no roll)
+      axes_view.*    the world axes as a 3D view shows them, for the orientation axes
       compat.hpp     mj::format, mj::expected: std:: or the {fmt}/tl::expected fallbacks
     gpu/           # GL 4.6 core native, ES 3.0 web; features gated by a caps struct
       caps.*         queried once: compute, SSBO, timer queries, float RT formats, fp64
@@ -212,7 +213,8 @@ by default):
   also skips the normal's orbit there.
 - `lens.*`: his projections (`perspective`, `orthographic`, `isometric`, `oblique`,
   `curvilinear`, `reverse`, `morph` with `morph` 0–2), radial `distortion` (screen ×
-  1 + k\|s\|² · 0.18), `depth_of_field` (`focus_distance`, `aperture`, `samples`; his
+  1 + k\|s\|² · 0.18: k > 0 samples further out, which is barrel, k < 0 pincushion),
+  `depth_of_field` (`focus_distance`, `aperture`, `samples`; his
   autofocus as `autofocus` at `focus_point`, (u, v) with v up: `focus_distance` follows the
   depth along the view axis of what that point shows, marched on the CPU
   (`apply_autofocus`) by the viewer whenever the view changes and by mjrender for every
@@ -619,6 +621,19 @@ the lists of core/help.hpp and shows what mj logs through SDL. The overlay shows
 - the 4D cursor coordinates, needed to pick c for a Julia view;
 - timings: ms per pass, march steps per ray, iterations per pixel.
 
+**Orientation axes** (core/axes_view.hpp, app/axes_widget.cpp), bottom left in 3D, as in
+ParaView. World axis i is drawn from the middle to (axes[0][i], axes[1][i]), far tips first by
+the depth axes[2][i]; what is missing from its length is depth or axes[3][i], the hidden part.
+Under 10° from the view direction it is a ring (dot: towards the viewer, cross: away), under 10°
+from the hidden one a line of text. Isometric and oblique projections (`lens.projection`) look
+along another direction than axes[2], and the axes follow them; the others are as in the middle of
+the screen. The axis named after *facing* changes only when another is nearer by 2°, so a view
+halfway between two does not flicker. Colours: warm for the first complex number, cool for the
+second, the imaginary parts pale, so that they also differ in lightness. The widget is drawn into
+ImGui's background list, not a window: it takes no mouse input and lies behind the panel.
+Screenshots and exports render the state offscreen and never see it. It sits above the touch pad
+when that is shown; `draw_axes_widget`'s `bottom` keeps a strip along the bottom edge free.
+
 Simple edits happen in the overlay: iterations, exposure, palette, and flag toggles. Overlay edits stay in memory and are marked as unsaved until Ctrl+S writes the file. A file change on disk with unsaved edits shows a conflict instead of overwriting silently.
 
 ### Controls
@@ -653,6 +668,17 @@ Shift+wheel for one 4D plane and Alt+wheel for another), which stays as the pres
   ones, since `c` and `z` would otherwise mean different axes of the same four. `where` leaves out
   what `looking_toward` would choose anyway, and turns before it moves, since turning may move the
   centre.
+- **`cut` sets the divider and the view together** (core/navigation.cpp, `cut_across`), since a cut
+  seen from its side shows nothing. Which half stays follows from the eye: what lies beyond the
+  plane, so the view never has to go round the set. The turn is `facing_cut`'s, the smallest one
+  within the slice. Flying, the eye stays as for all turns, except where it is within a tenth of
+  its distance to the centre of the plane: there it would see one colour, and the centre goes onto
+  the face as when orbiting. A coordinate that the slice leaves out has no cut face; the error says
+  how to turn it into view. `cut mandelbrot` needs both directions of c in the slice and so sets
+  the whole frame: that of `mandelbrot`, with z0.re as the third direction. Turning a cut on sets
+  `face` to flat, and one that is on keeps the face the user chose, but `cut mandelbrot` always
+  sets it: the orbit's lighting hides the set. The dial of a fixed cut moves only the plane. When
+  a command removes the cut that the active dial moves, the wheel is let go.
 - **Dials** (core/dial.cpp) know their step from the field's useful range in the catalogue: a
   hundredth of it, or a ratio where it spans decades; for positions a fraction of the view's
   height. The field's own limits are where they stop. An active dial has the plain wheel whatever

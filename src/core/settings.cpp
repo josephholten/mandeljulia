@@ -83,6 +83,7 @@ template <class V, same_or_const<Settings> Self> void describe(V& v, Self& s) {
     v.number("turn_speed", s.turn_speed, {k_turn_speeds.min, k_turn_speeds.max});
     v.object("navigation", s.navigation);
     v.boolean("overlay", s.overlay);
+    v.boolean("axes", s.axes);
     v.text("start", s.start);
 }
 

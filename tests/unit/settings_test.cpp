@@ -61,6 +61,7 @@ TEST_CASE("settings round-trip through JSON") {
     s.turn_speed = 0.3;
     s.navigation.upright = true;
     s.overlay = false;
+    s.axes = false;
     s.start = "tour/seahorse \"quoted\"";
     auto parsed = parse_settings(to_json(s));
     REQUIRE(parsed);
@@ -78,6 +79,7 @@ TEST_CASE("a partial file keeps the defaults of what it leaves out") {
     expected.overlay = false;
     expected.navigation.approach = true;
     CHECK(parsed->settings == expected);
+    CHECK(parsed->settings.axes); // a file from before the orientation axes shows them
     CHECK(parsed->note.empty());
 }
 

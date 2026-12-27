@@ -13,8 +13,9 @@
 namespace mj {
 namespace {
 
-constexpr std::string_view k_view_commands[] = {"center", "eye", "get",  "look",
-                                                "reset",  "set", "turn", "where"};
+constexpr std::string_view k_view_commands[] = {
+    "center", "cut", "eye", "get", "julia", "look", "mandelbrot", "reset", "set", "turn", "where"};
+constexpr std::string_view k_cut_words[] = {"depth", "flip", "mandelbrot", "off"};
 constexpr std::string_view k_speed_names[] = {"speed.move", "speed.turn"};
 
 mj::unexpected<Error> error(std::string message) {
@@ -338,6 +339,155 @@ Result<CommandResult> turn(ViewState& state, const Steering& steering, std::stri
     return result;
 }
 
+// --- mandelbrot, julia, cut ------------------------------------------------------------------
+
+std::optional<Error> no_parameter_plane(const ViewState& state, std::string_view verb) {
+    if (has_parameter_plane(state.formula)) return std::nullopt;
+    return Error{mj::format("{}: {} has no plane of z0 and plane of c: only complex_pair, "
+                            "burning_ship and tricorn have (set formula=complex_pair)",
+                            verb, formula_name(state.formula))};
+}
+
+Result<CommandResult> mandelbrot(ViewState& state, std::string_view arguments) {
+    if (!arguments.empty())
+        return error("mandelbrot takes no values: center c=... scale=... moves the picture");
+    if (auto wrong = no_parameter_plane(state, "mandelbrot")) return mj::unexpected(*wrong);
+    show_mandelbrot(state, Frame{}.origin);
+    return CommandResult{};
+}
+
+Result<CommandResult> julia(ViewState& state, std::string_view arguments) {
+    if (auto wrong = no_parameter_plane(state, "julia")) return mj::unexpected(*wrong);
+    const auto assignments = parse_assignments(arguments);
+    if (!assignments) return error(mj::format("julia: {}", assignments.error().message));
+    PointEdit edit;
+    for (const Assignment& a : *assignments) {
+        const auto range = find_coordinate(state.formula, a.name);
+        if (!range || range->first < 2)
+            return error(mj::format("julia: takes c, c.re and c.im, not \"{}\"", a.name));
+        if (auto done =
+                assign_coordinate(edit, state.formula, "julia", a, a.name, &state.frame.origin);
+            !done)
+            return mj::unexpected(done.error());
+    }
+    Point4 point = state.frame.origin;
+    for (size_t k = 0; k < 4; ++k)
+        if (edit.given[k]) point[k] = edit.value[k];
+    show_julia(state, point);
+    return CommandResult{};
+}
+
+// A cut turned on is lit as a plane; one that is on keeps the lighting the user gave it.
+void light_new_cut(const Divider& before, Divider& now) {
+    if (!before.enabled) now.face = CutFace::flat;
+}
+
+// The cut that follows the camera, at `depth` or, without, as deep as it is.
+Result<CommandResult> cut_facing(ViewState& state, const Assignment* depth) {
+    ViewState next = state;
+    Divider& d = next.divider;
+    if (!d.enabled || !d.follow_camera) d.depth = 1.0;
+    d.enabled = d.follow_camera = true;
+    light_new_cut(state.divider, d);
+    CommandResult result;
+    if (depth && depth->op != Assign::none) {
+        const auto value = parse_number(depth->value);
+        if (!value) return error(mj::format("cut: depth: \"{}\" is not a number", depth->value));
+        if (auto done =
+                set_number_field(next, "divider.depth", apply_operator(d.depth, depth->op, *value));
+            !done)
+            return error(mj::format("cut: {}", done.error().message));
+    } else {
+        result.rows = dial_help("divider.depth", next);
+        result.dial = Dial{Dial::Kind::field, "divider.depth", 0.0, 0.0};
+    }
+    place_section(next);
+    state = std::move(next);
+    return result;
+}
+
+// The fixed cut across one coordinate.
+Result<CommandResult> cut_coordinate(ViewState& state, const Steering& steering,
+                                     const Assignment& a) {
+    const auto range = find_coordinate(state.formula, a.name);
+    if (range && range->count == 2)
+        return error(mj::format("cut: a cut lies across one number: {0}.re or {0}.im", a.name));
+    const int axis = range ? range->first : 0;
+    const Point4& origin = state.frame.origin;
+    Point4 from = origin;
+    if (const auto position = range ? cut_position(state.divider, axis) : std::nullopt)
+        from[static_cast<size_t>(axis)] = Decimal(*position);
+    CommandResult result;
+    PointEdit edit;
+    edit.value = from;
+    if (a.op == Assign::none && range)
+        result.dial = Dial{Dial::Kind::cut, a.name, 0.0, 0.0};
+    else if (auto done = assign_coordinate(edit, state.formula, "cut", a, a.name, &from); !done)
+        return mj::unexpected(done.error());
+    const double position = edit.value[static_cast<size_t>(axis)].to_double();
+    if (!std::isfinite(position)) return error(mj::format("cut: {} is out of range", a.name));
+    ViewState next = state;
+    if (!cut_across(next, axis, position, steering))
+        return error(mj::format("cut: {0} is the direction this view leaves out, so no cut across "
+                                "it shows. look {0}=1 turns it into view{1}",
+                                a.name,
+                                has_parameter_plane(state.formula) && axis >= 2
+                                    ? "; cut mandelbrot shows both directions of c"
+                                    : ""));
+    light_new_cut(state.divider, next.divider);
+    state = std::move(next);
+    return result;
+}
+
+Result<CommandResult> cut(ViewState& state, const Steering& steering, std::string_view arguments) {
+    if (arguments == "mandelbrot") { // from 2D too
+        if (auto wrong = no_parameter_plane(state, "cut mandelbrot")) return mj::unexpected(*wrong);
+        show_mandelbrot_cut(state);
+        CommandResult result;
+        if (state.surface.color_mode != ColorMode::period)
+            result.output = "set surface.color_mode=period makes the set stand out";
+        return result;
+    }
+    if (state.formula == Formula::surface)
+        return error("cut: the graph of a function has no inside to cut open");
+    if (state.slice_dim != 3)
+        return error(has_parameter_plane(state.formula)
+                         ? "cut: 3D only (set slice=3); cut mandelbrot goes there by itself"
+                         : "cut: 3D only (set slice=3)");
+    Divider& d = state.divider;
+    if (arguments == "off") {
+        CommandResult result;
+        if (!d.enabled) result.output = "no cut is on";
+        d.enabled = false;
+        return result;
+    }
+    if (arguments == "flip") {
+        if (!d.enabled) return error("cut flip: no cut is on");
+        if (d.follow_camera) {
+            int axis = 0; // one that the slice has
+            while (axis < 3 &&
+                   slice_part(state.frame, identity4()[static_cast<size_t>(axis)]) < 0.5)
+                ++axis;
+            return error(mj::format("cut flip: a cut that follows the camera always keeps what is "
+                                    "behind it; cut {}=0 makes one that stays",
+                                    coordinate_name(state.formula, axis)));
+        }
+        d.keep_positive = !d.keep_positive;
+        return CommandResult{};
+    }
+    const auto assignments = parse_assignments(arguments);
+    if (!assignments) return error(mj::format("cut: {}", assignments.error().message));
+    if (assignments->empty()) return cut_facing(state, nullptr);
+    if (assignments->size() > 1)
+        return error("cut: one at a time (set divider.normal makes a cut in any direction)");
+    const Assignment& a = assignments->front();
+    if (a.name == "depth") return cut_facing(state, &a);
+    if (!is_coordinate_name(a.name))
+        return error(mj::format("cut: unknown name \"{}\" (there are {} and {})", a.name,
+                                join(k_cut_words), coordinate_help(state.formula)));
+    return cut_coordinate(state, steering, a);
+}
+
 // --- set, get, reset -------------------------------------------------------------------------
 
 // apply_setting speaks of --set, the command-line option.
@@ -584,6 +734,9 @@ Result<CommandResult> run_view_command(ViewState& state, Speeds& speeds, const S
     if (verb == "center" || verb == "eye") return place(state, verb, arguments);
     if (verb == "look") return look(state, steering, arguments);
     if (verb == "turn") return turn(state, steering, arguments);
+    if (verb == "mandelbrot") return mandelbrot(state, arguments);
+    if (verb == "julia") return julia(state, arguments);
+    if (verb == "cut") return cut(state, steering, arguments);
     if (verb == "set") return set(state, speeds, arguments);
     if (verb == "get") return get(state, speeds, arguments);
     if (verb == "reset") return reset(state, speeds, arguments);
@@ -592,6 +745,21 @@ Result<CommandResult> run_view_command(ViewState& state, Speeds& speeds, const S
         return CommandResult{where_text(state), {}, std::nullopt, true};
     }
     return error(mj::format("unknown command \"{}\"", verb));
+}
+
+std::optional<Dial> dial_of_command(const ViewState& state, std::string_view command) {
+    const size_t space = std::min(command.find(' '), command.size());
+    const std::string_view verb = command.substr(0, space), name = trim(command.substr(space));
+    if (verb == "cut") { // run, it would need the slice that the cut was made in
+        const auto range = find_coordinate(state.formula, name);
+        if (!range || range->count != 1) return std::nullopt;
+        return Dial{Dial::Kind::cut, std::string(name), 0.0, 0.0};
+    }
+    ViewState scratch = state;
+    scratch.slice_dim = 3; // for an eye dial
+    Speeds speeds;
+    auto result = run_view_command(scratch, speeds, {}, verb, name);
+    return result ? std::move(result->dial) : std::nullopt;
 }
 
 std::string where_text(const ViewState& state) {
@@ -653,6 +821,12 @@ Completion complete_command(std::string_view text, const ViewState& state,
         } else {
             names.emplace_back("scale");
         }
+    } else if (verb == "julia") {
+        for (const std::string& name : coordinate_names(state.formula))
+            if (has_parameter_plane(state.formula) && name.starts_with('c')) names.push_back(name);
+    } else if (verb == "cut") {
+        names.assign(std::begin(k_cut_words), std::end(k_cut_words));
+        for (int axis = 0; axis < 4; ++axis) names.push_back(coordinate_name(state.formula, axis));
     } else if (verb == "turn") {
         names.assign(std::begin(k_turn_names), std::end(k_turn_names));
     }

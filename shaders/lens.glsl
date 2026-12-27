@@ -5,7 +5,7 @@
 uniform float u_scale;          // frame.scale: half the view height at the origin
 uniform int u_projection;       // lens.projection, in k_projection_names order
 uniform float u_morph;          // lens.morph: 0 perspective, 1 parallel, 2 reverse
-uniform float u_distortion;     // lens.distortion: < 0 barrel, > 0 pincushion
+uniform float u_distortion;     // lens.distortion: > 0 barrel, < 0 pincushion
 uniform float u_aperture;       // lens radius (0: pinhole)
 uniform float u_focus_distance; // from the eye along the view axis
 uniform ivec2 u_lens;           // this draw's lens sample: index, of total

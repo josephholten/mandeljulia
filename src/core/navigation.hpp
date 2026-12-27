@@ -161,6 +161,18 @@ inline bool has_parameter_plane(Formula formula) {
            formula == Formula::tricorn;
 }
 
+// The two flat pictures of those formulas; only the slice and the frame change.
+//
+// The filled Julia set of the c of `point` (its last two coordinates): the z0 plane centred
+// on z0 = 0, with axes 2 and 3 along c, so Space/C and Shift+Space/C morph it.
+void show_julia(ViewState& state, const Point4& point, double scale = 1.5);
+// The Mandelbrot set (c plane, z0 = 0) centred on the c of `point`.
+void show_mandelbrot(ViewState& state, const Point4& point, double scale = 1.25);
+
+// Both at once: the set in 3D over both c directions, cut at z0.re = 0, so that the cut face is
+// the picture of show_mandelbrot. Sets the view and the divider (its face flat).
+void show_mandelbrot_cut(ViewState& state);
+
 // The divider as a fixed cut along the parameter plane: through z0 = 0 at the c looked at,
 // with the normal the z0 direction that lies in the 3D slice, towards the side the view
 // looks at, and the face flat. The cut face is then the slice's points with z0 parallel to
@@ -175,5 +187,15 @@ Divider parameter_plane_cut(const ViewState& state);
 // axis 2 along the kept direction's part in the slice, and the point looked at moved along
 // it onto the cut's plane. Nothing where the cut has no face in the slice.
 std::optional<Frame> facing_cut(const ViewState& state);
+
+// The fixed cut at coordinate `axis` = `position`, seen from its cut-away side: what lies beyond
+// the plane from the eye stays, and the view turns to the cut face by the smallest turn. Orbiting,
+// the centre comes onto the face, as in facing_cut. Flying, the eye stays, unless it is so near
+// the plane that it would see one colour; then as orbiting. The face's lighting is left alone.
+// False, and nothing changed, where the slice has no part in that direction.
+bool cut_across(ViewState& state, int axis, double position, const Steering& steering);
+
+// The position along coordinate `axis` of the fixed cut across it; nothing without such a cut.
+std::optional<double> cut_position(const Divider& divider, int axis);
 
 } // namespace mj

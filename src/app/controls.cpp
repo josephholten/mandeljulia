@@ -199,20 +199,6 @@ Plane classic_plane(const Frame& frame) {
     return spans(2) ? Plane::mandelbrot : spans(0) ? Plane::julia : Plane::other;
 }
 
-void show_julia(ViewState& state, const Point4& point, double scale) {
-    state.slice_dim = 2;
-    state.frame.origin = {Decimal(0.0), Decimal(0.0), point[2], point[3]};
-    state.frame.axes = identity4();
-    state.frame.scale = scale;
-}
-
-void show_mandelbrot(ViewState& state, const Point4& point, double scale) {
-    state.slice_dim = 2;
-    state.frame.origin = {Decimal(0.0), Decimal(0.0), point[2], point[3]};
-    state.frame.axes = Frame{}.axes;
-    state.frame.scale = scale;
-}
-
 double axis_offset(const Frame& frame, int axis) {
     return dot(to_vec4(frame.origin), frame.axes[axis]);
 }

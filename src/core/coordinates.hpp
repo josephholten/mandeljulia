@@ -18,6 +18,8 @@ namespace mj {
 
 // Coordinate `axis` (0 to 3): "z0.re", "x".
 std::string coordinate_name(Formula formula, int axis);
+// The same as written in a figure: "Re z0", "x".
+std::string axis_label(Formula formula, int axis);
 // All names a command takes, the complex ones first: "z0", "c", "z0.re", ...
 std::vector<std::string> coordinate_names(Formula formula);
 // "z0 and c (complex, or z0.re, z0.im, c.re, c.im)", for messages.

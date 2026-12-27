@@ -70,6 +70,7 @@ endif()
 
 # --- core: pure C++, no GL, no SDL --------------------------------------------------------------
 add_library(mj_core STATIC
+    src/core/axes_view.cpp
     src/core/commands.cpp
     src/core/coordinates.cpp
     src/core/decimal.cpp
@@ -207,6 +208,7 @@ if(MJ_BUILD_APP)
     target_link_libraries(mj_input PUBLIC mj_core SDL3::SDL3 PRIVATE mj_warnings)
 
     set(app_sources
+        src/app/axes_widget.cpp
         src/app/console.cpp
         src/app/controls.cpp
         src/app/export_overlay.cpp

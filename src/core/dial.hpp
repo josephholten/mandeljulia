@@ -5,7 +5,7 @@
 //   a field       1, 2 or 5 times a power of ten, about a hundredth of its useful range
 //                 (core/field_catalogue.hpp), or 10 % of the value where that spans decades; the
 //                 next value of an enumeration or switch. Only the field's limits stop it
-//   a position    a fiftieth of the view's height
+//   a position    a fiftieth of the view's height; a fixed cut's too ("cut z0.im")
 //   an angle      2 degrees
 //   a speed       10 %
 // and a tenth of that with Ctrl, which the viewer passes as a step of 0.1.
@@ -28,9 +28,9 @@ struct Speeds {
 };
 
 struct Dial {
-    enum class Kind { field, center, eye, turn, speed };
+    enum class Kind { field, center, eye, turn, speed, cut };
     Kind kind = Kind::field;
-    std::string name;   // "raymarch.fov"; "c.im" or "scale"; "yaw4"; "move"
+    std::string name;   // "raymarch.fov"; "c.im" or "scale"; "yaw4"; "move"; "z0.im"
     double rest = 0.0;  // integers and choices: the part of a step not yet taken
     double angle = 0.0; // turn: degrees since the dial started
 
@@ -62,7 +62,9 @@ private:
 std::string dial_command(const Dial& dial);
 // Its name and value for the screen: "c.im 0.1318", "yaw4 +14 deg".
 std::string dial_text(const Dial& dial, const ViewState& state, const Speeds& speeds);
-// An error if the view has no such value now (another formula, the eye in 2D).
+// Whether a cut's dial, its position or divider.depth, still has its cut; true for all others.
+bool has_cut(const Dial& dial, const ViewState& state);
+// An error if the view has no such value now (another formula, the eye in 2D, the cut off).
 Result<void> turn_dial(Dial& dial, ViewState& state, Speeds& speeds, const Steering& steering,
                        double steps);
 

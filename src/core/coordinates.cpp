@@ -30,6 +30,13 @@ std::string coordinate_name(Formula formula, int axis) {
                       axis % 2 == 0 ? "re" : "im");
 }
 
+std::string axis_label(Formula formula, int axis) {
+    const auto names = complex_names(formula);
+    if (!names) return coordinate_name(formula, axis);
+    return mj::format("{} {}", axis % 2 == 0 ? "Re" : "Im",
+                      axis < 2 ? names->first : names->second);
+}
+
 std::vector<std::string> coordinate_names(Formula formula) {
     std::vector<std::string> out;
     if (const auto names = complex_names(formula))

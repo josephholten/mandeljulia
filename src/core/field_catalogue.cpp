@@ -518,7 +518,8 @@ constexpr FieldInfo k_catalogue[] = {
 
     {.path = "divider",
      .summary = "cuts the set open along a plane and shows its inside",
-     .when = k_fractal_3d},
+     .when = k_fractal_3d,
+     .detail = "The command cut does it in one step: help cut."},
     {.path = "divider.enabled", .summary = "makes the cut"},
     {.path = "divider.point",
      .summary = "a point the cut goes through",
@@ -554,7 +555,7 @@ constexpr FieldInfo k_catalogue[] = {
      .useful = {0, 2},
      .when = "lens.projection=morph"},
     {.path = "lens.distortion",
-     .summary = "bends straight lines near the edges: above 0 outwards, below 0 inwards",
+     .summary = "bends straight lines near the edges: above 0 outwards (barrel), below 0 inwards",
      .useful = {-0.25, 0.25}},
     {.path = "lens.depth_of_field", .summary = "blurs what is nearer or farther than the focus"},
     {.path = "lens.focus_distance",

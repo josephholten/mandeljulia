@@ -61,6 +61,30 @@ constexpr Form k_turn[] = {
     {"", "yaw turns right, pitch up, roll as the E key. yaw4, pitch4 and roll4 do the same into "
          "the hidden fourth direction."}};
 constexpr std::string_view k_turn_examples[] = {"turn yaw=90 pitch=-5", "turn yaw4"};
+constexpr Form k_mandelbrot[] = {
+    {"mandelbrot", "the flat picture of the Mandelbrot set, z0 = 0, all of it"},
+    {"", "Only the view changes, not the colours. With formula burning_ship or tricorn it is their "
+         "set."}};
+constexpr Form k_julia[] = {
+    {"julia c=VALUE", "the flat picture of the Julia set of that c; also c.re, c.im, += and -="},
+    {"julia", "that of the c in the middle of the view"},
+    {"", "Only the view changes, not the colours. With formula burning_ship or tricorn it is their "
+         "set."}};
+constexpr std::string_view k_julia_examples[] = {"julia c=-0.8+0.156i", "julia c=i"};
+constexpr Form k_cut[] = {
+    {"cut", "a cut that faces you and moves along with the camera; the wheel is on its depth"},
+    {"cut depth=VALUE", "that cut at a depth: 0 is at the camera, 1 the centre of the view; also "
+                        "+= -= *= /="},
+    {"cut NAME=VALUE",
+     "a cut that stays at that coordinate, and the view turns to face it; also += "
+     "and -="},
+    {"cut NAME", "the same where that cut is, or through the centre; the wheel moves it"},
+    {"cut mandelbrot", "the Mandelbrot set as the cut face of the 3D shape; sets the view too"},
+    {"cut flip", "keeps the other side; the view stays"},
+    {"cut off", "no cut"},
+    {"", "3D only. A cut in any other direction: help set divider."}};
+constexpr std::string_view k_cut_examples[] = {"cut", "cut depth=0.7", "cut z0.re=0",
+                                               "cut mandelbrot"};
 constexpr Form k_where[] = {
     {"where", "shows the view as commands that bring it back, and copies them"}};
 constexpr Form k_undo[] = {{"undo", "takes back the last change, as Ctrl+Z"}};
@@ -126,12 +150,15 @@ constexpr CommandHelp k_commands[] = {
     {"view", "eye", "places the camera (3D)", k_eye, k_eye_examples},
     {"view", "look", "faces a direction or a point", k_look, k_look_examples},
     {"view", "turn", "turns by an angle", k_turn, k_turn_examples},
+    {"view", "mandelbrot", "the flat Mandelbrot set", k_mandelbrot, {}},
+    {"view", "julia", "the flat Julia set of a c", k_julia, k_julia_examples},
     {"view", "where", "the view as commands, copied to the clipboard", k_where, {}},
     {"settings", "set", "changes a setting, or puts the mouse wheel on it", k_set, {}},
     {"settings", "get", "shows a setting, or all that are not default", k_get, k_get_examples},
     {"settings", "reset", "a setting, a group or all back to the default", k_reset,
      k_reset_examples},
     {"settings", "undo", "takes back the last change", k_undo, {}},
+    {"3D aids", "cut", "cuts the set open and shows its inside", k_cut, k_cut_examples},
     {"3D aids", "approach", "moving stops before the set", k_approach, {}},
     {"3D aids", "upright", "the picture never tilts", k_upright, {}},
     {"3D aids", "light", "the light in front of the camera", k_light, {}},
@@ -409,6 +436,11 @@ void command_rows(std::vector<HelpRow>& rows, const CommandHelp& command, const 
         rows.push_back(text_row(
             mj::format("NAME, in this formula: {}. A complex VALUE is written -0.7436+0.1318i.",
                        coordinate_help(state.formula))));
+    if (command.name == "cut")
+        rows.push_back(text_row(
+            mj::format("NAME, in this formula: {}, {}, {} or {}.",
+                       coordinate_name(state.formula, 0), coordinate_name(state.formula, 1),
+                       coordinate_name(state.formula, 2), coordinate_name(state.formula, 3))));
     for (const std::string_view line : command.examples) rows.push_back(example(std::string(line)));
 }
 

@@ -368,7 +368,7 @@ struct ScreenPoint {
 struct Lens {
     Projection projection = Projection::perspective;
     double morph = 0.0;      // morph: 0 perspective, 1 parallel, 2 reverse
-    double distortion = 0.0; // < 0 barrel, > 0 pincushion (Jan: -0.25..0.25)
+    double distortion = 0.0; // > 0 barrel, < 0 pincushion (Jan: -0.25..0.25)
     bool depth_of_field = false;
     double focus_distance = 3.0;       // from the eye along the view axis
     double aperture = 0.07;            // blur strength (Jan's aperture radius)

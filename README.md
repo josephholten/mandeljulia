@@ -190,6 +190,11 @@ view, with what it needs.
 | `look c=1 up=z0.im hidden=c.im` | also says where up and the hidden axis point: an axis, `up=-c.re`, or components, `up.z0=1+i up.c=2`. They need not be perpendicular; left out, they are what facing an axis always gave (up is Im z₀ where that is possible) |
 | `look at c=-0.75` | 3D: turns to a point, the eye staying; it becomes the centre, and what is left out is the present centre's |
 | `turn yaw=90 pitch=-5 roll=10` | exact degrees, in the order written: yaw right (plane 02), pitch up (12), roll as E (01), and with Shift's planes `yaw4` (03), `pitch4` (13), `roll4` (23) |
+| `mandelbrot`, `julia c=-0.8+0.156i` | the flat pictures: the whole Mandelbrot set, and the filled Julia set of that c, or without one of the c at the view's centre. Only the view changes. For the Burning Ship and the Tricorn they are that formula's; the other formulas have none |
+| `cut`, `cut depth=0.7` | 3D: opens the set with a cut that faces you and moves with the camera, the wheel on its depth (0 at the camera, 1 through the centre) |
+| `cut z0.im=0`, `cut z0.im` | 3D: a cut that stays at that coordinate, and the view turns to face it; the half beyond it stays. `+=` and `-=` move it, and without a value the wheel does, from where the cut is or from the centre |
+| `cut mandelbrot` | the Mandelbrot set as the cut face of the 3D shape, from any view; `set surface.color_mode=period` makes it stand out |
+| `cut flip`, `cut off` | keeps the other half, the view staying; no cut. `set divider.normal=[...]` makes a cut in any direction |
 | `where` | the view as commands that bring it back, also in the clipboard |
 | `undo` | as Ctrl+Z |
 | `set fov=70`, `set fov+=5` | any field, as `mjrender --set` takes it; `+=`, `-=`, `*=`, `/=` for numbers. `fov` is short for `raymarch.fov`; an ambiguous short name lists what it may mean. `palette` alone is `surface.palette` in 3D (`set palette=fire`); in 2D it is the group `palette.frequency`, `palette.phase` |
@@ -206,8 +211,8 @@ The names of the coordinates are the formula's: `z0` and `c`, complex (`-0.7436+
 and the Tricorn; `x y z w` for the quaternion, bicomplex and bristorbrot formulas; `z` and `w`,
 complex, for the graphs of functions.
 
-**Dials.** A name without a value, such as `set fov`, `center c.im`, `center scale` or
-`turn yaw4`, gives the mouse wheel to it: a label shows the name and value, the wheel changes it
+**Dials.** A name without a value, such as `set fov`, `center c.im`, `center scale`,
+`turn yaw4` or `cut z0.im`, gives the mouse wheel to it: a label shows the name and value, the wheel changes it
 (Ctrl: 10× finer), and Esc, or a click on the label, gives the wheel back. This holds in every
 preset of the bindings, whatever the plain wheel does there; what is bound to the wheel with a
 key or button held, such as Jan's middle button, stays. A step is a hundredth of the range that is
@@ -246,7 +251,7 @@ copy a link and download the state, download a PNG), the examples menu and the l
 - *help*: the keys, the fields that differ from the defaults, credits and licences.
 
 **Section mode** (3D): flying into the solid turns the screen one colour, since every ray
-starts inside the set. The overlay's *section* checkbox (`divider.follow_camera`) attaches
+starts inside the set. The command `cut`, or the overlay's *section* checkbox (`divider.follow_camera`), attaches
 Jan's divider to the camera at `divider.depth` times the distance to the point looked at
 (1: through it), so the screen shows a cross-section; `divider.face = flat` lights the cut
 face as a plane, and *period colours* colours it by the period of the attracting cycle.
@@ -273,12 +278,25 @@ the web they are kept in the browser's local storage (`mj.views`). *save to file
 view to a state file chosen in a dialog, and the state file stays the one it is (on the web,
 Ctrl+S downloads it).
 
+### Orientation axes
+
+In 3D the bottom left corner shows how the view lies in ℝ⁴: the four world axes as they point on
+the screen, named as in the commands' coordinates (Re z0, Im z0, Re c, Im c, or x, y, z, w) and
+turning with the view. An axis is shorter the more it points at or away from you, or leans into
+the direction the slice leaves out. One along the view direction is a ring, with a dot where it
+points at you and a cross where it points away; one left out of the slice is named instead,
+`hidden: Im c`. The last line is the direction you look in: `facing +Re c`, or the nearest axis
+and the angle to it, `facing +Re c, 23° off`.
+
+They ignore the mouse and are not in screenshots, exported images or videos. The *orientation
+axes* checkbox in the *settings* tab (`"axes": false` in `settings.json`) turns them off. They
+move up above the on-screen controls and are left out where a small window has no room.
+
 ### Settings
 
 mj keeps its own settings, apart from the state files: key and mouse bindings, mouse
 sensitivity, inverted flying, the speeds of moving and turning, the navigation aids (below), whether the
-overlay shows at start,
-and optionally a state to start with (`"start": "tour/seahorse"`, used when mj is started
+overlay shows at start, the [orientation axes](#orientation-axes), and optionally a state to start with (`"start": "tour/seahorse"`, used when mj is started
 without a file). The overlay's *settings* tab edits them and saves every change; it shows the
 file it uses and offers *reset all*. Nothing is written until something is changed, and the
 command-line tools (`mjrender`, `mjmesh`, `mjstate`, `mjbench`) never read it.
@@ -314,6 +332,7 @@ tab is told to replace it. Any field but `layout` may be left out:
   "turn_speed": 1.0,
   "navigation": { "approach": false, "upright": false },
   "overlay": true,
+  "axes": true,
   "start": "jan_default"
 }
 ```
