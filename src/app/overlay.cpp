@@ -355,8 +355,10 @@ void section_keys(const Bindings& bindings) {
         ImGui::EndTable();
     }
     ImGui::TextWrapped("Ctrl with a drag or the wheel: 10x finer. A command without a value (set "
-                       "fov, center c.im, turn yaw4) gives the wheel to it; help in the console "
-                       "lists the commands. Esc goes back a step: typing, the wheel's value, "
+                       "fov, center c.im, turn yaw4) gives the wheel to it. In the console, help "
+                       "lists the commands, help set the settings, help WORD searches, and a "
+                       "click or tap on a line of a list opens it or gives it the wheel. Esc goes "
+                       "back a step: typing, the wheel's value, "
                        "flying. Double click or tap: that point becomes the centre. "
                        "Click or tap (2D): pick the point for 'Julia at tap'. "
                        "Click after 'pick point' (3D, by the focus slider): the autofocus "

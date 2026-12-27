@@ -611,8 +611,8 @@ and writer, so every field has a widget and a new field needs no UI work: a slid
 bounds (logarithmic where they span decades), a drag where they are open or huge, combos for
 enumerations and small integer ranges, checkboxes, colour and 4-vector drags, trees for
 objects; the defaults are paired with the fields by walking both in description order. The
-console (app/console.cpp) runs the commands of core/commands.hpp (see Controls) and
-shows what mj logs through SDL. The overlay shows:
+console (app/console.cpp) runs the commands of core/commands.hpp (see Controls), draws
+the lists of core/help.hpp and shows what mj logs through SDL. The overlay shows:
 
 - the state file name, its reload status and any errors;
 - the current state, by default only values that differ from the defaults (formula, slice frame, zoom, iterations, palette, flags);
@@ -653,8 +653,21 @@ Shift+wheel for one 4D plane and Alt+wheel for another), which stays as the pres
   ones, since `c` and `z` would otherwise mean different axes of the same four. `where` leaves out
   what `looking_toward` would choose anyway, and turns before it moves, since turning may move the
   centre.
-- **Dials** (core/dial.cpp) know their step from the field's description: linear over a short
-  range, a ratio over one that spans decades, a fraction of the view's height for positions.
+- **Dials** (core/dial.cpp) know their step from the field's useful range in the catalogue: a
+  hundredth of it, or a ratio where it spans decades; for positions a fraction of the view's
+  height. The field's own limits are where they stop. An active dial has the plain wheel whatever
+  the bindings give it to (`Bindings::wheel_turns_dial`).
+- **The field catalogue** (core/field_catalogue.cpp) is one table with a line of plain English for
+  every field and group, the useful range of numbers, a meaning for every choice, and the
+  condition under which the field makes a difference (`slice=3 surface.color_mode=trap`), which is
+  evaluated on the state and put in words. It is apart from the field descriptions, which are
+  about types and limits; a unit test fails if either has a field that the other lacks.
+- **Help is rows, not text** (core/help.cpp): each has its name, value, range, description and the
+  command that a click runs, so the console can lay them out at any width and tests can read
+  them. A click runs the same command that could be typed, and the log shows it, except for a
+  choice: that is set without a line in the log, so the list stays under the pointer. The mark at
+  the present choice is not stored: the console compares the rows with the view it draws, so it
+  follows the wheel, clicks and undo alike.
 - **Undo watches the state** (core/undo.cpp) instead of being told: the viewer shows it the view
   once a frame, and whatever changed it, a slider too, is a step. Changes run together while
   something is held or until half a second of rest; a command or a click ends the step before it.

@@ -2,7 +2,7 @@
 
 // The serialisable fields of the state structs, described once. Visitors walk these
 // descriptions: JSON reading and writing (state.cpp) and the overlay's field listing.
-// Adding a field to a state struct means adding one line here.
+// Adding a field to a state struct means adding one line here and one in field_catalogue.cpp.
 //
 // A visitor provides:
 //   number(name, double&, Bounds)           JSON number

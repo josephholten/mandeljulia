@@ -32,5 +32,15 @@ struct NumberField {
 std::optional<NumberField> number_field(const ViewState& state, std::string_view path);
 // Integers are rounded. The value must be in the field's range.
 Result<void> set_number_field(ViewState& state, std::string_view path, double value);
+// Its value as set takes it: "0.005", "true", "distance".
+std::string number_text(const NumberField& field);
+// Any field's value on one line as set takes it: also "[0, 1, -2, 0]". Empty for an unknown path.
+std::string value_text(const ViewState& state, std::string_view path);
+
+// Whether the path is an object with fields of its own ("raymarch").
+bool is_group(std::string_view path);
+// The name a command means in this view. "palette" alone is surface.palette in 3D, where the group
+// of that name, the 2D colouring, does nothing; every other name stays.
+std::string_view name_in_view(const ViewState& state, std::string_view name);
 
 } // namespace mj

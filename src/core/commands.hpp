@@ -16,7 +16,10 @@
 //   where                                 the view as commands that bring it back
 //   set KEY=VALUE, set KEY VALUE          a field, as mjrender --set takes it, or speed.move,
 //                                         speed.turn; numbers also take += -= *= /=
+//                                         set GROUP lists the group's fields, set alone the groups
 //   get [KEY], reset KEY, reset all, reset speed
+//
+// "palette" alone means surface.palette in 3D, and in 2D the group of that name (name_in_view).
 //
 // The names of the coordinates depend on the formula (core/coordinates.hpp), and their values keep
 // every digit typed. A direction for `up` or `hidden` (axes 1 and 3) is an axis, up=z0.im or
@@ -24,6 +27,7 @@
 // rest. Without them the axes are looking_toward's (core/so4.hpp).
 
 #include "core/dial.hpp"
+#include "core/help.hpp"
 #include "core/navigation.hpp"
 #include "core/state.hpp"
 
@@ -50,9 +54,10 @@ Result<std::vector<Assignment>> parse_assignments(std::string_view text);
 std::vector<std::string> split_commands(std::string_view line);
 
 struct CommandResult {
-    std::string output;       // lines to show, may be empty
-    std::optional<Dial> dial; // the command named a value for the wheel
-    bool copy = false;        // `where`: the output is for the clipboard too
+    std::string output;        // lines to show, may be empty
+    std::vector<HelpRow> rows; // after the output: a list of settings, or what a dial changes
+    std::optional<Dial> dial;  // the command named a value for the wheel
+    bool copy = false;         // `where`: the output is for the clipboard too
 };
 
 bool is_view_command(std::string_view verb);

@@ -154,7 +154,9 @@ Result<CommandResult> place(ViewState& state, std::string_view verb, std::string
             for (Decimal& x : p) x = x.rounded(places);
         return CommandResult{mj::format("{} {} scale={}", verb, point_text(state.formula, p),
                                         Decimal(state.frame.scale).to_string()),
-                             std::nullopt, false};
+                             {},
+                             std::nullopt,
+                             false};
     }
     if (assignments->size() == 1 && assignments->front().op == Assign::none) {
         const std::string& name = assignments->front().name;
@@ -164,7 +166,7 @@ Result<CommandResult> place(ViewState& state, std::string_view verb, std::string
                                     verb, name));
         if (range || name == "scale")
             return CommandResult{
-                "", Dial{eye ? Dial::Kind::eye : Dial::Kind::center, name, 0.0, 0.0}, false};
+                "", {}, Dial{eye ? Dial::Kind::eye : Dial::Kind::center, name, 0.0, 0.0}, false};
     }
     PointEdit edit;
     double scale = state.frame.scale;
@@ -225,7 +227,7 @@ Result<CommandResult> look(ViewState& state, const Steering& steering, std::stri
     if (!assignments) return error(mj::format("{}: {}", verb, assignments.error().message));
     if (assignments->empty()) {
         if (at) return error("look at: expected a point, such as c=-0.75");
-        return CommandResult{where_text(state), std::nullopt, false};
+        return CommandResult{where_text(state), {}, std::nullopt, false};
     }
     // The directions, and which the command gives, as an axis or by components.
     PointEdit target;
@@ -376,12 +378,13 @@ bool is_speed(std::string_view name) {
 
 // The field a name means here. The coordinates' names are not short for fields: "set c" would
 // quietly change something else than "center c".
-Result<std::string> field_named(std::string_view verb, std::string_view name) {
+Result<std::string> field_named(const ViewState& state, std::string_view verb,
+                                std::string_view name) {
     if (is_coordinate_name(name))
         return error(mj::format("{}: {} is a coordinate of the view: center {}=... moves there",
                                 verb, name, name));
     if (name == "speed") return error(mj::format("{}: speed.move or speed.turn", verb));
-    auto path = resolve_field(name);
+    auto path = resolve_field(name_in_view(state, name));
     if (!path) return error(mj::format("{}: {}", verb, path.error().message));
     return path;
 }
@@ -397,11 +400,12 @@ Result<CommandResult> set_speed(Speeds& speeds, std::string_view name, Assign op
     if (!(next >= range.min && next <= range.max))
         return error(mj::format("set: {} must be in [{:g}, {:g}]", name, range.min, range.max));
     speed = next;
-    return CommandResult{speed_text(speeds, name), std::nullopt, false};
+    return CommandResult{speed_text(speeds, name), {}, std::nullopt, false};
 }
 
 // One key: the value is the rest of the line, as JSON or a bare text.
 Result<CommandResult> set(ViewState& state, Speeds& speeds, std::string_view arguments) {
+    if (arguments.empty()) return CommandResult{"", settings_help("", state, speeds), {}, false};
     size_t end = 0;
     while (end < arguments.size() && is_name_char(arguments[end])) ++end;
     const std::string_view name = arguments.substr(0, end);
@@ -413,19 +417,26 @@ Result<CommandResult> set(ViewState& state, Speeds& speeds, std::string_view arg
     Assign op = take_operator(value);
     value = trim(value);
     if (op == Assign::none) op = Assign::set; // set KEY VALUE
+    if (bare && name == "speed")
+        return CommandResult{"", settings_help(name, state, speeds), {}, false};
     std::string path(name);
-    if (!is_speed(name)) {
-        auto found = field_named("set", name);
+    // palette={"phase": 0.5} is the group in 3D too.
+    if (!is_speed(name) && !(name == "palette" && value.starts_with('{'))) {
+        auto found = field_named(state, "set", name);
         if (!found) return mj::unexpected(found.error());
         path = std::move(*found);
     }
     if (bare) {
         if (is_speed(name))
-            return CommandResult{"", Dial{Dial::Kind::speed, std::string(name.substr(6)), 0.0, 0.0},
-                                 false};
+            return CommandResult{
+                "", {}, Dial{Dial::Kind::speed, std::string(name.substr(6)), 0.0, 0.0}, false};
+        if (is_group(path)) return CommandResult{"", settings_help(path, state, speeds), {}, false};
         if (!number_field(state, path))
-            return error(mj::format("set: {} is not one value that the wheel could change", path));
-        return CommandResult{"", Dial{Dial::Kind::field, path, 0.0, 0.0}, false};
+            return error(mj::format("set: {} is not one value that the wheel could change (help "
+                                    "set {} shows its form)",
+                                    path, path));
+        return CommandResult{"", dial_help(path, state), Dial{Dial::Kind::field, path, 0.0, 0.0},
+                             false};
     }
     if (value.empty()) return error(mj::format("set: {} needs a value", path));
     if (is_speed(name)) return set_speed(speeds, name, op, value);
@@ -439,10 +450,14 @@ Result<CommandResult> set(ViewState& state, Speeds& speeds, std::string_view arg
         if (auto done = set_number_field(state, path, apply_operator(field->value, op, *number));
             !done)
             return error(mj::format("set: {}", done.error().message));
+    } else if (path == "palette" && !value.starts_with('{')) {
+        // fire, ocean, ...: the 3D surface's.
+        return error("set: in 2D, palette is a group: palette.frequency and palette.phase (the "
+                     "named palettes are the 3D surface's, surface.palette)");
     } else if (auto applied = apply_setting(state, mj::format("{}={}", path, value)); !applied) {
         return error(without_prefix(applied.error().message));
     }
-    return CommandResult{field_text(state, path), std::nullopt, false};
+    return CommandResult{field_text(state, path), {}, std::nullopt, false};
 }
 
 Result<CommandResult> get(const ViewState& state, const Speeds& speeds, std::string_view name) {
@@ -457,7 +472,7 @@ Result<CommandResult> get(const ViewState& state, const Speeds& speeds, std::str
         return result;
     }
     if (!name.empty()) {
-        const auto path = field_named("get", name);
+        const auto path = field_named(state, "get", name);
         if (!path) return mj::unexpected(path.error());
         result.output = field_text(state, *path);
         return result;
@@ -479,7 +494,7 @@ Result<CommandResult> get(const ViewState& state, const Speeds& speeds, std::str
 Result<CommandResult> reset(ViewState& state, Speeds& speeds, std::string_view name) {
     if (name == "all") {
         state = ViewState{};
-        return CommandResult{"all fields reset", std::nullopt, false};
+        return CommandResult{"all fields reset", {}, std::nullopt, false};
     }
     if (name == "speed" || is_speed(name)) {
         if (name != "speed.turn") speeds.move = Speeds{}.move;
@@ -487,13 +502,13 @@ Result<CommandResult> reset(ViewState& state, Speeds& speeds, std::string_view n
         return get(state, speeds, name);
     }
     if (name.empty()) return error("reset: expected a KEY, speed or all");
-    const auto path = field_named("reset", name);
+    const auto path = field_named(state, "reset", name);
     if (!path) return mj::unexpected(path.error());
     const auto json = field_json(ViewState{}, *path);
     if (auto applied = apply_setting(state, mj::format("{}={}", *path, json.value_or("")));
         !applied)
         return error(without_prefix(applied.error().message));
-    return CommandResult{field_text(state, *path), std::nullopt, false};
+    return CommandResult{field_text(state, *path), {}, std::nullopt, false};
 }
 
 double difference_of(const Mat4& a, const Mat4& b) {
@@ -574,7 +589,7 @@ Result<CommandResult> run_view_command(ViewState& state, Speeds& speeds, const S
     if (verb == "reset") return reset(state, speeds, arguments);
     if (verb == "where") {
         if (!arguments.empty()) return error("where takes no values");
-        return CommandResult{where_text(state), std::nullopt, true};
+        return CommandResult{where_text(state), {}, std::nullopt, true};
     }
     return error(mj::format("unknown command \"{}\"", verb));
 }

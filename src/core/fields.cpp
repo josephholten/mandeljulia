@@ -127,4 +127,52 @@ Result<void> set_number_field(ViewState& state, std::string_view path, double va
     return apply_setting(state, mj::format("{}={}", path, text));
 }
 
+std::string number_text(const NumberField& field) {
+    switch (field.kind) {
+    case NumberField::Kind::real:
+        return mj::format("{:.6g}", field.value);
+    case NumberField::Kind::integer:
+        return mj::format("{:.0f}", field.value);
+    case NumberField::Kind::boolean:
+        return field.value != 0.0 ? "true" : "false";
+    case NumberField::Kind::choice:
+        return std::string(field.names[static_cast<size_t>(field.value)]);
+    }
+    return "";
+}
+
+std::string value_text(const ViewState& state, std::string_view path) {
+    if (const auto field = number_field(state, path)) return number_text(*field);
+    const std::string json = field_json(state, path).value_or("");
+    if (json.starts_with('"')) return json;
+    // Vectors: without the quotes of the decimals, 0.0 as 0, the axes' columns on one line.
+    std::string out;
+    for (size_t i = 0; i < json.size(); ++i) {
+        const char c = json[i];
+        if (c == '"') continue;
+        if (c == '\n' || c == ' ') {
+            if (!out.empty() && out.back() == ',') out += ' ';
+            continue;
+        }
+        const size_t next = json.find_first_not_of("0123456789", i + 2);
+        if (c == '.' && next == i + 2 && json[i + 1] == '0') {
+            ++i;
+            continue;
+        }
+        out += c;
+    }
+    return out;
+}
+
+bool is_group(std::string_view path) {
+    const std::vector<std::string>& paths = field_paths();
+    const std::string prefix = mj::format("{}.", path);
+    const auto after = std::ranges::lower_bound(paths, prefix);
+    return after != paths.end() && after->starts_with(prefix);
+}
+
+std::string_view name_in_view(const ViewState& state, std::string_view name) {
+    return name == "palette" && state.slice_dim == 3 ? "surface.palette" : name;
+}
+
 } // namespace mj

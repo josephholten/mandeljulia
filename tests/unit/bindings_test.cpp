@@ -185,6 +185,32 @@ TEST_CASE("the classic preset") {
     CHECK_FALSE(paraview.grip(SDL_BUTTON_LEFT, SDL_KMOD_LCTRL, SDL_BUTTON_LMASK)->fine);
 }
 
+TEST_CASE("a dial takes the plain wheel in every preset, not what else is bound to it") {
+    const SDL_MouseButtonFlags middle = SDL_BUTTON_MMASK;
+    for (const Preset preset :
+         {Preset::mj, Preset::classic, Preset::jan, Preset::minecraft, Preset::paraview}) {
+        CAPTURE(static_cast<int>(preset));
+        Settings s;
+        apply_preset(s, preset);
+        const Bindings b(s);
+        CHECK(b.wheel_turns_dial(SDL_KMOD_NONE, 0));
+        CHECK(b.wheel_turns_dial(SDL_KMOD_LCTRL, 0)); // finer
+        // Jan's and Minecraft's Middle+Wheel, the classic Alt+Wheel.
+        CHECK(b.wheel_turns_dial(SDL_KMOD_NONE, middle) ==
+              (b.manipulator(k_wheel, SDL_KMOD_NONE, middle) != Manipulator::rotate_4d_x));
+        CHECK(b.wheel_turns_dial(SDL_KMOD_LALT, 0) ==
+              (b.grip(k_wheel, SDL_KMOD_LALT, 0)->plain ||
+               b.manipulator(k_wheel, SDL_KMOD_LALT, 0) == Manipulator::zoom));
+    }
+    Settings s;
+    apply_preset(s, Preset::jan);
+    CHECK(Bindings(s).manipulator(k_wheel, SDL_KMOD_NONE, 0) == Manipulator::rotate_4d_y);
+    CHECK_FALSE(Bindings(s).wheel_turns_dial(SDL_KMOD_NONE, middle));
+    // A wheel bound to nothing.
+    for (auto& names : s.mouse.buttons) names.clear();
+    CHECK(Bindings(s).wheel_turns_dial(SDL_KMOD_NONE, 0));
+}
+
 TEST_CASE("Left Shift bound to move down: held, and Shift combinations still work") {
     Settings s;
     apply_preset(s, Preset::classic);

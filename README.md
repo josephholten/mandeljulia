@@ -174,6 +174,14 @@ Depth of field, the autofocus lock, approach, upright and carrying the light hav
 Enter opens the console. Every command is `name=value`, several on a line are separated by `;`,
 Tab completes and Up/Down walk the history. A line is one step for Ctrl+Z.
 
+`help` lists the commands and goes deeper from there: `help center` explains one command,
+`help set` lists the groups of settings, `help set raymarch` a group's settings with their values,
+ranges and what each does to the picture, `help set raymarch.march` (or `help march`) one setting
+in full with its choices, and `help shadow` everything that mentions a word. The lines of these
+lists can be clicked or tapped: a group opens, a setting takes the mouse wheel, a choice is set. A
+name in yellow with a `*` differs from the default, and a dimmed line has no effect in the present
+view, with what it needs.
+
 | Command | |
 | --- | --- |
 | `center c=-0.7436+0.1318i scale=1e-6` | puts that point in the middle, without turning; what is left out stays. `+=` and `-=` move it. Every digit typed counts, however deep the zoom |
@@ -184,7 +192,8 @@ Tab completes and Up/Down walk the history. A line is one step for Ctrl+Z.
 | `turn yaw=90 pitch=-5 roll=10` | exact degrees, in the order written: yaw right (plane 02), pitch up (12), roll as E (01), and with Shift's planes `yaw4` (03), `pitch4` (13), `roll4` (23) |
 | `where` | the view as commands that bring it back, also in the clipboard |
 | `undo` | as Ctrl+Z |
-| `set fov=70`, `set fov+=5` | any field, as `mjrender --set` takes it; `+=`, `-=`, `*=`, `/=` for numbers. `fov` is short for `raymarch.fov`; an ambiguous short name lists what it may mean |
+| `set fov=70`, `set fov+=5` | any field, as `mjrender --set` takes it; `+=`, `-=`, `*=`, `/=` for numbers. `fov` is short for `raymarch.fov`; an ambiguous short name lists what it may mean. `palette` alone is `surface.palette` in 3D (`set palette=fire`); in 2D it is the group `palette.frequency`, `palette.phase` |
+| `set raymarch`, `set` | lists a group, or all of them, as `help set` does |
 | `get [KEY]`, `reset KEY`, `reset all` | a field or all that are not default; the defaults |
 | `set speed.move=2`, `set speed.turn=0.3`, `reset speed` | the speeds of the keys, in view heights and radians per second (0.01 to 20 and 0.05 to 4). They are settings of mj, not of the view |
 | `approach`, `upright` `[on\|off]` | the [navigation aids](#settings) |
@@ -199,9 +208,13 @@ complex, for the graphs of functions.
 
 **Dials.** A name without a value, such as `set fov`, `center c.im`, `center scale` or
 `turn yaw4`, gives the mouse wheel to it: a label shows the name and value, the wheel changes it
-(Ctrl: 10× finer), and Esc, or a click on the label, gives the wheel back to zooming. A step is a
-part of the field's range or, for ranges over many decades, 10% of the value; a position moves by
-a fraction of the view, an angle by 2°, and names and switches step through their values.
+(Ctrl: 10× finer), and Esc, or a click on the label, gives the wheel back. This holds in every
+preset of the bindings, whatever the plain wheel does there; what is bound to the wheel with a
+key or button held, such as Jan's middle button, stays. A step is a hundredth of the range that is
+useful for the field (its limits may be far wider) or, for ranges over many decades, 10% of the
+value; a position moves by a fraction of the view, an angle by 2°, and names and switches step
+through their values. The console prints a number's range, or the list of the choices with the
+present one marked; the mark follows the wheel.
 
 ### Overlay
 
@@ -222,13 +235,13 @@ copy a link and download the state, download a PNG), the examples menu and the l
   that takes longer than a frame is drawn a band of rows per frame (`samples 3 + 40%`), so the
   keys and the overlay keep responding.
 - *fields*: every field of the state, generated from its description, with a filter. Fields
-  that differ from the defaults are highlighted; a right click resets one or copies it as a
-  console command.
+  that differ from the defaults are highlighted; the tooltip of a name says what it does; a right
+  click resets one or copies it as a console command.
 - *console*: the [commands](#commands), also `set KEY VALUE`, `save`, `png`,
   `mesh [N] [stl|ply] [Nms]`, `mesh cancel`, `export [WxH] [ssN] [fit|fill] [jan]`,
   `export video [...]` (below), `export cancel`, `export video cancel`, `clear` and
-  `help`. Above the input is the log of errors, warnings and messages; the tab
-  counts new problems.
+  `help`. Above the input is the log of errors, warnings and messages, which a right click copies;
+  the tab counts new problems.
 - *settings*: key and mouse bindings, presets, mouse sensitivity, speeds; see [Settings](#settings).
 - *help*: the keys, the fields that differ from the defaults, credits and licences.
 
